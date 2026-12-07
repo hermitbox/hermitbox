@@ -2841,7 +2841,8 @@
     "maxBytes": 65536,
     "maxCommandArguments": 64,
     "maxNameBytes": 32,
-    "maxProcesses": 8
+    "maxProcesses": 8,
+    "minSecretMatch": 8
   },
   "x-hermitbox-resources": {
     "cpuLimitProblem": "CPU ceilings and weights require container isolation",

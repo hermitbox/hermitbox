@@ -332,6 +332,9 @@ and starts it again when it ends, waiting from 1 second up to 30 between quick e
 unique lowercase letters, digits and dashes; a spec holds at most 8, each command 1 to 64
 arguments, all of them together at most 64 KiB.
 
+A process's arguments are kept with the spec, so an argument holding a value from `secrets` is
+refused, naming the secret: a process reads secrets from its environment.
+
 A process's command runs from the image: a file it reads goes in the sandbox's storage, written
 there with the files API. Forks and restores keep the processes of the spec they copy.
 

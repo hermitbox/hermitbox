@@ -99,7 +99,8 @@ pub fn supervise(
                     // a new process, not that one again.
                     let key = format!("process:{}:{run}", process.name);
                     let started = tokio::time::Instant::now();
-                    match agent.processes.start(start, &key, None) {
+                    // An application's output, like an exec's: in the sandbox's logbook.
+                    match agent.start_application(start, &key, None).await {
                         Ok(running) => {
                             running.wait().await;
                         }

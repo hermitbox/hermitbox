@@ -110,6 +110,21 @@ function checkCpu(spec: SandboxSpec) {
   }
 }
 
+/** The name of a secret whose value is in a process's arguments, which are kept with the spec
+ * where secrets are not; the node refuses the same (`minSecretMatch`). */
+function secretInArguments(spec: SandboxSpec) {
+  const shortest = nodeSchema['x-hermitbox-processes'].minSecretMatch
+  const args = spec.processes?.flatMap((p) => p.command) ?? []
+  return Object.entries(spec.secrets ?? {}).find(
+    ([, value]) =>
+      value !== '' &&
+      args.some(
+        (arg) =>
+          arg === value || (value.length >= shortest && arg.includes(value)),
+      ),
+  )?.[0]
+}
+
 export class PublicModel {
   prepareStack?: StackPreparation
   mounts?: NativeMounts
@@ -133,7 +148,10 @@ export class PublicModel {
     region?: string,
     only?: string,
     body: Partial<
-      Pick<Make, 'network' | 'image' | 'packages' | 'requiredTools'>
+      Pick<
+        Make,
+        'network' | 'image' | 'packages' | 'requiredTools' | 'processes'
+      >
     > = {},
     withImage = true,
   ): Promise<{ isolation: Isolation; image?: string }> {
@@ -144,7 +162,14 @@ export class PublicModel {
         (body.image ? startsFromImage(tier) : !startsFromImage(tier)) &&
         (!body.packages?.length || tier === 'wasm'),
     )
-    const needs = [...networkNeeds(body), ...toolFeatures(body.requiredTools)]
+    // An open choice skips a tier that can't run the request's processes, wasm among them.
+    const needs = [
+      ...networkNeeds(body),
+      ...toolFeatures(body.requiredTools),
+      ...(body.processes?.length
+        ? [nodeSchema['x-hermitbox-processes'].feature]
+        : []),
+    ]
     const tier = await this.boxes.engine.isolationChoice.firstIsolation(
       this.db,
       order,
@@ -544,6 +569,12 @@ export class PublicModel {
       )
     // Wasm never enforces an egress policy; a process node does only where it announces
     // tier-process:egress-hostnames and egress-addresses (kernel network policy), which placement checks.
+    const leaked = secretInArguments(spec)
+    if (leaked)
+      throw new SandboxError(
+        'invalid_request',
+        `processes: an argument holds the value of secret ${leaked}; a process reads it from its environment instead`,
+      )
     if (spec.processes?.length && spec.isolation === 'wasm')
       throw new SandboxError(
         'unsupported',

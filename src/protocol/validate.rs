@@ -35,6 +35,9 @@ const MAX_ARG: usize = 64 * 1024;
 /// A spec's processes travel to the agent as one bootstrap argument, so all of them together
 /// stay within one argument's bound, well under the kernel's limit for a single argument.
 pub(crate) const MAX_PROCESSES_JSON: usize = MAX_ARG;
+/// A secret this long or longer is refused inside a process argument as well as as the whole of
+/// one; a shorter value would match ordinary text.
+pub(crate) const MIN_SECRET_MATCH: usize = 8;
 /// A request's own ports; a sandbox with an agent also has the agent's and its spares.
 pub(crate) const MAX_PORTS: usize = 8;
 const MAX_LABELS: usize = 32;
@@ -380,6 +383,26 @@ impl WorkloadSpec {
                 );
             }
         }
+        // A process's arguments are kept with the spec, labels included, so a secret's value never
+        // rides in one: the process reads it from its environment. The name is said, never the value.
+        for (name, secret) in &self.secrets {
+            let value = secret.expose();
+            if !value.is_empty()
+                && self.processes.iter().any(|process| {
+                    process.command.iter().any(|argument| {
+                        argument == value
+                            || (value.len() >= MIN_SECRET_MATCH && argument.contains(value))
+                    })
+                })
+            {
+                problems.add(
+                    "processes",
+                    format!(
+                        "an argument holds the value of secret {name}; a process reads it from its environment instead"
+                    ),
+                );
+            }
+        }
         let size = serde_json::to_vec(&self.processes).map_or(usize::MAX, |json| json.len());
         if size > MAX_PROCESSES_JSON {
             problems.add(
@@ -709,6 +732,22 @@ mod tests {
             .map(|i| serde_json::json!({"name": format!("p{i}"), "command": ["x"]}))
             .collect();
         assert!(refused(many.into(), &policy()));
+        let leaked = |argument: &str| {
+            let mut v = example_spec();
+            v["secrets"] = serde_json::json!({"PG_TOKEN": "s3cret-token-value", "PIN": "42"});
+            v["processes"] = serde_json::json!([{"name": "a", "command": ["run", argument]}]);
+            spec(v).validate(&policy()).err().unwrap_or_default()
+        };
+        for argument in ["s3cret-token-value", "--token=s3cret-token-value", "42"] {
+            let problems = leaked(argument);
+            let problem = problems.iter().find(|e| e.field == "processes").unwrap();
+            assert!(problem.problem.contains("secret "), "{argument}");
+            assert!(
+                !problem.problem.contains("s3cret"),
+                "the value is never echoed"
+            );
+        }
+        assert!(!leaked("port=4242").iter().any(|e| e.field == "processes"));
         let large =
             serde_json::json!([{"name": "a", "command": ["x".repeat(MAX_ARG), "y".repeat(16)]}]);
         assert!(refused(large, &policy()));

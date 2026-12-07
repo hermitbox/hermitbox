@@ -104,7 +104,8 @@ fn document(title: &str, contract: Contract, add: impl FnOnce(&mut SchemaGenerat
             "maxProcesses": hermitbox_agent::spec_processes::MAX_PROCESSES,
             "maxNameBytes": hermitbox_agent::spec_processes::MAX_NAME_BYTES,
             "maxCommandArguments": crate::protocol::validate::MAX_ENTRYPOINT_ARGS,
-            "maxBytes": crate::protocol::validate::MAX_PROCESSES_JSON},
+            "maxBytes": crate::protocol::validate::MAX_PROCESSES_JSON,
+            "minSecretMatch": crate::protocol::validate::MIN_SECRET_MATCH},
         "x-hermitbox-snapshots": {"localForksFeature": crate::protocol::LOCAL_FORKS_FEATURE},
         "x-hermitbox-agent": {
             "fileTokenLifetimeSeconds": hermitbox_agent::auth::FILE_TOKEN_LIFETIME_SECONDS,
