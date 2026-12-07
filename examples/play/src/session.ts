@@ -480,8 +480,10 @@ export class PlaySession {
 
   /** The page's terminal socket. The agent's end opens on the first keystroke or an `open`
    * frame, waking the sandbox first when it sleeps, and that wake's time goes back to the page.
-   * `open` sends the shell nothing, so its first prompt is the only one. A resize alone opens
-   * nothing, so loading the page never wakes a sleeping sandbox. */
+   * `open` sends the shell nothing, so its first prompt is the only one. `prompt` is an Enter
+   * for an open shell; a shell a snapshot ended is opened again instead, and its own prompt is
+   * the fresh one. A resize alone opens nothing, so loading the page never wakes a sleeping
+   * sandbox. */
   terminal(id: string) {
     this.#box(id)
     const { client, server } = socketPair()
@@ -503,6 +505,18 @@ export class PlaySession {
       if (!frame) return
       if (frame.type === 'open') {
         if (!terminal.agent) this.#opening(id, terminal, queued)
+        return
+      }
+      if (frame.type === 'prompt') {
+        if (terminal.opening) return
+        if (terminal.agent) {
+          terminal.agent.send(
+            JSON.stringify(toAgent({ type: 'stdin', data: '\r' })),
+          )
+          return
+        }
+        const box = this.#saved?.boxes.find((held) => held.id === id)
+        if (box?.state === 'running') this.#opening(id, terminal, queued)
         return
       }
       const text = JSON.stringify(toAgent(frame))
