@@ -44,6 +44,8 @@ export const limits = {
    * the answer ends with an error.
    */
   modelCallMs: 60 * SECOND,
+  /** How long one answer may take in all, its model calls and commands together. */
+  turnMs: 180 * SECOND,
   /** The longest message a visitor may send the agent. */
   promptChars: 2000,
   /** Messages one agent answers over its life. */

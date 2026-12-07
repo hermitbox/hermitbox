@@ -461,6 +461,7 @@ export class LinuxAgent extends Agent<AgentEnv> {
     const seen = new Set<string>()
     // A machine that didn't wake ends the answer with its own message.
     const stop = new AbortController()
+    let deadline: ReturnType<typeof setTimeout> | undefined
     let stuck: string | undefined
     const calls = watched(tools, {
       stuck: (error) => {
@@ -479,7 +480,18 @@ export class LinuxAgent extends Agent<AgentEnv> {
     try {
       // Whole steps, not a token stream: the page shows each call and its
       // result as a line, and a step's words once it is done.
-      const result = await generateText({
+      // The whole answer has a deadline: whatever it waits on, a visitor
+      // gets an error to send again after, never silence (L-143).
+      deadline = setTimeout(() => {
+        stuck = `This answer took over ${limits.turnMs / 1000} s and was stopped. Send the message again.`
+        stop.abort(new Error(stuck))
+      }, limits.turnMs)
+      const ended = new Promise<never>((_, reject) => {
+        stop.signal.addEventListener('abort', () => reject(stop.signal.reason), {
+          once: true,
+        })
+      })
+      const result = await Promise.race([ended, generateText({
         model: createWorkersAI({ binding: bounded(this.env.AI) })(MODEL),
         system: SYSTEM,
         messages: history,
@@ -513,7 +525,7 @@ export class LinuxAgent extends Agent<AgentEnv> {
           }
           if (step.text.trim()) this.#emit({ t: 'text', text: step.text })
         },
-      })
+      })])
       this.#remember([...history, ...result.response.messages])
     } catch (error) {
       this.#emit({
@@ -521,6 +533,7 @@ export class LinuxAgent extends Agent<AgentEnv> {
         message: stuck ?? `The model call failed: ${String(error)}`,
       })
     } finally {
+      clearTimeout(deadline)
       await gate.settle(reserved.id, limits.stepsPerTurn - steps, tokens)
       this.#emit({ t: 'done', turnsLeft: limits.turns - turns - 1 })
       if (this.#linux?.state === 'awake') this.#used()
