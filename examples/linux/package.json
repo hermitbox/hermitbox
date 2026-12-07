@@ -1,0 +1,17 @@
+{
+  "name": "hermitbox-example-linux",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "scripts": {
+    "vendor": "bun scripts/vendor.ts",
+    "dev": "bun scripts/vendor.ts && wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "dependencies": {
+    "http-status-codes": "2.3.0"
+  },
+  "devDependencies": {
+    "wrangler": "4.169.0"
+  }
+}

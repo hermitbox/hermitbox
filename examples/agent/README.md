@@ -1,5 +1,7 @@
 # An agent with its own Linux
 
+An AI agent on Workers AI with a Linux machine of its own, in a Durable Object.
+
 A Cloudflare Agent (the [agents SDK](https://developers.cloudflare.com/agents/))
 on Workers AI, with a real Linux machine inside the same Durable Object. The
 agent drives it through tools. When the agent stops using it, the Linux sleeps
@@ -103,10 +105,9 @@ What is rough:
 ## Run it yourself
 
 You need [Bun](https://bun.sh) and a Cloudflare account on the Workers paid
-plan (Durable Objects with SQLite, and Workers AI).
+plan (Durable Objects with SQLite, and Workers AI). From this directory:
 
 ```sh
-cd examples/agent
 bun install
 cp .dev.vars.example .dev.vars   # Turnstile's test keys, which always pass
 bunx wrangler dev                # http://localhost:8787; Workers AI runs on your account

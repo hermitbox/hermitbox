@@ -1,5 +1,7 @@
 # A Linux box that sleeps for free
 
+A Linux terminal in a Durable Object that sleeps when you stop typing.
+
 A real Linux kernel, running inside one Cloudflare Durable Object, reached
 from a terminal in your browser. When you stop typing, the machine is saved
 and the object leaves memory. When you press a key, it comes back where it
@@ -75,10 +77,9 @@ What is rough:
 ## Run it yourself
 
 You need [Bun](https://bun.sh) and a Cloudflare account on the Workers paid
-plan (Durable Objects with SQLite).
+plan (Durable Objects with SQLite). From this directory:
 
 ```sh
-cd examples/box
 bun install
 cp .dev.vars.example .dev.vars   # Turnstile's test keys, which always pass
 bunx wrangler dev                # http://localhost:8787

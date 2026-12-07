@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # The playground
 
+A page that opens a shell in a real Hermitbox sandbox on your own server.
+
 A real Hermitbox sandbox on a real server, in a browser tab. The page opens straight into a fresh
 sandbox's shell, after a boot log of what Hermitbox did and how long each step took: the lease,
 the image it was made from, the isolation tier the host gave and its guarantees, the limits, the
@@ -80,8 +82,16 @@ the run is done; it never talks to Hermitbox.
 
 ## Run it yourself
 
-You need a Linux server with a public address and a hostname whose DNS A record points at it,
-and a Cloudflare account.
+To try the page on your own machine against a Hermitbox you run, from this directory:
+
+```sh
+bun install
+cp .dev.vars.example .dev.vars   # your Hermitbox's API URL and key, and Turnstile's test keys
+bun run dev                      # http://localhost:8787
+```
+
+To host it, you need a Linux server with a public address and a hostname whose DNS A record points
+at it, and a Cloudflare account.
 
 1. Install Hermitbox on the server, as root, with the server preset:
 
@@ -96,7 +106,7 @@ and a Cloudflare account.
 
 2. Make a Turnstile widget for your playground's hostname in the Cloudflare dashboard.
 
-3. From this directory, after `bun install` at the repository's root, set the Worker's
+3. From this directory, after `bun install`, set the Worker's
    configuration and deploy it:
 
    ```sh
@@ -105,9 +115,6 @@ and a Cloudflare account.
    bunx wrangler@4.160.0 secret put TURNSTILE_SECRET
    bun run deploy
    ```
-
-To try it on your own machine, put the same four values in `.dev.vars` (Cloudflare publishes
-Turnstile test keys that always pass) and run `bun run dev`.
 
 | Variable               | Default       | What it limits                                                           |
 | ---------------------- | ------------- | ------------------------------------------------------------------------ |

@@ -1,5 +1,7 @@
 # Postgres in a Durable Object
 
+Your own Postgres in a Durable Object, reachable with psql.
+
 Live at [postgres.hermitbox.dev](https://postgres.hermitbox.dev).
 
 A real Postgres, one per Cloudflare Durable Object, reached from a console in
@@ -152,7 +154,7 @@ root's `bun install` leaves it out). Each script below first installs
 bun install
 cp .dev.vars.example .dev.vars   # Turnstile's test keys
 bun run dev                      # prepares PGlite's files, then wrangler dev
-bun run check                    # types; the tests run from the root (integrations/postgres/test)
+bun run check                    # types
 ```
 
 To deploy, put your own host in `routes` in `wrangler.toml` in place of

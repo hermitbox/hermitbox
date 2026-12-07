@@ -83,6 +83,7 @@ const root: Page = {
         "connect  Reattach to a coding agent's session in a sandbox",
         'fork  Copy a sandbox through a snapshot and start the copy',
         'template  List, create or build templates (alias: templates, to list)',
+        'example  Write an example project into a directory (alias: examples, to list)',
         'db  Development Postgres databases: create, fork, sleep; each prints a DATABASE_URL',
       ],
     ],
@@ -347,6 +348,33 @@ const pages: Record<string, Page> = {
       'hermitbox template ls',
       'hermitbox template create python-interpreter',
       'hermitbox template from https://github.com/<owner>/<repo> --port 3000',
+    ],
+  },
+  example: {
+    summary:
+      'List the examples, or write one into a directory as a project you can open and run.',
+    usage: ['hermitbox example', 'hermitbox example <name> [<dir>]'],
+    sections: [
+      [
+        'Arguments',
+        [
+          '<name>  The example to write; without it, list them with what each gives you',
+          '<dir>  Where to write it, a new or empty directory (default: ./<name>)',
+        ],
+      ],
+      [
+        'About them',
+        [
+          "They are this release's, built into the CLI: writing one needs no daemon and no network.",
+          "A file an example takes from elsewhere in Hermitbox's source is written under hermitbox/ in it.",
+          'After writing it prints the commands from its README that run it.',
+        ],
+      ],
+    ],
+    examples: [
+      'hermitbox examples',
+      'hermitbox example postgres',
+      'hermitbox example box ~/code/my-box',
     ],
   },
   mcp: {
@@ -676,6 +704,7 @@ const pages: Record<string, Page> = {
   },
 }
 pages.templates = pages.template as Page
+pages.examples = pages.example as Page
 
 const durationPages = ['run', 'sandbox', 'project']
 for (const name of durationPages)

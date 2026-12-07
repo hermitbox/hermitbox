@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Hermitbox Linux, in your tab
 
+Linux in a browser tab, with no server, that sleeps, snapshots, rewinds and forks.
+
 A Linux machine boots in a browser tab the moment the page opens, with no server running it, and
 Hermitbox's verbs work on it as commands typed in its shell:
 
@@ -65,24 +67,22 @@ It needs WebAssembly's JavaScript Promise Integration (JSPI): Chrome or Edge 137
 
 ## Run it yourself
 
-From a clone of this repository, after `bun install`:
+From this directory:
 
 ```sh
-bun examples/linux/scripts/vendor.ts      # fetches the pinned unkernel, Alpine image and xterm.js
-cd examples/linux
-bunx wrangler dev \
-  --var TURNSTILE_SITEKEY:1x00000000000000000000AA \
-  --var TURNSTILE_SECRET:1x0000000000000000000000000000000AA
+bun install
+cp .dev.vars.example .dev.vars   # Turnstile's test keys, which always pass
+bun run dev                      # fetches unkernel, Alpine and xterm.js, then wrangler dev
 ```
 
-Open <http://localhost:8787/>. Those two values are Cloudflare's Turnstile test keys, which always
-pass; snapshots go to a local R2 bucket that wrangler keeps under `.wrangler/`.
+Open <http://localhost:8787/>. Snapshots go to a local R2 bucket that wrangler keeps under
+`.wrangler/`.
 
 `scripts/vendor.ts` downloads every file at the version `vendor.json` pins and checks its digest
 first. To host it on your own Cloudflare account, create an R2 bucket and a Turnstile widget, put
 their names in `wrangler.toml`, set the widget's secret with `wrangler secret put
 TURNSTILE_SECRET`, add a lifecycle rule that deletes objects under `m/` after 7 days, put the
-kernel's source copy in the bucket with `bun examples/linux/scripts/source.ts --upload` (the page
+kernel's source copy in the bucket with `bun scripts/source.ts --upload` (the page
 links it, as GPL-2.0 asks), and `wrangler deploy`.
 
 Tests:
