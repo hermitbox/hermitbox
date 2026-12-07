@@ -6,11 +6,13 @@
  * DATABASE_URL and, when the spec has an allowlist, the Worker's host, with nothing else widened. */
 import { expect, test } from 'bun:test'
 import type { Sandbox } from 'hermitbox'
+import { SECOND_MS } from '../../control/src/durations.ts'
 import bridgeSource from '../../integrations/postgres/bridge.bundle.txt' with {
   type: 'text',
 }
 import type { DatabaseView } from '../src/db-serve.ts'
 import {
+  afterBridge,
   BRIDGE_FILE,
   BRIDGE_PORT,
   BRIDGE_PROCESS,
@@ -366,4 +368,35 @@ test("a spec's own entrypoint starts once the bridge listens; none is added wher
   expect(command.slice(-2)).toEqual(['bun', 'migrate.ts'])
   const without = await resolveSpec({ postgres: onCloudflare }, find, findCloud)
   expect(without.request.entrypoint).toBeUndefined()
+})
+
+test('the entrypoint waits for a listener on 127.0.0.1, and starts anyway once the wait ends', async () => {
+  const run = async (command: string[]) => {
+    const started = Date.now()
+    const child = Bun.spawn(command, { stdout: 'pipe', stderr: 'pipe' })
+    const [out, err] = [
+      await new Response(child.stdout).text(),
+      await new Response(child.stderr).text(),
+    ]
+    await child.exited
+    return { out, err, ms: Date.now() - started }
+  }
+  const listener = Bun.listen({
+    hostname: '127.0.0.1',
+    port: 0,
+    socket: { data() {} },
+  })
+  try {
+    const up = await run(
+      afterBridge(['echo', 'ran'], listener.port, 5 * SECOND_MS),
+    )
+    expect(up.out).toBe('ran\n')
+    expect(up.err).toBe('')
+  } finally {
+    listener.stop(true)
+  }
+  const down = await run(afterBridge(['echo', 'ran'], listener.port, 600))
+  expect(down.out).toBe('ran\n')
+  expect(down.err).toContain('not listening on 127.0.0.1:')
+  expect(down.ms).toBeLessThan(5 * SECOND_MS)
 })

@@ -22,6 +22,7 @@
  */
 import { createHmac } from 'node:crypto'
 import type { MakeRequest, Sandbox } from 'hermitbox'
+import { SECOND_MS } from '../../control/src/durations.ts'
 import bridgeSource from '../../integrations/postgres/bridge.bundle.txt' with {
   type: 'text',
 }
@@ -185,17 +186,34 @@ export function cloudRequest(
   }
 }
 
+/** How long a spec's own entrypoint waits for the bridge before it starts anyway. */
+export const BRIDGE_WAIT_MS = 30 * SECOND_MS
+
 /** The spec's own entrypoint, started once the bridge listens: the agent starts the entrypoint
  * before its processes, and the bridge only once its file is written after the sandbox is made, so
  * an entrypoint that connects at startup (migrations, say) would find nothing there and could take
  * the sandbox down with it. It waits on the kernel's own table of listening sockets in the
- * sandbox's network, the one place every tier shows whatever its working directory. */
-export function afterBridge(entrypoint: readonly string[]) {
-  const listening = `0100007F:${BRIDGE_PORT.toString(16).toUpperCase().padStart(4, '0')} 00000000:0000 0A`
+ * sandbox's network, the one place every tier shows whatever its working directory. The wait is
+ * bounded: a bridge that never listens (its runtime gone from the image, a crash at start) leaves a
+ * line on stderr, in the sandbox's logs, and the entrypoint starts and meets the failure itself. */
+export function afterBridge(
+  entrypoint: readonly string[],
+  port = BRIDGE_PORT,
+  waitMs = BRIDGE_WAIT_MS,
+) {
+  const hex = port.toString(16).toUpperCase().padStart(4, '0')
+  const listening = `0100007F:${hex} 00000000:0000 0A`
+  const tries = Math.ceil(waitMs / BRIDGE_POLL_MS)
+  const seconds = BRIDGE_POLL_MS / SECOND_MS
+  const late =
+    `hermitbox: the database bridge is not listening on 127.0.0.1:${port} ` +
+    `after ${waitMs / SECOND_MS}s; starting the entrypoint anyway`
   return [
     'sh',
     '-c',
-    `until grep -q '${listening}' /proc/net/tcp 2>/dev/null; do sleep 0.2; done; exec "$@"`,
+    `i=0; until grep -q '${listening}' /proc/net/tcp 2>/dev/null; do ` +
+      `i=$((i+1)); if [ "$i" -ge ${tries} ]; then echo '${late}' >&2; break; fi; ` +
+      `sleep ${seconds}; done; exec "$@"`,
     'entrypoint',
     ...entrypoint,
   ]
