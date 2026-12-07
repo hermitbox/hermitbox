@@ -8,6 +8,7 @@
  * records (`remote.ts`).
  */
 import { SECOND_MS } from '../../../control/src/durations.ts'
+import type { Run } from './preview.ts'
 
 /** The cookie naming a visitor, on each preview host alone. */
 export const COOKIE = 'hermitbox-copy'
@@ -23,6 +24,9 @@ export type Copy = {
   origin: string
   /** The version it was made from. */
   n: number
+  /** The commit it runs and how, which a moment of it keeps. */
+  commit: string
+  run: Run
   /** The moment it was made from, when it was. */
   moment?: string
   /** When it last served a request. */
@@ -42,9 +46,16 @@ export type Moment = {
   snapshot: string
   /** The copy it was taken from, which keeps the snapshot alive. */
   sandbox: string
+  /** The version it was taken from, its commit and how it runs, kept here
+   * so the moment outlives the version's record. */
   n: number
+  commit: string
+  run: Run
   at: number
 }
+
+/** Whether the gate gave a copy a place to run. */
+export type Place = 'ok' | Exclude<Shared, 'none'>
 
 const VISITOR = /^[0-9a-f]{32}$/
 
@@ -93,19 +104,16 @@ export type Choice =
 export type Shared = 'full' | 'address' | 'none'
 
 /** How a visitor without a copy gets one: a pooled one of the version, a
- * fork, or the shared preview when every copy is in use or the version has
- * nothing to copy from. */
+ * fork, or the shared preview when the version has nothing to copy from or
+ * the gate gave no place (`Gate.place`). */
 export function choose(options: {
-  running: number
-  cap: number
+  place: Place
   pool: Pooled[]
   n: number
   copyable: boolean
-  admitted: boolean
 }): Choice {
   if (!options.copyable) return { kind: 'shared', reason: 'none' }
-  if (options.running >= options.cap) return { kind: 'shared', reason: 'full' }
-  if (!options.admitted) return { kind: 'shared', reason: 'address' }
+  if (options.place !== 'ok') return { kind: 'shared', reason: options.place }
   const pooled = options.pool.find((each) => each.n === options.n)
   return pooled ? { kind: 'pool', pooled } : { kind: 'fork' }
 }

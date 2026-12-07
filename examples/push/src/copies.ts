@@ -17,7 +17,7 @@ import { StatusCodes } from 'http-status-codes'
 import { HOUR_S, SECOND_MS } from '../../../control/src/durations.ts'
 import type { Env } from './env.ts'
 import type { Limits } from './limits.ts'
-import { COPY_LABEL, copyFrom, originOf } from './preview.ts'
+import { COPY_LABEL, copyFrom, originOf, type Run } from './preview.ts'
 import { forward } from './proxy.ts'
 import { client, removeSandbox, type Version } from './remote.ts'
 import {
@@ -29,6 +29,7 @@ import {
   MOMENT_PATH,
   momentPage,
   newVisitor,
+  type Place,
   type Pooled,
   RESERVED,
   readVisitor,
@@ -62,9 +63,14 @@ type Visit = {
 const remoteOf = (env: Env, name: string) =>
   env.REMOTE.get(env.REMOTE.idFromName(name))
 
+/** The states of a copy that holds memory. */
+const LIVE = new Set(['starting', 'running', 'restoring'])
+
 /** Copies running now, every remote together. */
 export async function running(hb: Hermitbox) {
-  return (await hb.sandboxes({ labels: COPY_LABEL, state: 'running' })).length
+  return (await hb.sandboxes({ labels: COPY_LABEL })).filter((each) =>
+    LIVE.has(each.state),
+  ).length
 }
 
 /** Lets go of a visitor's copy: deleted, or stopped and kept when a moment
@@ -88,41 +94,68 @@ async function forget(hb: Hermitbox, snapshot: string, sandbox: string) {
   await found?.delete()
 }
 
-/** Whether this visitor's address may make another copy this hour. */
-async function admitted(visit: Visit) {
-  if (visit.checked) return true
-  const gate = visit.env.GATE.get(visit.env.GATE.idFromName('gate'))
-  return gate.admitCopy(visit.address, visit.limits)
+const gateOf = (env: Env) => env.GATE.get(env.GATE.idFromName('gate'))
+
+/** A place for a copy to run, from the gate, which takes every request in
+ * turn: under the cap with the copies still starting counted, and, for a
+ * new copy, within its address's hour (our own checks skip that). */
+async function place(visit: Visit, hb: Hermitbox, fresh: boolean) {
+  return gateOf(visit.env).place(
+    fresh && !visit.checked ? visit.address : undefined,
+    await running(hb),
+    visit.limits,
+  )
 }
 
-/** Makes a copy of a version or a moment's snapshot and starts it. */
+/** Ends a place's hold, once its copy runs or failed to. */
+function placed(visit: Visit, token: string | undefined) {
+  if (token)
+    visit.ctx.waitUntil(
+      gateOf(visit.env)
+        .placed(token)
+        .catch(() => undefined),
+    )
+}
+
+/** What a copy is made from: a version's snapshot or a moment's. */
+type Source = {
+  snapshot: string
+  n: number
+  commit: string
+  run: Run
+  moment?: string
+}
+
+/** Makes a copy and starts it: a pooled one, or a fork of `source`. */
 async function make(
   hb: Hermitbox,
   visit: Visit,
-  version: Version,
-  snapshot: string,
+  source: Source,
   pooled: Pooled | undefined,
-  moment?: string,
 ): Promise<Copy> {
   const now = Date.now()
   if (pooled) {
-    await (await hb.sandbox(pooled.sandbox, { wake: false })).start()
+    const box = await hb.sandbox(pooled.sandbox, { wake: false })
+    // Its lifetime ran from when it was pooled; the visitor's runs from now.
+    await box.setTtl(visit.limits.keepS)
+    await box.start()
     return {
       sandbox: pooled.sandbox,
       origin: pooled.origin,
       n: pooled.n,
+      commit: source.commit,
+      run: source.run,
       at: now,
       running: true,
       extendedAt: now,
     }
   }
-  if (!version.run) throw new Error('The version has no run')
   const box = await copyFrom(
     hb,
-    snapshot,
+    source.snapshot,
     visit.name,
-    version.commit,
-    version.run,
+    source.commit,
+    source.run,
     visit.limits,
     visit.allowed,
     true,
@@ -130,8 +163,10 @@ async function make(
   return {
     sandbox: box.id,
     origin: await originOf(box),
-    n: version.n,
-    moment,
+    n: source.n,
+    commit: source.commit,
+    run: source.run,
+    moment: source.moment,
     at: now,
     running: true,
     extendedAt: now,
@@ -245,14 +280,15 @@ export async function visitCopy(
     if (claim.kind === 'wait') return waitForCopy(visit, visitor, shared)
     if (claim.kind === 'have') copy = claim.copy
     else {
-      const inUse = await running(hb)
+      const copyable = Boolean(version.snapshot && version.run)
+      const given: { place: Place; token?: string } = copyable
+        ? await place(visit, hb, true)
+        : { place: 'ok' }
       const choice = choose({
-        running: inUse,
-        admitted: inUse < limits.copies && (await admitted(visit)),
-        cap: limits.copies,
+        place: given.place,
         pool: claim.pooled ? [claim.pooled] : [],
         n: version.n,
-        copyable: Boolean(version.snapshot && version.run),
+        copyable,
       })
       if (choice.kind === 'shared') {
         await remote.made(visitor, undefined, limits)
@@ -268,11 +304,16 @@ export async function visitCopy(
         copy = await make(
           hb,
           visit,
-          version,
-          version.snapshot as string,
+          {
+            snapshot: version.snapshot as string,
+            n: version.n,
+            commit: version.commit,
+            run: version.run as Run,
+          },
           choice.kind === 'pool' ? choice.pooled : undefined,
         )
       } catch {
+        placed(visit, given.token)
         await remote.made(visitor, undefined, limits)
         return withBar(
           await shared(),
@@ -280,6 +321,7 @@ export async function visitCopy(
           cookie,
         )
       }
+      placed(visit, given.token)
       await remote.made(visitor, copy, limits)
       if (choice.kind === 'pool')
         ctx.waitUntil(
@@ -291,7 +333,8 @@ export async function visitCopy(
   } else if (!copy.running) {
     const hb = client(env)
     // A stopped copy starting again takes a place like a new one.
-    if ((await running(hb)) >= limits.copies)
+    const given = await place(visit, hb, false)
+    if (given.place !== 'ok')
       return withBar(
         await shared(),
         { kind: 'shared', reason: 'full', cap: limits.copies },
@@ -301,6 +344,7 @@ export async function visitCopy(
       .sandbox(copy.sandbox, { wake: false })
       .then((box) => box.start())
       .catch(() => undefined)
+    placed(visit, given.token)
     await remote.started(visitor as string)
   }
   if (seen.copyExtendS && copy === seen.copy)
@@ -369,6 +413,8 @@ async function reserved(
       snapshot: snapshot.id,
       sandbox: copy.sandbox,
       n: copy.n,
+      commit: copy.commit,
+      run: copy.run,
       at: Date.now(),
     })
     for (const old of dropped)
@@ -387,21 +433,18 @@ async function reserved(
   if (url.pathname.startsWith(`${MOMENT_PATH}/`) && request.method === 'GET') {
     const moment = await remote.moment(id)
     const state = await remote.state()
-    const version = state?.versions.find((each) => each.n === moment?.n)
-    if (!moment || !version) return shared()
+    if (!moment) return shared()
     const fresh = visitor ?? newVisitor()
     const cookie = visitor ? undefined : visitorCookie(fresh, limits.keepS)
     if (state?.copies?.[fresh]) await release(visit, hb, fresh)
     const claim = await remote.claim(fresh, -1)
     if (claim.kind !== 'make') return redirect('/', cookie)
-    const inUse = await running(hb)
+    const given = await place(visit, hb, true)
     const choice = choose({
-      running: inUse,
-      admitted: inUse < limits.copies && (await admitted(visit)),
-      cap: limits.copies,
+      place: given.place,
       pool: [],
       n: moment.n,
-      copyable: Boolean(version.run),
+      copyable: true,
     })
     if (choice.kind === 'shared') {
       await remote.made(fresh, undefined, limits)
@@ -412,16 +455,11 @@ async function reserved(
       )
     }
     try {
-      const copy = await make(
-        hb,
-        visit,
-        version,
-        moment.snapshot,
-        undefined,
-        id,
-      )
+      const copy = await make(hb, visit, { ...moment, moment: id }, undefined)
+      placed(visit, given.token)
       await remote.made(fresh, copy, limits)
     } catch {
+      placed(visit, given.token)
       await remote.made(fresh, undefined, limits)
       return withBar(
         await shared(),

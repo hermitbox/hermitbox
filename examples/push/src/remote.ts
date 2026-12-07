@@ -115,8 +115,13 @@ export class Remote extends DurableObject<RemoteEnv> {
   #making = new Map<string, number>()
   async #write(state: State) {
     await this.ctx.storage.put('state', state)
-    const { next } = quiet(state.copies ?? {}, state.copyIdleS ?? 0, Date.now())
-    await this.ctx.storage.setAlarm(Math.min(state.expiresAt, next ?? Infinity))
+    const now = Date.now()
+    const { stop, next } = quiet(state.copies ?? {}, state.copyIdleS ?? 0, now)
+    // A copy already past its idle time is stopped now, whatever else this
+    // write was for.
+    await this.ctx.storage.setAlarm(
+      stop.length ? now : Math.min(state.expiresAt, next ?? Infinity),
+    )
     return state
   }
   /** The latest a remote may end, from `now`: a day after this use, never

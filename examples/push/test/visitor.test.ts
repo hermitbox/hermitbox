@@ -22,6 +22,8 @@ const copy = (over: Partial<Copy> = {}): Copy => ({
   sandbox: 'sb_1',
   origin: 'https://a.example',
   n: 2,
+  commit: 'c0ffee',
+  run: { port: 3000, environment: {} },
   at: 0,
   running: true,
   extendedAt: 0,
@@ -80,21 +82,21 @@ test('the newest link keeps any copy; a version link wants its own', () => {
 })
 
 test('a visitor gets a pooled copy, a fork, or the shared preview', () => {
-  const base = { running: 0, cap: 2, pool: [], n: 3, copyable: true }
+  const base = { pool: [], n: 3, copyable: true }
   const pooled = { sandbox: 'sb_p', origin: 'https://p.example', n: 3 }
-  expect(choose({ ...base, admitted: true }).kind).toBe('fork')
+  expect(choose({ ...base, place: 'ok' }).kind).toBe('fork')
   expect(
-    choose({ ...base, admitted: true, pool: [{ ...pooled, n: 2 }, pooled] }),
+    choose({ ...base, place: 'ok', pool: [{ ...pooled, n: 2 }, pooled] }),
   ).toEqual({ kind: 'pool', pooled })
-  expect(choose({ ...base, admitted: true, running: 2 })).toEqual({
+  expect(choose({ ...base, place: 'full' })).toEqual({
     kind: 'shared',
     reason: 'full',
   })
-  expect(choose({ ...base, admitted: false })).toEqual({
+  expect(choose({ ...base, place: 'address' })).toEqual({
     kind: 'shared',
     reason: 'address',
   })
-  expect(choose({ ...base, admitted: true, copyable: false })).toEqual({
+  expect(choose({ ...base, place: 'ok', copyable: false })).toEqual({
     kind: 'shared',
     reason: 'none',
   })

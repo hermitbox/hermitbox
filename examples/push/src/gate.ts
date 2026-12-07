@@ -10,7 +10,12 @@
  * labelled sandboxes says that (`worker.ts`).
  */
 import { DurableObject } from 'cloudflare:workers'
+import { MINUTE_MS } from '../../../control/src/durations.ts'
 import { ADDRESS_WINDOW_MS, type Limits } from './limits.ts'
+import type { Place } from './visitor.ts'
+
+/** How long a place is held for a copy that is starting. */
+const STARTING_MS = 2 * MINUTE_MS
 
 export type Admission = { ok: true } | { ok: false; reason: string }
 
@@ -57,16 +62,41 @@ export class Gate extends DurableObject {
     return { ok: true }
   }
 
-  /** Counts one visitor's copy made for `address` if its hour has room. */
-  async admitCopy(address: string, limits: Limits, now = Date.now()) {
-    const key = `copy:${await digest(address)}`
-    const times = ((await this.ctx.storage.get<number[]>(key)) ?? []).filter(
-      (at) => at > now - ADDRESS_WINDOW_MS,
-    )
-    if (times.length >= limits.copiesPerAddress) return false
-    await this.ctx.storage.put(key, [...times, now])
-    await this.ctx.storage.setAlarm(now + ADDRESS_WINDOW_MS)
-    return true
+  /** Places being taken by copies still starting, by token: Hermitbox's
+   * count of running copies doesn't have them yet. In memory, since a place
+   * is held for seconds. */
+  #starting = new Map<string, number>()
+
+  /** Gives a copy a place to run, all requests in turn: `running` copies
+   * Hermitbox counted plus those still starting must be under the cap, and
+   * an `address` (none for a copy starting again, or our own checks) must
+   * have room in its hour. The token is handed back to `placed`. */
+  async place(
+    address: string | undefined,
+    running: number,
+    limits: Limits,
+    now = Date.now(),
+  ): Promise<{ place: Place; token?: string }> {
+    for (const [token, at] of this.#starting)
+      if (at < now - STARTING_MS) this.#starting.delete(token)
+    if (running + this.#starting.size >= limits.copies) return { place: 'full' }
+    if (address) {
+      const key = `copy:${await digest(address)}`
+      const times = ((await this.ctx.storage.get<number[]>(key)) ?? []).filter(
+        (at) => at > now - ADDRESS_WINDOW_MS,
+      )
+      if (times.length >= limits.copiesPerAddress) return { place: 'address' }
+      await this.ctx.storage.put(key, [...times, now])
+      await this.ctx.storage.setAlarm(now + ADDRESS_WINDOW_MS)
+    }
+    const token = crypto.randomUUID()
+    this.#starting.set(token, now)
+    return { place: 'ok', token }
+  }
+
+  /** Ends a place's hold once its copy runs, or failed to. */
+  async placed(token: string) {
+    this.#starting.delete(token)
   }
 
   /** Forgets address counts whose hour has passed, and past months. */
