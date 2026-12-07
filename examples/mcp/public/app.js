@@ -60,16 +60,21 @@ function show(mine) {
   $('s-fill').textContent = `${mine.name} · yours until ${clock(mine.expiresAt)}`
 }
 
+/** The widget of the last attempt: removed before the next, so a retry gets a fresh token. */
+let widget = null
+
 function turnstileToken() {
   return new Promise((resolve, reject) => {
     const box = $('ts')
-    const go = () =>
-      window.turnstile.render(box, {
+    const go = () => {
+      if (widget !== null) window.turnstile.remove(widget)
+      widget = window.turnstile.render(box, {
         sitekey: config.siteKey,
         appearance: 'interaction-only',
         callback: resolve,
         'error-callback': () => reject(new Error('the Turnstile check failed')),
       })
+    }
     const wait = () => (window.turnstile ? go() : setTimeout(wait, 30))
     wait()
   })
