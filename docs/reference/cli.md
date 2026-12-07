@@ -283,7 +283,7 @@ hermitbox sandbox screenshot [<sandbox-id>] <url> [--engine chromium|kitesurf]
 | `ssh` | Connect with OpenSSH through a short-lived key, revoked on exit. Arguments after the ID go to `ssh`. |
 | `python` | Run Python in a live kernel. `-c` runs one snippet; without it you get a multiline prompt. `--context` names the kernel context. |
 | `browser` | Open the headless browser and print its expiring CDP URL and engine. `--engine lightpanda` serves CDP from Lightpanda, which renders no pixels, and `--engine kitesurf` from Kitesurf on workerd; Chromium is the default. See [browsers](../guides/browser-and-desktop.md#choose-a-browser-engine). |
-| `screenshot` | Write the page at the address as the sandbox's browser renders it, a PNG on stdout: redirect it to a file. Without an ID, it uses a new sandbox and deletes it after. Lightpanda renders no pixels, so `--engine lightpanda` is refused. |
+| `screenshot` | Write the page at the address as the sandbox's browser renders it, a PNG on stdout: redirect it to a file. Without an ID, it uses a new sandbox and deletes it after: from the `browser` template when the host has one (`browser-kitesurf` for Kitesurf), which a container host needs (`hermitbox template create browser`). Lightpanda renders no pixels, so `--engine lightpanda` is refused. |
 
 `sandbox python` without a sandbox ID creates a `container` sandbox from the `python-interpreter`
 template and deletes it on exit. See [code interpreters](../guides/code-interpreter.md).

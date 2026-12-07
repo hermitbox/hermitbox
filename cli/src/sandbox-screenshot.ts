@@ -30,6 +30,18 @@ export function screenshotArgs(args: string[]) {
   }
 }
 
+/** A new sandbox's request: the host's browser template when it has one (`browser-kitesurf`
+ * for Kitesurf), since a container's browser is that template's. Without one, an ordinary
+ * sandbox: a process host renders with its own browser, and a container host's refusal names
+ * the template to create. */
+async function request(client: Hermitbox, engine?: BrowserEngine) {
+  const name = engine === 'kitesurf' ? 'browser-kitesurf' : 'browser'
+  const names = (await client.templates()).map(
+    (template) => (template as { name?: unknown }).name,
+  )
+  return names.includes(name) ? { template: name } : {}
+}
+
 export async function screenshot(
   client: Hermitbox,
   args: string[],
@@ -38,7 +50,7 @@ export async function screenshot(
   const { id, url, engine } = screenshotArgs(args)
   // A PNG in a terminal is noise: it goes to a file or a pipe.
   if (out.isTTY) throw new Error(`Redirect the PNG to a file. ${usage}`)
-  const box = await client.sandbox(id ?? {})
+  const box = await client.sandbox(id ?? (await request(client, engine)))
   try {
     const png = await box.browser.screenshot(url, engine ? { engine } : {})
     await new Promise<void>((resolve, reject) =>

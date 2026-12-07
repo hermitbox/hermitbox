@@ -23,7 +23,7 @@ test('an address alone, or an ID before it, with an optional engine', () => {
 })
 
 /** A sandbox that renders one fixed PNG and records what happened to it. */
-function fake(asked: string[]) {
+function fake(asked: string[], templates: string[] = []) {
   const box = {
     browser: {
       screenshot: async (url: string) => {
@@ -36,6 +36,7 @@ function fake(asked: string[]) {
     },
   }
   return {
+    templates: async () => templates.map((name) => ({ name })),
     sandbox: async (options: unknown) => {
       asked.push(`sandbox ${JSON.stringify(options)}`)
       return box
@@ -65,6 +66,23 @@ test('without an ID it makes a sandbox, writes the PNG and deletes the sandbox',
     'delete',
   ])
   expect(chunks[0]).toEqual(new Uint8Array([0x89, 0x50, 0x4e, 0x47]))
+})
+
+test('without an ID it uses the host browser template when there is one', async () => {
+  const asked: string[] = []
+  await screenshot(
+    fake(asked, ['browser', 'browser-kitesurf']),
+    ['https://example.com'],
+    sink([]),
+  )
+  expect(asked[0]).toBe('sandbox {"template":"browser"}')
+  const kite: string[] = []
+  await screenshot(
+    fake(kite, ['browser', 'browser-kitesurf']),
+    ['https://example.com', '--engine', 'kitesurf'],
+    sink([]),
+  )
+  expect(kite[0]).toBe('sandbox {"template":"browser-kitesurf"}')
 })
 
 test('with an ID it uses that sandbox and keeps it', async () => {
