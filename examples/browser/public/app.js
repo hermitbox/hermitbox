@@ -68,6 +68,8 @@ function paintStatus() {
 
 function show(visit) {
   shown = visit.i
+  // As an address bar: the page shown's address, all selected on a click.
+  $('addr').value = visit.url
   for (const b of $('pages').querySelectorAll('button'))
     b.classList.toggle('on', Number(b.dataset.i) === visit.i)
   const when = new Date(visit.at).toLocaleString()
@@ -222,6 +224,8 @@ async function create() {
   ready()
   return true
 }
+
+$('addr').onfocus = () => $('addr').select()
 
 $('s-code').onclick = () => {
   $('get').hidden = claimed
