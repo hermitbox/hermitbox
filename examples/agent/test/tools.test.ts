@@ -1,20 +1,31 @@
 /** Tests of the model's tools: the SDK's names and shapes, bounded output, and the wakes they report. */
 import { expect, test } from 'bun:test'
 import { SDK_DEFAULTS } from '../../../sdk/typescript/src/generated/defaults.ts'
+import { limits } from '../src/limits.ts'
 import type { Linux, Wake } from '../src/linux/linux.ts'
-import { bound, linuxTools } from '../src/tools.ts'
+import { bound, linuxTools, MachineStuck, watched } from '../src/tools.ts'
 
 const options = { toolCallId: 'c', messages: [], context: {} }
 
-function fake(stdout = '', wake: Wake = { how: 'running', evicted: false }) {
+function fake(
+  stdout = '',
+  wake: Wake = { how: 'running', evicted: false },
+  stuck = false,
+) {
   const ran: string[][] = []
+  const dropped: number[] = []
   const linux = {
     name: 'agent-test',
     state: 'awake',
     wake: async () => wake,
-    run: async (argv: string[]) => {
+    run: async (argv: string[], o: { timeoutMs: number }) => {
       ran.push(argv)
+      if (stuck) throw new Error('kwtty: aborted while opening the session')
+      if (argv[0] === 'true') expect(o.timeoutMs).toBe(limits.wakeCheckMs)
       return { exitCode: 0, stdout, stderr: 'warn' }
+    },
+    drop: async (ms: number) => {
+      dropped.push(ms)
     },
     sleep: async () => ({ bytes: 5 }),
     snapshot: async (id: string) => ({ id, bytes: 5 }),
@@ -25,7 +36,7 @@ function fake(stdout = '', wake: Wake = { how: 'running', evicted: false }) {
     woke: (w) => seen.push(`woke ${w.how}`),
     slept: (b) => seen.push(`slept ${b}`),
   })
-  return { tools, ran, seen }
+  return { tools, ran, seen, dropped }
 }
 
 test('has the SDK tool names', () => {
@@ -76,4 +87,30 @@ test('sandbox_sleep reports what it stored', async () => {
   const out = await tools.sandbox_sleep.execute?.({}, options)
   expect(seen).toEqual(['slept 5'])
   expect(out).toEqual({ id: 'agent-test', state: 'awake' })
+})
+
+test('a woken machine is checked with one command first', async () => {
+  const { tools, ran } = fake('', { how: 'restored', evicted: false })
+  await tools.sandbox_run.execute?.({ command: ['ls'] }, options)
+  expect(ran).toEqual([['true'], ['ls']])
+})
+
+test('a woken machine that gives no answer is dropped and ends the answer', async () => {
+  const { tools, ran, dropped } = fake(
+    '',
+    { how: 'restored', evicted: false },
+    true,
+  )
+  const ended: string[] = []
+  const calls = watched(tools, {
+    called: () => {},
+    returned: () => {},
+    stuck: (error) => ended.push(error.message),
+  })
+  const run = calls.sandbox_run.execute?.({ command: ['ls'] }, options)
+  await expect(run).rejects.toBeInstanceOf(MachineStuck)
+  expect(ran).toEqual([['true']])
+  expect(dropped).toEqual([limits.wakeCheckMs])
+  expect(ended[0]).toContain("didn't wake")
+  expect(ended[0]).toContain('delete the agent')
 })

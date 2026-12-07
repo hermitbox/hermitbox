@@ -366,6 +366,24 @@ export class Linux {
   }
 
   /**
+   * Stops the kernel without saving it and keeps its snapshot, so the next
+   * command restores the machine again: for a kernel that woke but doesn't
+   * answer. Its stop is waited for at most `ms`.
+   */
+  async drop(ms: number): Promise<void> {
+    await this.#one(async () => {
+      const vm = this.#vm
+      this.#vm = null
+      if (!vm) return
+      this.#options.running?.(false)
+      await Promise.race([
+        vm.stop().catch(() => {}),
+        new Promise((done) => setTimeout(done, ms)),
+      ])
+    })
+  }
+
+  /**
    * Stops the kernel without saving it and forgets its snapshot (points
    * stay), for good: in its turn after a wake in progress, so a kernel that
    * wake makes is stopped too, and no later call wakes the machine again.

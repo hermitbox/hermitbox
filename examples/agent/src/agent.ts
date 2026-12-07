@@ -316,7 +316,14 @@ export class LinuxAgent extends Agent<AgentEnv> {
     // Calls whose input the model got wrong never reach a tool; each step's
     // end reports them.
     const seen = new Set<string>()
+    // A machine that didn't wake ends the answer with its own message.
+    const stop = new AbortController()
+    let stuck: string | undefined
     const calls = watched(tools, {
+      stuck: (error) => {
+        stuck = error.message
+        stop.abort(error)
+      },
       called: (id, name, input) => {
         seen.add(id)
         this.#emit({ t: 'call', id, name, input: show(input) })
@@ -335,6 +342,7 @@ export class LinuxAgent extends Agent<AgentEnv> {
         messages: history,
         tools: calls,
         maxOutputTokens: limits.outputTokens,
+        abortSignal: stop.signal,
         stopWhen: [
           stepCountIs(limits.stepsPerTurn),
           () => tokens >= limits.tokensPerTurn,
@@ -367,7 +375,7 @@ export class LinuxAgent extends Agent<AgentEnv> {
     } catch (error) {
       this.#emit({
         t: 'error',
-        message: `The model call failed: ${String(error)}`,
+        message: stuck ?? `The model call failed: ${String(error)}`,
       })
     } finally {
       await gate.settle(reserved.id, limits.stepsPerTurn - steps, tokens)

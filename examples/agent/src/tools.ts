@@ -31,6 +31,9 @@ export function bound(
   }
 }
 
+/** A machine that woke and didn't answer: the turn ends with this message. */
+export class MachineStuck extends Error {}
+
 /** What the tools tell the page about the machine as they use it. */
 export interface Observer {
   woke(wake: Wake): void
@@ -40,7 +43,19 @@ export interface Observer {
 export function linuxTools(linux: Linux, observe: Observer) {
   const awake = async () => {
     const wake = await linux.wake()
-    if (wake.how !== 'running') observe.woke(wake)
+    if (wake.how === 'running') return
+    observe.woke(wake)
+    // A woken machine answers at once; one that doesn't (a fork's first
+    // wake, beside other machines in its isolate) is dropped unsaved, so the
+    // next message restores it again, and the answer ends here.
+    try {
+      await linux.run(['true'], { timeoutMs: limits.wakeCheckMs })
+    } catch {
+      await linux.drop(limits.wakeCheckMs)
+      throw new MachineStuck(
+        `This agent's Linux didn't wake: it gave no answer within ${limits.wakeCheckMs / 1000} s of waking. A fork's first wake can fail like this. Send the message again to retry, or delete the agent.`,
+      )
+    }
   }
   return {
     sandbox_run: tool({
@@ -136,6 +151,8 @@ export function linuxTools(linux: Linux, observe: Observer) {
 export interface Calls {
   called(id: string, name: string, input: unknown): void
   returned(id: string, name: string, output: unknown, failed: boolean): void
+  /** The machine didn't wake: the answer stops here. */
+  stuck(error: MachineStuck): void
 }
 
 type Execute = NonNullable<Tool['execute']>
@@ -157,6 +174,7 @@ export function watched<T extends ToolSet>(tools: T, calls: Calls): T {
         return output
       } catch (error) {
         calls.returned(options.toolCallId, name, String(error), true)
+        if (error instanceof MachineStuck) calls.stuck(error)
         throw error
       }
     }
