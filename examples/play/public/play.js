@@ -380,6 +380,9 @@ class Pane {
   }
 
   played(frame) {
+    // The verb's last line ended with a newline, and the shell answers the Enter with another:
+    // one line up, so no blank line comes before the fresh prompt.
+    if (frame.event === 'enter') this.term.write('\x1b[1A')
     if (frame.event === 'waking') event(`waking ${short(this.id)}…`)
     if (frame.event === 'woke') {
       this.setState('running')
