@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>hermitbox · push · confirm</title>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="/console.css">
+<style>
+  body { grid-template-rows: 1fr auto; }
+  .first { display: grid; place-content: center; padding: 24px 16px; gap: 18px; }
+  .first > * { max-width: 62ch; margin: 0; }
+  .one { color: var(--hi); font-size: 24px; font-weight: 400; }
+  .two { color: var(--dim); }
+  .done { color: var(--ok); }
+</style>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" defer></script>
+</head>
+<body>
+<main class="screen first">
+  <h1 class="one">One click so we know you are a person.</h1>
+  <p class="two" id="say">Your push is waiting in your terminal. It goes on when this is done.</p>
+  <div id="check"></div>
+</main>
+<footer class="status"><span class="mark">hermitbox</span><span class="seg">push</span><span class="fill"></span></footer>
+<script src="/confirm.js" type="module"></script>
+</body>
+</html>

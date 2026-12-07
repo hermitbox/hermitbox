@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+/**
+ * What the push demo allows, as plain data: how many previews are alive at
+ * once, how many pushes one address may make in an hour and everyone in a
+ * month, how big a push may be, how big each sandbox is, when it sleeps and
+ * how long it lives after its last visit. Each comes from a Worker secret or
+ * variable; without one, the small default here holds. A variable can lower
+ * the lifetimes, never raise them past a day after the last visit and a
+ * week in all.
+ *
+ * It is not for counting: `gate.ts` holds the counts.
+ */
+import { DAY_S, HOUR_MS, MINUTE_S } from '../../../control/src/durations.ts'
+
+export type Limits = {
+  /** Preview sandboxes alive at once, every remote together. */
+  live: number
+  /** Pushes one address may make in an hour. */
+  perAddress: number
+  /** Pushes everyone together may make in a calendar month. */
+  monthly: number
+  /** Versions one remote keeps; the oldest goes when a push passes it. */
+  versions: number
+  /** The largest push, in bytes. */
+  pushBytes: number
+  /** Sandbox units per preview (a unit is 512 MiB and a quarter of a core). */
+  units: number
+  /** Seconds without a request before a preview sleeps. */
+  idleS: number
+  /** Seconds a preview lives after its last visit. */
+  keepS: number
+  /** Seconds a first push waits for its person to confirm. */
+  confirmS: number
+  /** Seconds a remote lives at most from its first push, however used. */
+  maxAgeS: number
+}
+
+/** The ceilings no variable raises: a preview lives a day after its last
+ * visit, and a remote a week however it is used. */
+export const MAX_KEEP_S = DAY_S
+export const MAX_AGE_S = 7 * DAY_S
+
+export const DEFAULT_LIMITS: Limits = {
+  live: 3,
+  perAddress: 3,
+  monthly: 1000,
+  versions: 3,
+  pushBytes: 16 * 1024 * 1024,
+  units: 2,
+  idleS: 5 * MINUTE_S,
+  keepS: DAY_S,
+  confirmS: 3 * MINUTE_S,
+  maxAgeS: MAX_AGE_S,
+}
+
+/** The window `perAddress` counts in. */
+export const ADDRESS_WINDOW_MS = HOUR_MS
+
+/** The Worker variable or secret each limit reads. */
+export const VARS: Record<keyof Limits, string> = {
+  live: 'PUSH_LIVE',
+  perAddress: 'PUSH_PER_ADDRESS',
+  monthly: 'PUSH_MONTHLY',
+  versions: 'PUSH_VERSIONS',
+  pushBytes: 'PUSH_MAX_BYTES',
+  units: 'PUSH_UNITS',
+  idleS: 'PUSH_IDLE_S',
+  keepS: 'PUSH_KEEP_S',
+  confirmS: 'PUSH_CONFIRM_S',
+  maxAgeS: 'PUSH_MAX_AGE_S',
+}
+
+/** The limits from the Worker's variables, each a default where it is absent
+ * or not a positive whole number. */
+export function readLimits(vars: object): Limits {
+  const limits = { ...DEFAULT_LIMITS }
+  for (const [key, name] of Object.entries(VARS)) {
+    const value = Number((vars as Record<string, unknown>)[name])
+    if (Number.isInteger(value) && value > 0)
+      limits[key as keyof Limits] = value
+  }
+  limits.keepS = Math.min(limits.keepS, MAX_KEEP_S)
+  limits.maxAgeS = Math.min(limits.maxAgeS, MAX_AGE_S)
+  return limits
+}
