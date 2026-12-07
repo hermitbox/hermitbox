@@ -33,7 +33,7 @@ run_worker_first = true
 # The demo's own Turnstile widget and the Hermitbox host its previews run on. On your account,
 # put your widget's site key and your host's API address here; `.dev.vars` overrides them.
 TURNSTILE_SITE_KEY = "0x4AAAAAAGkSUeoTqaSNgC2Q"
-HERMITBOX_API_URL = "https://2-31-211-159.sslip.io"
+HERMITBOX_API_URL = "https://178-105-102-134.sslip.io"
 PUSH_HOST = "push.hermitbox.dev"
 
 [[artifacts]]

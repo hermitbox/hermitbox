@@ -11,7 +11,8 @@
  * holds the commit's files.
  */
 
-import type { Hermitbox, Sandbox } from 'hermitbox'
+import { type Hermitbox, HermitboxError, type Sandbox } from 'hermitbox'
+import { StatusCodes } from 'http-status-codes'
 import {
   MINUTE_MS,
   MINUTE_S,
@@ -285,6 +286,23 @@ export async function firstPreview(
     return { sandbox: box.id, origin, ms }
   } catch (error) {
     await box.delete().catch(() => undefined)
+    throw error
+  }
+}
+
+/** Whether the last preview's sandbox is still on this host. A preview made on another host
+ * (before the demo moved hosts) or one already deleted is not, so the next push makes a fresh
+ * preview instead of forking one this host has never had. */
+export async function stillHere(hb: Pick<Hermitbox, 'sandbox'>, id: string) {
+  try {
+    await hb.sandbox(id, { wake: false })
+    return true
+  } catch (error) {
+    if (
+      error instanceof HermitboxError &&
+      error.status === StatusCodes.NOT_FOUND
+    )
+      return false
     throw error
   }
 }
