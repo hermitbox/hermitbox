@@ -117,8 +117,31 @@ $('get').onclick = async () => {
 // Clickable only now that the page has its config and the handler.
 $('get').disabled = false
 
+/** Whether the server still has URL `mine`: unused for a day, it is gone
+ * before its maximum age. Unknown (offline) counts as alive. */
+async function alive(mine) {
+  try {
+    const answer = await fetch('/api/urls/alive', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: mine.url }),
+    })
+    return answer.ok ? (await answer.json()).alive === true : true
+  } catch {
+    return true
+  }
+}
+
 const mine = kept()
-if (mine) show(mine)
+if (mine && (await alive(mine))) show(mine)
+else if (mine) {
+  try {
+    localStorage.removeItem(KEY)
+  } catch {
+    // Storage blocked: nothing was kept.
+  }
+  $('err').textContent = `${mine.name} has ended: it went unused for ${hours(l.lifetimeMs)}. Get a new one.`
+}
 
 for (const button of document.querySelectorAll('[data-copy]')) {
   button.onclick = async () => {

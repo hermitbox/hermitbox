@@ -73,3 +73,38 @@ test('a use moves a sign-in, its machines and its URL a day on, up to its maximu
   expect(kept.at(-1)?.[1]).toBe(2 * DAY_MS)
   expect(g.byUrl('h', 2 * DAY_MS)).toBeNull()
 })
+
+test('a fork admitted during a renewal, and a machine that fails it, keep their deadlines', async () => {
+  const { g, kept } = gate()
+  await g.signIn('m1', 'o1', '1.1.1.1', 0)
+  g.fork('f1', 'o1', undefined, 0)
+  g.ready('f1')
+  // m1's machine answers late; f1's is gone and refuses.
+  let answer = () => {}
+  const late = new Promise<void>((resolve) => {
+    answer = resolve
+  })
+  ;(g as unknown as { env: { MACHINE: unknown } }).env.MACHINE = {
+    idFromName: (id: string) => id,
+    get: (id: string) => ({
+      keep: async (_owner: string, until: number) => {
+        if (id === 'f1') throw new Error('no such machine')
+        await late
+        kept.push([id, until])
+      },
+    }),
+  }
+  const renewal = g.use('o1', HOUR_MS)
+  expect(g.fork('f2', 'o1', undefined, HOUR_MS).ok).toBe(true)
+  g.ready('f2')
+  answer()
+  await renewal
+  const deadlines = Object.fromEntries(
+    g.machines('o1', HOUR_MS).map((m) => [m.id, m.until]),
+  )
+  expect(deadlines).toEqual({
+    m1: HOUR_MS + DAY_MS,
+    f1: DAY_MS,
+    f2: DAY_MS,
+  })
+})

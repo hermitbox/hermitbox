@@ -150,14 +150,15 @@ export class Gate extends DurableObject<GateEnv> {
    * Records a use by sign-in `owner`: once its last is `RENEW_STEP_MS` old,
    * its machines, its URL and the sign-in move to `limits.lifetimeMs` from
    * now, or to its maximum age if sooner. Each machine is moved before the
-   * gate records the new deadline, so a renewal that fails is tried again by
-   * the next use.
+   * gate records its new deadline, and only the machines that were: one that
+   * failed, or a fork admitted meanwhile, keeps its deadline until the next
+   * use moves it.
    */
   async use(owner: string, now: number): Promise<void> {
     const sql = this.ctx.storage.sql
     const root = sql
       .exec(
-        'SELECT until, max_at, coalesce(used, at) AS used FROM made WHERE owner = ? AND key IS NULL AND until > ?',
+        'SELECT id, until, max_at, coalesce(used, at) AS used FROM made WHERE owner = ? AND key IS NULL AND until > ?',
         owner,
         now,
       )
@@ -173,7 +174,7 @@ export class Gate extends DurableObject<GateEnv> {
       .exec('SELECT id FROM made WHERE owner = ? AND until > ?', owner, now)
       .toArray()
       .map((row) => String(row.id))
-    await Promise.all(
+    const moved = await Promise.allSettled(
       ids.map((id) =>
         (
           this.env.MACHINE.get(
@@ -182,12 +183,14 @@ export class Gate extends DurableObject<GateEnv> {
         ).keep(owner, until),
       ),
     )
+    const kept = ids.filter((_, i) => moved[i].status === 'fulfilled')
     sql.exec(
-      'UPDATE made SET until = max(until, ?) WHERE owner = ? AND until > ?',
+      'UPDATE made SET until = max(until, ?) WHERE id IN (SELECT value FROM json_each(?))',
       until,
-      owner,
-      now,
+      JSON.stringify(kept),
     )
+    // The sign-in, and its URL, are renewed only with its first machine.
+    if (!kept.includes(String(root.id))) return
     sql.exec(
       'UPDATE made SET used = max(coalesce(used, at), ?) WHERE owner = ? AND key IS NULL',
       now,

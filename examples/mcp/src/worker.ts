@@ -11,14 +11,20 @@ import { answerConsent, askConsent } from './authorize.ts'
 import type { Env } from './env.ts'
 import { bounds, limits } from './limits.ts'
 import { createServer, type SignIn } from './server.ts'
-import { makeUrl, personalSecret, signInFor } from './urls.ts'
+import { makeUrl, personalSecret, signInFor, urlAlive } from './urls.ts'
 
 export { Gate } from './gate.ts'
 export { Machine } from './machine.ts'
 
-/** A request from sign-in `owner`: its machines, and its URL, are kept a day from now. */
+/** A request from sign-in `owner`: its machines, and its URL, are kept a day
+ * from now. The request is served even when the renewal fails; the next one
+ * tries again. */
 async function used(env: Env, owner: string): Promise<void> {
-  await env.GATE.get(env.GATE.idFromName('gate')).use(owner, Date.now())
+  try {
+    await env.GATE.get(env.GATE.idFromName('gate')).use(owner, Date.now())
+  } catch (error) {
+    console.error('renewal failed', error)
+  }
 }
 
 const mcp: ExportedHandler<Env> = {
@@ -41,6 +47,8 @@ const site: ExportedHandler<Env> = {
     }
     if (url.pathname === '/api/urls' && request.method === 'POST')
       return makeUrl(request, env)
+    if (url.pathname === '/api/urls/alive' && request.method === 'POST')
+      return urlAlive(request, env)
     if (url.pathname === '/api/config')
       return Response.json(
         {
