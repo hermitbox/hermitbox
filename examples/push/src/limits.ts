@@ -39,6 +39,8 @@ export type Limits = {
   /** Copies of a remote's newest version kept made and stopped, so a new
    * visitor waits for a start, not a fork. */
   copyPool: number
+  /** Visitors' copies one address may make an hour. */
+  copiesPerAddress: number
   /** Sandbox units per visitor's copy. */
   copyUnits: number
   /** Seconds without a request before a visitor's copy is stopped, which
@@ -64,6 +66,7 @@ export const DEFAULT_LIMITS: Limits = {
   maxAgeS: MAX_AGE_S,
   copies: 2,
   copyPool: 1,
+  copiesPerAddress: 5,
   copyUnits: 1,
   copyIdleS: 5 * MINUTE_S,
 }
@@ -85,6 +88,7 @@ export const VARS: Record<keyof Limits, string> = {
   maxAgeS: 'PUSH_MAX_AGE_S',
   copies: 'PUSH_COPIES',
   copyPool: 'PUSH_COPY_POOL',
+  copiesPerAddress: 'PUSH_COPIES_PER_ADDRESS',
   copyUnits: 'PUSH_COPY_UNITS',
   copyIdleS: 'PUSH_COPY_IDLE_S',
 }

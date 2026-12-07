@@ -3,7 +3,8 @@
  * The one Durable Object every push goes through before it is built: how
  * many pushes one address made in the last hour, and how many everyone made
  * this calendar month. It stores a SHA-256 of the address, never the
- * address, and forgets each count once its window has passed.
+ * address, and forgets each count once its window has passed. It counts
+ * the visitors' copies each address makes an hour the same way.
  *
  * It is not for how many previews are alive: Hermitbox's own list of the
  * labelled sandboxes says that (`worker.ts`).
@@ -56,6 +57,18 @@ export class Gate extends DurableObject {
     return { ok: true }
   }
 
+  /** Counts one visitor's copy made for `address` if its hour has room. */
+  async admitCopy(address: string, limits: Limits, now = Date.now()) {
+    const key = `copy:${await digest(address)}`
+    const times = ((await this.ctx.storage.get<number[]>(key)) ?? []).filter(
+      (at) => at > now - ADDRESS_WINDOW_MS,
+    )
+    if (times.length >= limits.copiesPerAddress) return false
+    await this.ctx.storage.put(key, [...times, now])
+    await this.ctx.storage.setAlarm(now + ADDRESS_WINDOW_MS)
+    return true
+  }
+
   /** Forgets address counts whose hour has passed, and past months. */
   async alarm() {
     const now = Date.now()
@@ -64,7 +77,7 @@ export class Gate extends DurableObject {
       if (key.startsWith('month:') && key !== keep)
         await this.ctx.storage.delete(key)
       if (
-        key.startsWith('address:') &&
+        (key.startsWith('address:') || key.startsWith('copy:')) &&
         (value as number[]).every((at) => at <= now - ADDRESS_WINDOW_MS)
       )
         await this.ctx.storage.delete(key)

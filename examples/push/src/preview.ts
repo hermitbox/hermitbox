@@ -94,6 +94,15 @@ function shellWord(word: string) {
   return `'${word.replaceAll("'", "'\\''")}'`
 }
 
+/** The hosts a Vite app is told to answer: the edge's domain the
+ * sandboxes' own addresses end in. */
+export function allowedHosts(env: {
+  PUSH_EDGE_DOMAIN?: string
+  HERMITBOX_API_URL: string
+}) {
+  return `.${env.PUSH_EDGE_DOMAIN ?? new URL(env.HERMITBOX_API_URL).hostname}`
+}
+
 /** What a sandbox of a version needs from its plan to run: the port it
  * answers on and its environment. A version keeps it, so a copy can be made
  * without inferring the commit again. */

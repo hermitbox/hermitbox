@@ -10,16 +10,27 @@
  * (`gate.ts`, `remote.ts`).
  */
 import { StatusCodes } from 'http-status-codes'
+import { visitCopy } from './copies.ts'
 import type { Env } from './env.ts'
 import { advertise, type Push, receive, upload } from './git.ts'
 import { readLimits } from './limits.ts'
-import { readPreviewHost, readRemotePath, suggestName } from './names.ts'
+import {
+  previewUrl,
+  readPreviewHost,
+  readRemotePath,
+  suggestName,
+} from './names.ts'
+import { allowedHosts, COPY_LABEL } from './preview.ts'
 import { forward } from './proxy.ts'
 import { client } from './remote.ts'
 import { isCheckKey, verifyTurnstile } from './turnstile.ts'
 
 export { Gate } from './gate.ts'
 export { Remote } from './remote.ts'
+
+/** The most running copies `/api/copies` reads the memory of. */
+const METERED = 20
+const MB = 1024 * 1024
 
 /** The header our own checks carry the check key in. */
 const CHECK_HEADER = 'x-push-check'
@@ -57,7 +68,8 @@ function remoteHint(remote: string) {
   )
 }
 
-async function preview(
+/** The shared preview of a version: every visitor sees the same sandbox. */
+async function sharedPreview(
   request: Request,
   env: Env,
   ctx: ExecutionContext,
@@ -89,6 +101,58 @@ async function preview(
   const reply = new Response(answer.body, answer)
   reply.headers.set('x-hermitbox-preview', `${target.name} v${version.n}`)
   return reply
+}
+
+/** A preview host: the visitor's own copy where they have or can get one
+ * (`copies.ts`), the shared preview otherwise. */
+async function preview(
+  request: Request,
+  env: Env,
+  ctx: ExecutionContext,
+  base: string,
+  target: { name: string; version: number },
+  address: string,
+) {
+  const url = new URL(request.url)
+  return visitCopy(
+    {
+      request,
+      env,
+      ctx,
+      limits: readLimits(env),
+      name: target.name,
+      wanted: target.version,
+      allowed: allowedHosts(env),
+      newest: previewUrl(url.protocol, base, target.name),
+      address,
+      checked: await isCheckKey(
+        env.PUSH_CHECK_KEY,
+        request.headers.get(CHECK_HEADER),
+      ),
+    },
+    () => sharedPreview(request, env, ctx, base, target),
+  )
+}
+
+/** How many visitors' copies there are, and the memory each running one
+ * uses, read from Hermitbox: what the demo's numbers are measured from. */
+async function copiesNow(env: Env) {
+  const hb = client(env)
+  const copies = await hb.sandboxes({ labels: COPY_LABEL })
+  const live = copies.filter((each) => each.state === 'running')
+  const memoryMb = await Promise.all(
+    live.slice(0, METERED).map(async (each) => {
+      const sample = await each.metrics().catch(() => undefined)
+      const bytes = sample?.metrics?.memoryWorkingSetBytes
+      return typeof bytes === 'number' ? Math.round(bytes / MB) : null
+    }),
+  )
+  return json({
+    running: live.length,
+    made: copies.length,
+    cap: readLimits(env).copies,
+    memoryMb,
+  })
 }
 
 async function confirm(request: Request, env: Env, address: string) {
@@ -127,11 +191,12 @@ export default {
     const base = env.PUSH_HOST ?? url.host
     const address = request.headers.get('cf-connecting-ip') ?? 'local'
     const target = readPreviewHost(url.host, base)
-    if (target) return preview(request, env, ctx, base, target)
+    if (target) return preview(request, env, ctx, base, target, address)
     if (url.host !== base)
       return new Response(null, { status: StatusCodes.NOT_FOUND })
 
     if (url.pathname === '/api/name') return json({ name: suggestName() })
+    if (url.pathname === '/api/copies') return copiesNow(env)
     if (url.pathname === '/api/config')
       return json({ siteKey: env.TURNSTILE_SITE_KEY })
     if (url.pathname === '/api/confirm' && request.method === 'POST')
