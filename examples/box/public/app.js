@@ -305,9 +305,9 @@ function expired() {
   setState('gone')
 }
 
-/** Reconnects, unless the machine has expired meanwhile (its gone message lost with the socket). */
+/** Reconnects, unless the machine has expired meanwhile (its gone message lost with the socket).
+ * Only the server knows: another tab may have moved the deadline. */
 async function retry(id) {
-  if (last.expiresAt && Date.now() >= last.expiresAt) return expired()
   try {
     const answer = await fetch(`/api/boxes/${id}`)
     if (answer.status === 404) return expired()

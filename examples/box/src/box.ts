@@ -179,6 +179,8 @@ export class Box extends DurableObject<object> {
     if (expiresAt <= Number(this.#meta('expiresAt'))) return
     this.#setMeta('expiresAt', expiresAt)
     await this.ctx.storage.setAlarm(expiresAt)
+    // Every open page shows the new deadline.
+    this.#broadcast(this.#stateMessage())
   }
 
   async fetch(request: Request): Promise<Response> {
