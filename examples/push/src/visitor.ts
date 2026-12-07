@@ -286,8 +286,10 @@ function hermitboxCopy() {
         .then(function (r) { return r.json() })
         .then(function (a) {
           if (!a.ok) return (say.textContent = a.text)
-          if (top === self) location.replace(a.to || '/')
-          else top.location.reload()
+          // The page the bar is on is this frame's parent, which may
+          // itself be framed by another site.
+          if (parent === self) location.replace(a.to || '/')
+          else parent.location.replace(a.to || parent.location.href)
         })
         .catch(function () { say.textContent = 'Your own copy could not be made.' })
     },
