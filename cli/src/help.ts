@@ -175,8 +175,9 @@ const pages: Record<string, Page> = {
           'shell <sandbox-id> [--cwd <dir>] [--command <line>]  Run lines from stdin in one shell that keeps its state',
           'python [<sandbox-id>] [-c <code>] [--context <name>]  Run Python in a kernel; without an ID, in a new sandbox deleted after',
           'ssh <sandbox-id> [<command...>]  Open an SSH session through OpenSSH',
-          'terminal <sandbox-id>  Open an interactive terminal',
+          'terminal [<sandbox-id>]  Open an interactive terminal; without an ID, in a new sandbox, kept',
           'browser <sandbox-id> [--engine chromium|lightpanda|kitesurf]  Open its headless browser and print the expiring CDP URL',
+          'screenshot [<sandbox-id>] <url> [--engine chromium|kitesurf]  Write a page as its browser renders it, a PNG on stdout; without an ID, in a new sandbox deleted after',
         ],
       ],
       [

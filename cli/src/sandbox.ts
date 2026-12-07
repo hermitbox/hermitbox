@@ -97,6 +97,7 @@ export const SANDBOX_VERBS = [
   'ssh',
   'terminal',
   'browser',
+  'screenshot',
   'cp',
   'logs',
   'events',
@@ -297,6 +298,13 @@ export async function sandbox(args: string[]): Promise<unknown> {
   }
   if (verb === 'python')
     return (await import('./sandbox-kernel.ts')).python(client, args.slice(1))
+  if (verb === 'screenshot') {
+    await (await import('./sandbox-screenshot.ts')).screenshot(
+      client,
+      args.slice(1),
+    )
+    return
+  }
   if (verb === 'create')
     return made(
       client,
@@ -329,6 +337,14 @@ export async function sandbox(args: string[]): Promise<unknown> {
         'Usage: hermitbox sandbox cp <source> <destination> (one is <sandbox-id>:<path>)',
       )
     await copy(client, id, rest[0])
+    return
+  }
+  if (verb === 'terminal' && !id) {
+    // Without an ID, as `python`: a new sandbox, from the project's defaults.
+    // It is kept, and its ID printed first, so the terminal can be opened again.
+    const box = await client.sandbox()
+    console.error(newTerminalLine(box.id))
+    await terminal(box)
     return
   }
   if (!id) throw new Error(`Usage: hermitbox sandbox ${verb} <sandbox-id>`)
@@ -501,4 +517,9 @@ function runFooter(code: number, ms: number) {
   process.stderr.write(
     `  ${paint(style, tone, `${mark} exit ${code}`)}${paint(style, 'muted', `  ${stepDuration(ms)}`)}\n`,
   )
+}
+
+/** What `sandbox terminal` with no ID says before it opens: the new sandbox and how to come back. */
+export function newTerminalLine(id: string) {
+  return `Made sandbox ${id}. Open its terminal again with: hermitbox sandbox terminal ${id}`
 }

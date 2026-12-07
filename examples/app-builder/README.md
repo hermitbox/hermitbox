@@ -4,9 +4,11 @@
 Type what you want and a coding agent builds it in a Hermitbox sandbox.
 
 Type what you want; a coding agent builds it in a Hermitbox sandbox while you watch. It is an
-example of an app built on Hermitbox's public SDK alone. The page is a console: it makes an app
-the moment it opens and builds a first version, each thing Hermitbox does prints one line with
-how long it took, and the live preview sits beside it. It shows:
+example of an app built on Hermitbox's public SDK alone. The page opens on one screen with a
+button; the click makes an app and builds a first version, and from then on it is a console where
+each thing Hermitbox does prints one line with how long it took, beside the live preview. The
+showcase [Get your own AI app builder](../../docs/showcases/get-your-own-app-builder.md) walks
+through it. It shows:
 
 - **The agent at work in its sandbox.** Claude Code or Codex, installed from Hermitbox's
   coding-agent catalog (`hermitbox/coding-agents`), runs inside the project's sandbox with your own

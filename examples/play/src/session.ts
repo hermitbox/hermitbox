@@ -478,9 +478,12 @@ export class PlaySession {
     terminal.agent = undefined
   }
 
-  /** The page's terminal socket. The agent's end opens on the first keystroke, waking the
-   * sandbox first when it sleeps, and that wake's time goes back to the page. A resize alone
-   * opens nothing, so loading the page never wakes a sleeping sandbox. */
+  /** The page's terminal socket. The agent's end opens on the first keystroke or an `open`
+   * frame, waking the sandbox first when it sleeps, and that wake's time goes back to the page.
+   * `open` sends the shell nothing, so its first prompt is the only one. `prompt` is an Enter
+   * for an open shell; a shell a snapshot ended is opened again instead, and its own prompt is
+   * the fresh one. A resize alone opens nothing, so loading the page never wakes a sleeping
+   * sandbox. */
   terminal(id: string) {
     this.#box(id)
     const { client, server } = socketPair()
@@ -500,6 +503,25 @@ export class PlaySession {
     server.addEventListener('message', (event) => {
       const frame = readPageFrame(event.data)
       if (!frame) return
+      if (frame.type === 'open') {
+        if (!terminal.agent) this.#opening(id, terminal, queued)
+        return
+      }
+      if (frame.type === 'prompt') {
+        if (terminal.opening) return
+        if (terminal.agent) {
+          // Told first, so the page steps back onto the empty line the verb's output left
+          // before the shell's newline arrives on the same socket.
+          this.#tell(id, { type: 'play', event: 'enter' })
+          terminal.agent.send(
+            JSON.stringify(toAgent({ type: 'stdin', data: '\r' })),
+          )
+          return
+        }
+        const box = this.#saved?.boxes.find((held) => held.id === id)
+        if (box?.state === 'running') this.#opening(id, terminal, queued)
+        return
+      }
       const text = JSON.stringify(toAgent(frame))
       if (frame.type === 'resize') {
         terminal.size = text
@@ -511,20 +533,7 @@ export class PlaySession {
         return
       }
       queued.push(text)
-      terminal.opening ??= this.#open(id, terminal)
-        .then(() => {
-          for (const waiting of queued.splice(0)) terminal.agent?.send(waiting)
-        })
-        .catch((error: unknown) =>
-          this.#tell(id, {
-            type: 'play',
-            event: 'error',
-            message: error instanceof Error ? error.message : String(error),
-          }),
-        )
-        .finally(() => {
-          terminal.opening = undefined
-        })
+      this.#opening(id, terminal, queued)
     })
     server.addEventListener('close', () => {
       terminal.agent?.close()
@@ -532,6 +541,24 @@ export class PlaySession {
       void this.#letGo()
     })
     return upgraded(client)
+  }
+
+  /** Opens the agent's end once, then sends what was typed while it opened. */
+  #opening(id: string, terminal: Terminal, queued: string[]) {
+    terminal.opening ??= this.#open(id, terminal)
+      .then(() => {
+        for (const waiting of queued.splice(0)) terminal.agent?.send(waiting)
+      })
+      .catch((error: unknown) =>
+        this.#tell(id, {
+          type: 'play',
+          event: 'error',
+          message: error instanceof Error ? error.message : String(error),
+        }),
+      )
+      .finally(() => {
+        terminal.opening = undefined
+      })
   }
 
   async #open(id: string, terminal: Terminal) {

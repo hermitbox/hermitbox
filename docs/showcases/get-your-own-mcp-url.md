@@ -123,12 +123,12 @@ With Hermitbox on a Linux machine you own, an agent gets sandboxes with real iso
 a container, gVisor or a microVM) over MCP:
 
 ```sh
-# Install Hermitbox, as your own user (no root)
 curl -fsSL https://hbx.sh | sh
+export PATH="$HOME/.local/bin:$PATH"
 
-# Give Claude Code its sandboxes over MCP
-claude mcp add --transport stdio --scope user \
-  hermitbox -- ~/.local/bin/hermitbox mcp
+# Give Claude Code its sandboxes over MCP: the agent starts this command without
+# your shell's PATH, so it gets the full path, /usr/local/bin or ~/.local/bin.
+claude mcp add hermitbox -- "$(command -v hermitbox)" mcp
 ```
 
 [Connect your agent](../get-started/agents.md) has the same for Cursor, VS Code, Codex and any MCP

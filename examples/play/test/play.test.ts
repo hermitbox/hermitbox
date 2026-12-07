@@ -134,13 +134,28 @@ describe('limits', () => {
 describe('terminal frames', () => {
   test('keystrokes become base64 stdin and sizes are bounded', () => {
     const stdin = readPageFrame(JSON.stringify({ type: 'stdin', data: 'ls\r' }))
-    expect(stdin && toAgent(stdin)).toEqual({ type: 'stdin', bytes: 'bHMN' })
+    expect(stdin?.type === 'stdin' && toAgent(stdin)).toEqual({
+      type: 'stdin',
+      bytes: 'bHMN',
+    })
     expect(
       readPageFrame(JSON.stringify({ type: 'resize', cols: 9999, rows: 0 })),
     ).toEqual({ type: 'resize', cols: 400, rows: 1 })
   })
 
-  test('anything but a keystroke or a size is dropped', () => {
+  test('open is read on its own, with nothing for the shell', () => {
+    expect(
+      readPageFrame(JSON.stringify({ type: 'open', data: 'rm -rf /\r' })),
+    ).toEqual({ type: 'open' })
+  })
+
+  test('prompt is read on its own, with nothing for the shell', () => {
+    expect(
+      readPageFrame(JSON.stringify({ type: 'prompt', data: 'reboot\r' })),
+    ).toEqual({ type: 'prompt' })
+  })
+
+  test('anything but a keystroke, a size, open or prompt is dropped', () => {
     expect(
       readPageFrame(JSON.stringify({ type: 'signal', signal: 'KILL' })),
     ).toBeUndefined()

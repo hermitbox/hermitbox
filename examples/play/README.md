@@ -3,10 +3,11 @@
 
 A page that opens a shell in a real Hermitbox sandbox on your own server.
 
-A real Hermitbox sandbox on a real server, in a browser tab. The page opens on one screen: what
-it is, a start button, the command that does the same on your own machine, and the limits. Nothing
+The page opens on one screen: what it is, a start button, the command that does the same on your own machine, and the limits. Nothing
 is made until the click; then the page checks Turnstile, makes the sandbox and opens its shell,
-with the time it took. The rest of the explanation is under "how it works".
+with the time it took. The rest of the explanation is under "how it works". To build it on your
+own server, step by step, see
+[Get your own sandbox on a real server](../../docs/showcases/get-your-own-sandbox.md).
 
 Hermitbox's verbs are a command inside the sandbox:
 

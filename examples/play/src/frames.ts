@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
  * What the page and the Worker say to each other over a terminal socket, and how a page's frame
- * becomes a frame for the sandbox's agent. The page sends keystrokes and its size; the Worker
+ * becomes a frame for the sandbox's agent. The page sends keystrokes, its size, `open` to
+ * start the shell without typing into it (its first prompt is then the only one), and `prompt`
+ * for a fresh prompt whether or not the shell is still open; the Worker
  * passes the agent's output through unchanged and adds `play` frames for what it did (a wake on a
  * keystroke, with its time). Anything else the page sends is dropped, so a page can never reach
  * an agent verb the playground doesn't offer.
@@ -15,6 +17,8 @@ const MAX_ROWS = 200
 export type PageFrame =
   | { type: 'stdin'; data: string }
   | { type: 'resize'; cols: number; rows: number }
+  | { type: 'open' }
+  | { type: 'prompt' }
 
 export type AgentFrame =
   | { type: 'stdin'; bytes: string }
@@ -22,7 +26,15 @@ export type AgentFrame =
 
 export type PlayFrame = {
   type: 'play'
-  event: 'woke' | 'slept' | 'waking' | 'closed' | 'replaced' | 'error'
+  event:
+    | 'woke'
+    | 'slept'
+    | 'waking'
+    | 'closed'
+    | 'replaced'
+    | 'error'
+    /** An Enter is on its way to the open shell for a fresh prompt. */
+    | 'enter'
   ms?: number
   message?: string
   /** How a wake came back: `resumed` with its memory, or `booted` from its files. */
@@ -40,6 +52,8 @@ export function readPageFrame(text: unknown): PageFrame | undefined {
   }
   if (typeof value !== 'object' || value === null) return undefined
   const frame = value as Record<string, unknown>
+  if (frame.type === 'open') return { type: 'open' }
+  if (frame.type === 'prompt') return { type: 'prompt' }
   if (frame.type === 'stdin' && typeof frame.data === 'string')
     return { type: 'stdin', data: frame.data.slice(0, MAX_STDIN_CHARS) }
   if (
@@ -56,7 +70,9 @@ export function readPageFrame(text: unknown): PageFrame | undefined {
 }
 
 /** The agent's terminal takes stdin as base64 bytes, as the SDK's `Terminal` sends it. */
-export function toAgent(frame: PageFrame): AgentFrame {
+export function toAgent(
+  frame: Exclude<PageFrame, { type: 'open' } | { type: 'prompt' }>,
+): AgentFrame {
   if (frame.type === 'resize') return frame
   const bytes = new TextEncoder().encode(frame.data)
   let text = ''

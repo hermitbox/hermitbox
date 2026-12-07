@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { defaultAllowedImages } from '../../cli/src/up-images.ts'
 import images from '../../templates/coding-agents/images.json'
+import viteReact from '../../templates/stacks/vite-react/package.json'
 import { MINUTE_MS } from '../src/durations.ts'
 import { withStackDeployment } from './stack-deployment.ts'
 
@@ -24,6 +25,8 @@ const nodeFiles = {
   }),
 }
 const pythonStart = 'python server.py'
+/** The Vite the vite-react stack pins. */
+const viteVersion = viteReact.devDependencies.vite
 const examples: Record<
   string,
   {
@@ -39,6 +42,24 @@ const examples: Record<
   }
 > = {
   node: { files: nodeFiles, inferred: { stack: 'node' } },
+  // Vite refuses a Host it doesn't know, the preview's address included.
+  vite: {
+    files: {
+      'package.json': JSON.stringify({
+        name: 'vite-project',
+        private: true,
+        scripts: { dev: 'vite' },
+        devDependencies: { vite: viteVersion },
+      }),
+      'index.html': `<!doctype html><title>vite</title><p>${message}</p>`,
+    },
+    inferred: {
+      stack: 'vite',
+      port: 5173,
+      start: 'npm run dev -- --host 0.0.0.0 --port 5173 --strictPort',
+      install: 'npm install --no-audit --no-fund',
+    },
+  },
   php: {
     files: { 'public/index.php': '<?php echo "from the repository";' },
     inferred: { stack: 'php' },
@@ -171,7 +192,10 @@ for (const [name, example] of Object.entries(examples)) {
           expect(result.inferred).toMatchObject({ ...example.inferred, commit })
           const response = await c.app(result.previewUrl)
           expect(response.status).toBe(200)
-          expect(await response.text()).toBe(message)
+          const body = await response.text()
+          // Vite serves the page with its client script added.
+          if (name === 'vite') expect(body).toContain(`<p>${message}</p>`)
+          else expect(body).toBe(message)
           if (name === 'node') {
             const composed = await c.sdk.sandbox({
               template: result.template,

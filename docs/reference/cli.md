@@ -268,30 +268,34 @@ hermitbox sandbox wait-port "$SANDBOX_ID" "$PROCESS_ID" 8000 --http
 Work in a sandbox interactively.
 
 ```txt
-hermitbox sandbox terminal <sandbox-id>
+hermitbox sandbox terminal [<sandbox-id>]
 hermitbox sandbox shell <sandbox-id> [--cwd <path>] [--command <command>]
 hermitbox sandbox ssh <sandbox-id> [<ssh-argument...>]
 hermitbox sandbox python [<sandbox-id>] [-c <code>] [--context <name>]
 hermitbox sandbox browser <sandbox-id> [--engine chromium|lightpanda|kitesurf]
+hermitbox sandbox screenshot [<sandbox-id>] <url> [--engine chromium|kitesurf]
 ```
 
 | Verb | What it does |
 | --- | --- |
-| `terminal` | Open a full terminal in the sandbox |
+| `terminal` | Open a full terminal in the sandbox. Without an ID, make a sandbox from the project's defaults, print its ID, and open its terminal; the sandbox is kept. |
 | `shell` | Run lines in one shell that keeps its state between them. `--command` runs one line and exits. |
 | `ssh` | Connect with OpenSSH through a short-lived key, revoked on exit. Arguments after the ID go to `ssh`. |
 | `python` | Run Python in a live kernel. `-c` runs one snippet; without it you get a multiline prompt. `--context` names the kernel context. |
 | `browser` | Open the headless browser and print its expiring CDP URL and engine. `--engine lightpanda` serves CDP from Lightpanda, which renders no pixels, and `--engine kitesurf` from Kitesurf on workerd; Chromium is the default. See [browsers](../guides/browser-and-desktop.md#choose-a-browser-engine). |
+| `screenshot` | Write the page at the address as the sandbox's browser renders it, a PNG on stdout: redirect it to a file. Without an ID, it uses a new sandbox and deletes it after. A host whose browser runs from the `browser` template (`browser-kitesurf` for Kitesurf) and has none yet gets it made first, as `hermitbox template create browser` would, and says so on stderr. Lightpanda renders no pixels, so `--engine lightpanda` is refused. |
 
 `sandbox python` without a sandbox ID creates a `container` sandbox from the `python-interpreter`
 template and deletes it on exit. See [code interpreters](../guides/code-interpreter.md).
 
 ```sh
+hermitbox sandbox terminal             # a new sandbox, kept: its ID is printed first
 hermitbox sandbox terminal "$SANDBOX_ID"
 ```
 
 ```sh
 hermitbox sandbox python -c 'print(2 + 2)'
+hermitbox sandbox screenshot https://example.com > page.png
 ```
 
 ### Files
