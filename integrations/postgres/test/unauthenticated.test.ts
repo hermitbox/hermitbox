@@ -11,6 +11,7 @@ import {
   GSSENC_REQUEST,
   PROTOCOL_3,
   SSL_REQUEST,
+  socketReadable,
   socketWritable,
   Unauthenticated,
 } from '../unauthenticated.ts'
@@ -187,4 +188,32 @@ test("the gateway's writes wait for a slow client to take them", async () => {
   const second = writer.write(new Uint8Array(1))
   socket.emit('close')
   await second
+})
+
+test('a client that sends faster than the gateway reads is paused, and resumed as it reads', async () => {
+  const socket = Object.assign(new EventEmitter(), {
+    paused: 0,
+    resumed: 0,
+    pause() {
+      this.paused++
+    },
+    resume() {
+      this.resumed++
+    },
+  })
+  const feed = socketReadable(socket as unknown as Socket)
+  const reader = feed.readable.getReader()
+  const chunk = new Uint8Array(16 * 1024)
+  for (let at = 0; at < 4; at++) feed.push(chunk)
+  // 64 KiB wait: the socket is paused, not read further.
+  expect(socket.paused).toBeGreaterThan(0)
+  const before = socket.resumed
+  await reader.read()
+  await Bun.sleep(0)
+  expect(socket.resumed).toBeGreaterThan(before)
+  // Once closed, reading no longer resumes it.
+  feed.close()
+  const after = socket.resumed
+  while (!(await reader.read()).done) {}
+  expect(socket.resumed).toBe(after)
 })

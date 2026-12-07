@@ -1128,6 +1128,36 @@ function wellFormedStartup(message) {
       strings++;
   return strings % 2 === 0;
 }
+var READ_AHEAD_BYTES = 64 * 1024;
+function socketReadable(socket) {
+  let feed;
+  let open = true;
+  const readable = new ReadableStream({
+    start(controller) {
+      feed = controller;
+    },
+    pull() {
+      if (open)
+        socket.resume();
+    }
+  }, new ByteLengthQueuingStrategy({ highWaterMark: READ_AHEAD_BYTES }));
+  return {
+    readable,
+    push(bytes) {
+      if (!open || !feed)
+        return;
+      feed.enqueue(bytes);
+      if ((feed.desiredSize ?? 0) <= 0)
+        socket.pause();
+    },
+    close() {
+      if (!open)
+        return;
+      open = false;
+      feed?.close();
+    }
+  };
+}
 function socketWritable(socket, live) {
   return new WritableStream({
     write(chunk) {
@@ -1155,20 +1185,15 @@ function socketWritable(socket, live) {
 }
 function guarded(socket, options) {
   const check = new Unauthenticated;
-  let feed;
   let released = false;
-  const readable = new ReadableStream({
-    start(controller) {
-      feed = controller;
-    }
-  });
+  const feed = socketReadable(socket);
   const writable = socketWritable(socket, () => !released);
-  const connection = new BA({ readable, writable }, options);
+  const connection = new BA({ readable: feed.readable, writable }, options);
   const received = (chunk) => {
     if (released)
       return;
     if (connection.isAuthenticated) {
-      feed?.enqueue(new Uint8Array(chunk));
+      feed.push(new Uint8Array(chunk));
       return;
     }
     const checked = check.check(new Uint8Array(chunk));
@@ -1179,22 +1204,22 @@ function guarded(socket, options) {
     if (checked.reply)
       socket.write(checked.reply);
     if (checked.pass.length)
-      feed?.enqueue(checked.pass);
+      feed.push(checked.pass);
   };
   socket.on("data", received);
   socket.on("error", () => socket.destroy());
   socket.once("close", () => {
     if (!released)
-      feed?.close();
+      feed.close();
   });
   socket.resume();
   return {
     connection,
     release() {
       released = true;
+      feed.close();
       socket.pause();
       socket.off("data", received);
-      feed?.close();
     }
   };
 }

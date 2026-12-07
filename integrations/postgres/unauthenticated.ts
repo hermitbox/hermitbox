@@ -115,6 +115,43 @@ function wellFormedStartup(message: Uint8Array) {
   return strings % 2 === 0
 }
 
+/** How much of a client's messages the gateway may have waiting before the socket is paused:
+ * a client that sends faster than the gateway reads waits in its own socket, not the listener's
+ * memory. */
+const READ_AHEAD_BYTES = 64 * 1024
+
+/** The gateway's reads from `socket`: `push` queues what the client sent and pauses the socket
+ * once `READ_AHEAD_BYTES` wait; the gateway reading them resumes it. After `close`, nothing
+ * resumes it, so a caller that takes the socket back has it paused. */
+export function socketReadable(socket: Socket) {
+  let feed: ReadableStreamDefaultController<Uint8Array> | undefined
+  let open = true
+  const readable = new ReadableStream<Uint8Array>(
+    {
+      start(controller) {
+        feed = controller
+      },
+      pull() {
+        if (open) socket.resume()
+      },
+    },
+    new ByteLengthQueuingStrategy({ highWaterMark: READ_AHEAD_BYTES }),
+  )
+  return {
+    readable,
+    push(bytes: Uint8Array) {
+      if (!open || !feed) return
+      feed.enqueue(bytes)
+      if ((feed.desiredSize ?? 0) <= 0) socket.pause()
+    },
+    close() {
+      if (!open) return
+      open = false
+      feed?.close()
+    },
+  }
+}
+
 /** The gateway's writes to `socket`, while `live` says they are still its: each write waits
  * until the socket has taken it (`drain`) or closed, so a client that reads slowly holds the
  * gateway back rather than filling the listener's memory with answers it hasn't read. */
@@ -146,19 +183,17 @@ export function socketWritable(socket: Socket, live: () => boolean) {
  * that detaches and carries the socket itself); the socket is then paused. */
 export function guarded(socket: Socket, options: PostgresConnectionOptions) {
   const check = new Unauthenticated()
-  let feed: ReadableStreamDefaultController<Uint8Array> | undefined
   let released = false
-  const readable = new ReadableStream<Uint8Array>({
-    start(controller) {
-      feed = controller
-    },
-  })
+  const feed = socketReadable(socket)
   const writable = socketWritable(socket, () => !released)
-  const connection = new PostgresConnection({ readable, writable }, options)
+  const connection = new PostgresConnection(
+    { readable: feed.readable, writable },
+    options,
+  )
   const received = (chunk: Buffer) => {
     if (released) return
     if (connection.isAuthenticated) {
-      feed?.enqueue(new Uint8Array(chunk))
+      feed.push(new Uint8Array(chunk))
       return
     }
     const checked = check.check(new Uint8Array(chunk))
@@ -167,23 +202,23 @@ export function guarded(socket: Socket, options: PostgresConnectionOptions) {
       return
     }
     if (checked.reply) socket.write(checked.reply)
-    if (checked.pass.length) feed?.enqueue(checked.pass)
+    if (checked.pass.length) feed.push(checked.pass)
   }
   socket.on('data', received)
   // A client that resets its connection ends it, not the listener: without a listener, the
   // socket's error would be thrown and take every other client with it.
   socket.on('error', () => socket.destroy())
   socket.once('close', () => {
-    if (!released) feed?.close()
+    if (!released) feed.close()
   })
   socket.resume()
   return {
     connection,
     release() {
       released = true
+      feed.close()
       socket.pause()
       socket.off('data', received)
-      feed?.close()
     },
   }
 }
