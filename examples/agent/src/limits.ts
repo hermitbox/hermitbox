@@ -27,6 +27,14 @@ export const limits = {
    * awake at once the better (README.md).
    */
   idleMs: 5 * SECOND,
+  /**
+   * How long a wake may take: a restore or a boot takes a few seconds. One
+   * that takes longer is stuck (README.md, what is rough), and the answer
+   * ends with an error.
+   */
+  wakeMs: 20 * SECOND,
+  /** How long a machine has to answer the `true` asked before each tool call. */
+  wakeCheckMs: 10 * SECOND,
   /** The longest message a visitor may send the agent. */
   promptChars: 2000,
   /** Messages one agent answers over its life. */

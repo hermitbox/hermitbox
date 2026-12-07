@@ -103,8 +103,10 @@ async function makeFork(
   try {
     forked = await forkAgent(env, from, id, now)
   } catch (error) {
+    // The half-made fork deletes itself at its deadline.
     await gate(env).release(id)
-    throw error
+    const why = error instanceof Error ? error.message : String(error)
+    return json({ error: `The fork failed; nothing was made. ${why}` }, 503)
   }
   if (!forked.ok) {
     await gate(env).release(id)

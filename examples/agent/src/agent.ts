@@ -21,7 +21,13 @@ import { trimmed } from './history.ts'
 import { limits } from './limits.ts'
 import { Linux, type Wake } from './linux/linux.ts'
 import type { PointRow, PointTable } from './linux/points.ts'
-import { bound, linuxTools, watched } from './tools.ts'
+import {
+  bound,
+  linuxTools,
+  TimedOut,
+  watched,
+  within,
+} from './tools.ts'
 
 /**
  * A model on Workers AI that calls tools with well-formed input (compared on
@@ -208,11 +214,21 @@ export class LinuxAgent extends Agent<AgentEnv> {
     if (Number(this.#meta('forks') ?? 0) >= limits.forksPerAgent)
       return { error: `An agent forks at most ${limits.forksPerAgent} times.` }
     this.#forking = true
+    const linux = this.#machine()
     try {
-      await this.#machine().snapshot(point, Date.now(), limits.snapshotsKept)
+      // A machine that stopped answering never finishes its snapshot: it is
+      // dropped unsaved, as before a tool call (tools.ts).
+      await within(
+        linux.snapshot(point, Date.now(), limits.snapshotsKept),
+        limits.wakeMs,
+      )
     } catch (error) {
       this.#forking = false
-      throw error
+      if (!(error instanceof TimedOut)) throw error
+      void linux.drop(limits.wakeCheckMs)
+      throw new Error(
+        `This agent's Linux stopped answering while it was snapshotted for the fork. Send the agent a message (it restores from its last sleep) and fork again, or delete it.`,
+      )
     }
     return {
       name: status.name,
@@ -316,7 +332,14 @@ export class LinuxAgent extends Agent<AgentEnv> {
     // Calls whose input the model got wrong never reach a tool; each step's
     // end reports them.
     const seen = new Set<string>()
+    // A machine that didn't wake ends the answer with its own message.
+    const stop = new AbortController()
+    let stuck: string | undefined
     const calls = watched(tools, {
+      stuck: (error) => {
+        stuck = error.message
+        stop.abort(error)
+      },
       called: (id, name, input) => {
         seen.add(id)
         this.#emit({ t: 'call', id, name, input: show(input) })
@@ -335,6 +358,7 @@ export class LinuxAgent extends Agent<AgentEnv> {
         messages: history,
         tools: calls,
         maxOutputTokens: limits.outputTokens,
+        abortSignal: stop.signal,
         stopWhen: [
           stepCountIs(limits.stepsPerTurn),
           () => tokens >= limits.tokensPerTurn,
@@ -367,7 +391,7 @@ export class LinuxAgent extends Agent<AgentEnv> {
     } catch (error) {
       this.#emit({
         t: 'error',
-        message: `The model call failed: ${String(error)}`,
+        message: stuck ?? `The model call failed: ${String(error)}`,
       })
     } finally {
       await gate.settle(reserved.id, limits.stepsPerTurn - steps, tokens)

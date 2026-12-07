@@ -8,6 +8,7 @@
  * bounded as the SDK bounds it. Not for anything but this example's agent.
  */
 import { type Tool, type ToolSet, tool } from 'ai'
+import { PtyError } from 'unkernel/web'
 import { z } from 'zod'
 import { SDK_DEFAULTS } from '../../../sdk/typescript/src/generated/defaults.ts'
 import { limits } from './limits.ts'
@@ -31,6 +32,21 @@ export function bound(
   }
 }
 
+/** What `within` rejects with once its time has passed. */
+export class TimedOut extends Error {}
+
+/** `promise`, or a `TimedOut` once `ms` have passed. */
+export function within<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new TimedOut(`no answer in ${ms} ms`)), ms)
+  })
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer))
+}
+
+/** A machine that woke and didn't answer: the turn ends with this message. */
+export class MachineStuck extends Error {}
+
 /** What the tools tell the page about the machine as they use it. */
 export interface Observer {
   woke(wake: Wake): void
@@ -38,9 +54,44 @@ export interface Observer {
 }
 
 export function linuxTools(linux: Linux, observe: Observer) {
-  const awake = async () => {
-    const wake = await linux.wake()
-    if (wake.how !== 'running') observe.woke(wake)
+  const stuck = (seconds: number) => {
+    void linux.drop(limits.wakeCheckMs)
+    return new MachineStuck(
+      `This agent's Linux stopped answering: it gave no answer within ${seconds} s. It can happen while other machines share its isolate, a fork's first wake included. Send the message again to retry from its last sleep, or delete the agent.`,
+    )
+  }
+  // Before each tool call the machine is woken if it sleeps and asked for
+  // one `true`, which a working machine answers in milliseconds. One that
+  // doesn't is dropped unsaved, so the next message restores it again, and
+  // the answer ends. Calls made together share one check and its failure,
+  // so none starts on a machine that didn't answer.
+  let checking: Promise<void> | null = null
+  const awake = () => {
+    checking ??= check().finally(() => {
+      checking = null
+    })
+    return checking
+  }
+  const check = async () => {
+    let wait = limits.wakeMs
+    try {
+      const wake = await within(linux.wake(), limits.wakeMs)
+      if (wake.how !== 'running') observe.woke(wake)
+      wait = limits.wakeCheckMs
+      await linux.run(['true'], { timeoutMs: limits.wakeCheckMs })
+    } catch {
+      throw stuck(wait / 1000)
+    }
+  }
+  // A command whose session never opened means the same, after its wait.
+  const answered = async <T>(work: Promise<T>): Promise<T> => {
+    try {
+      return await work
+    } catch (error) {
+      if (error instanceof PtyError && error.code === 'ABORTED')
+        throw stuck(RUN_TIMEOUT_MS / 1000)
+      throw error
+    }
   }
   return {
     sandbox_run: tool({
@@ -50,10 +101,12 @@ export function linuxTools(linux: Linux, observe: Observer) {
       }),
       execute: async ({ command }, { abortSignal }) => {
         await awake()
-        const result = await linux.run(command, {
-          timeoutMs: RUN_TIMEOUT_MS,
-          signal: abortSignal,
-        })
+        const result = await answered(
+          linux.run(command, {
+            timeoutMs: RUN_TIMEOUT_MS,
+            signal: abortSignal,
+          }),
+        )
         // One budget for both streams, as the SDK keeps one per process.
         const stdout = bound(result.stdout, SDK_DEFAULTS.fileChunkBytes)
         const left =
@@ -73,7 +126,7 @@ export function linuxTools(linux: Linux, observe: Observer) {
       execute: async ({ path }) => {
         await awake()
         const read = bound(
-          await linux.files.read(path, RUN_TIMEOUT_MS),
+          await answered(linux.files.read(path, RUN_TIMEOUT_MS)),
           SDK_DEFAULTS.fileChunkBytes,
         )
         return read.truncated
@@ -89,7 +142,7 @@ export function linuxTools(linux: Linux, observe: Observer) {
       }),
       execute: async ({ path, text }) => {
         await awake()
-        await linux.files.write(path, text, RUN_TIMEOUT_MS)
+        await answered(linux.files.write(path, text, RUN_TIMEOUT_MS))
         return { written: true }
       },
     }),
@@ -136,6 +189,8 @@ export function linuxTools(linux: Linux, observe: Observer) {
 export interface Calls {
   called(id: string, name: string, input: unknown): void
   returned(id: string, name: string, output: unknown, failed: boolean): void
+  /** The machine didn't wake: the answer stops here. */
+  stuck(error: MachineStuck): void
 }
 
 type Execute = NonNullable<Tool['execute']>
@@ -157,6 +212,7 @@ export function watched<T extends ToolSet>(tools: T, calls: Calls): T {
         return output
       } catch (error) {
         calls.returned(options.toolCallId, name, String(error), true)
+        if (error instanceof MachineStuck) calls.stuck(error)
         throw error
       }
     }

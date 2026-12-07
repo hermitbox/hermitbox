@@ -36,9 +36,17 @@ processes), and then each goes on by itself (`src/fork.ts`). The parent is left
 asleep at that instant, as after a snapshot. `DELETE /api/agents/<id>` deletes an
 agent and its Linux now rather than at its deadline.
 
-A fork's first command wakes its copy of the Linux, which can get stuck when
-other machines are awake in the same isolate (see what is rough, below), so
-run forks' work one after another, each fork asleep before the next wakes.
+A fork's first wake can fail, and a machine can stop answering mid-answer:
+both happen when other machines are awake in the same isolate (see what is
+rough, below). Before each tool call the agent wakes the machine within 20
+seconds (`wakeMs`) and asks it for one `true` within 10 (`wakeCheckMs`); a
+machine that doesn't answer, or whose command never opens its session, is
+stopped unsaved and the answer ends with an error event saying the Linux
+stopped answering. Send the message again to retry from its last sleep, or
+delete the agent. A fork whose parent's Linux stopped answering is refused
+the same way, within 20 seconds: `POST …/fork` answers 503 with that error and
+makes nothing. Running forks' work one after another, each fork asleep before
+the next wakes, makes it rarer.
 
 ## Isolation
 
