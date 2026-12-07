@@ -62,3 +62,10 @@ test('a sandbox being replaced gives its place, held or listed', () => {
   expect(taken(holds, [], 1000, 'sb_old')).toBe(0)
   expect(taken(new Map(), ['sb_old', 'sb_x'], 1000, 'sb_old')).toBe(1)
 })
+
+test('a hold ends once its sandbox is listed, so a stop frees it', () => {
+  const holds = new Map<string, Hold>([['a', { at: 1000, sandbox: 'sb_a' }]])
+  expect(taken(holds, ['sb_a'], 1000)).toBe(1)
+  // Stopped after it was listed: no longer listed, and its hold is gone.
+  expect(taken(holds, [], 1001)).toBe(0)
+})
