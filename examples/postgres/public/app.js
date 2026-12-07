@@ -196,7 +196,7 @@ async function conninfo() {
   for (const line of [
     INSTALL,
     `HERMITBOX_PG_TOKEN='${answer.token}' hermitbox db bridge --wire '${answer.url}'`,
-    "psql 'postgres://postgres@127.0.0.1:…/postgres'   # the DATABASE_URL it prints, or your app with it",
+    "psql 'postgres://postgres:…@127.0.0.1:…/postgres'   # the DATABASE_URL it prints, or your app with it",
   ])
     term.write(`  ${C.hi}${line}${C.off}\r\n`)
   log(

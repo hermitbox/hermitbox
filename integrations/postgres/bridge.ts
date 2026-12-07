@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
  * The bridge: run it in a sandbox (or anywhere with Bun or Node 22) and any
- * Postgres client there reaches a demo database as
- * `postgres://postgres@localhost:5432/postgres`.
+ * Postgres client there reaches a demo database at the `postgres://` URL it
+ * prints, which holds a password made for that run.
  *
  *   HERMITBOX_PG_TOKEN='…' bun bridge.ts 'wss://…/api/wire' [port]
  *
@@ -11,7 +11,8 @@
  * from the environment so it stays out of `ps`. The bridge listens on
  * 127.0.0.1 only and answers startup and authentication itself (pg-gateway):
  * with a password, SCRAM-SHA-256, so a client must know it even if the port is
- * exposed; without one, trust, for a bridge on the user's own machine. Every message after that
+ * exposed or another account on the machine reaches 127.0.0.1; without one,
+ * trust, for a caller that guards the port itself. Every message after that
  * goes to the database over one WebSocket per client connection, held until
  * one the client waits on (`src/wire.ts`). No TLS: the WebSocket is TLS.
  *
@@ -174,12 +175,17 @@ if (import.meta.main) {
     )
     process.exit(2)
   }
+  // Made for this run: another account on this machine reaches 127.0.0.1 too.
+  const password = Buffer.from(
+    crypto.getRandomValues(new Uint8Array(32)),
+  ).toString('base64url')
   const { port: bound } = await listen(
     url,
     token,
     port ? Number(port) : undefined,
+    password,
   )
   console.log(
-    `bridge: postgres://postgres@localhost:${bound}/postgres reaches the database`,
+    `bridge: postgres://postgres:${password}@localhost:${bound}/postgres reaches the database`,
   )
 }
