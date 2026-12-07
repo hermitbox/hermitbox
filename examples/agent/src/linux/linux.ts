@@ -126,8 +126,12 @@ export class Linux {
   #options: LinuxOptions
   #vm: Kernel | null = null
   #busy: Promise<unknown> | null = null
-  /** Rejects the kernel being made, when `drop()` gives up on it. */
+  /** Rejects the step holding the lock, when `drop()` gives up on it. */
   #abandon: ((error: Dropped) => void) | null = null
+  /** Raised by `drop()`: work begun before it changes nothing once it ends. */
+  #generation = 0
+  /** The kernel a snapshot in progress took, for `drop()` to stop. */
+  #snapshotting: Kernel | null = null
   /** Set once this instance has slept: a wake without it came after an eviction. */
   #sleptHere = false
   /** Set by stop(): the machine is being deleted and never wakes again. */
@@ -190,18 +194,27 @@ export class Linux {
         if (!vm) return null
         let bytes = 0
         this.#vm = null
+        this.#snapshotting = vm
+        const generation = this.#generation
         try {
           await vm.snapshot({
             stop: true,
             commit: (snapshot) => {
+              // After drop() nothing is stored (snapshot(), below).
+              if (generation !== this.#generation)
+                throw new Dropped('the machine stopped answering')
               bytes = saveSnapshot(this.#sql, snapshot)
             },
           })
         } catch (error) {
           // unkernel gives the kernel up only once commit stored the snapshot.
-          this.#vm = vm
+          if (generation === this.#generation) this.#vm = vm
           throw error
+        } finally {
+          if (this.#snapshotting === vm) this.#snapshotting = null
         }
+        if (generation !== this.#generation)
+          throw new Dropped('the machine stopped answering')
         this.#sleptHere = true
         this.#options.running?.(false)
         return { bytes }
@@ -241,20 +254,29 @@ export class Linux {
         }
         let bytes = 0
         this.#vm = null
+        this.#snapshotting = vm
+        const generation = this.#generation
         try {
           await vm.snapshot({
             // Synchronous, with the guest paused: the disk rows copied here
-            // are the ones this memory saw.
+            // are the ones this memory saw. After drop() nothing is stored:
+            // the rows may already be another kernel's.
             commit: (snapshot) => {
+              if (generation !== this.#generation)
+                throw new Dropped('the machine stopped answering')
               saveSnapshot(this.#sql, snapshot)
               bytes = savePoint(this.#sql, id, now)
             },
           })
         } catch (error) {
           // unkernel gives the kernel up only once commit stored the snapshot.
-          this.#vm = vm
+          if (generation === this.#generation) this.#vm = vm
           throw error
+        } finally {
+          if (this.#snapshotting === vm) this.#snapshotting = null
         }
+        if (generation !== this.#generation)
+          throw new Dropped('the machine stopped answering')
         this.#sleptHere = true
         this.#options.running?.(false)
         return { id, bytes }
@@ -280,12 +302,16 @@ export class Linux {
         // this point, and nothing is stopped for a rewind that can't happen.
         if (!hasPoint(this.#sql, id)) throw new Error(`no snapshot ${id}`)
         this.#options.admit?.()
+        const generation = this.#generation
         const vm = this.#vm
         this.#vm = null
         if (vm) {
           await vm.stop()
           this.#options.running?.(false)
         }
+        // Given up on while it stopped: another kernel may own the rows now.
+        if (generation !== this.#generation)
+          throw new Dropped('the machine stopped answering')
         restorePoint(this.#sql, id)
         this.#sleptHere = true
       }),
@@ -376,19 +402,28 @@ export class Linux {
    * answer. Its stop is waited for at most `ms`.
    */
   async drop(ms: number): Promise<void> {
-    // A wake that never finishes would hold the lock for good: it is
-    // rejected first, so this and every later call can go on.
+    // A wake or a snapshot that never finishes would hold the lock for good:
+    // it is rejected first, and whatever it does once it ends is ignored.
+    this.#generation++
     this.#abandon?.(new Dropped('the machine stopped answering'))
+    const stopped = (vm: Kernel) =>
+      Promise.race([
+        vm.stop().catch(() => {}),
+        new Promise((done) => setTimeout(done, ms)),
+      ])
+    // The kernel a stuck snapshot took is stopped at once, whichever kernel
+    // a wake waiting behind it makes before this gets the lock.
+    const stuck = this.#snapshotting
+    this.#snapshotting = null
+    const first = stuck ? stopped(stuck) : Promise.resolve()
     await this.#one(async () => {
       const vm = this.#vm
       this.#vm = null
       if (!vm) return
       this.#options.running?.(false)
-      await Promise.race([
-        vm.stop().catch(() => {}),
-        new Promise((done) => setTimeout(done, ms)),
-      ])
+      await stopped(vm)
     })
+    await first
   }
 
   /**
@@ -425,31 +460,40 @@ export class Linux {
   /** One wake, sleep or snapshot at a time. */
   async #one<T>(work: () => Promise<T>): Promise<T> {
     while (this.#busy) await this.#busy.catch(() => {})
-    const run = work()
+    const dropped = new Promise<never>((_, reject) => {
+      this.#abandon = reject
+    })
+    const run = Promise.race([work(), dropped])
     this.#busy = run
     try {
       return await run
     } finally {
       this.#busy = null
+      this.#abandon = null
     }
   }
 
-  /** Makes a kernel, unless `drop()` gives up on it first. */
+
+  /**
+   * Makes a kernel; one made after `drop()` gave up on it is stopped, and one
+   * that fails after it fails as `Dropped`, so the snapshot stays.
+   */
   async #make(options: Parameters<typeof createKernel>[0]): Promise<Kernel> {
-    const made = createKernel(options)
-    const dropped = new Promise<never>((_, reject) => {
-      this.#abandon = reject
-    })
+    const generation = this.#generation
+    let vm: Kernel
     try {
-      return await Promise.race([made, dropped])
+      vm = await createKernel(options)
     } catch (error) {
-      // One that is made after all is stopped.
-      if (error instanceof Dropped)
-        void made.then((vm) => vm.stop()).catch(() => {})
+      // A failure after drop() is no failure of this machine's snapshot.
+      if (generation !== this.#generation)
+        throw new Dropped('the machine stopped answering')
       throw error
-    } finally {
-      this.#abandon = null
     }
+    if (generation !== this.#generation) {
+      void vm.stop().catch(() => {})
+      throw new Dropped('the machine stopped answering')
+    }
+    return vm
   }
 
   async #wake(): Promise<Wake> {
