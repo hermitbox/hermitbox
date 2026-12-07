@@ -67,6 +67,7 @@ type Event =
       snapshotBytes: number
     }
   | { t: 'slept'; bytes: number; idle: boolean }
+  | { t: 'retried'; seconds: number }
   | { t: 'done'; turnsLeft: number }
   | { t: 'error'; message: string }
   | { t: 'forked'; from: string }
@@ -109,6 +110,35 @@ function show(value: unknown): string {
   const text = typeof value === 'string' ? value : JSON.stringify(value)
   const shown = bound(text ?? '', SHOWN)
   return shown.truncated ? `${shown.text}…` : shown.text
+}
+
+/** The AI binding with every call cut after `limits.modelCallMs`, beside any signal of its own. */
+function bounded(ai: Ai): Ai {
+  return new Proxy(ai, {
+    get(target, key, receiver) {
+      if (key !== 'run') return Reflect.get(target, key, receiver)
+      return (
+        model: Parameters<Ai['run']>[0],
+        inputs: Parameters<Ai['run']>[1],
+        options?: Parameters<Ai['run']>[2] & { signal?: AbortSignal },
+      ) => {
+        const limit = AbortSignal.timeout(limits.modelCallMs)
+        const call = target.run(model, inputs, {
+          ...options,
+          signal: options?.signal
+            ? AbortSignal.any([options.signal, limit])
+            : limit,
+        } as Parameters<Ai['run']>[2])
+        // Cut here as well, in case the binding doesn't heed its signal.
+        const cut = new Promise<never>((_, reject) => {
+          limit.addEventListener('abort', () => reject(limit.reason), {
+            once: true,
+          })
+        })
+        return Promise.race([call, cut])
+      }
+    },
+  })
 }
 
 export class LinuxAgent extends Agent<AgentEnv> {
@@ -166,6 +196,25 @@ export class LinuxAgent extends Agent<AgentEnv> {
     this.#setMeta('expiresAt', next)
     // Every open page shows the new deadline; it isn't kept in the log.
     this.broadcast(JSON.stringify({ t: 'deadline', expiresAt: next }))
+  }
+
+  /**
+   * An answer cut off by a reset isolate (its timers and promises go with it, its socket to the
+   * page stays) is ended here, so the page that waits for it hears and can send again (L-143).
+   * Its reserved steps stay counted.
+   */
+  onStart(): void {
+    if (this.#meta('answering') !== true) return
+    this.#setMeta('answering', false)
+    this.#emit({
+      t: 'error',
+      message:
+        'This answer was cut off: the agent restarted while it worked. Send the message again.',
+    })
+    this.#emit({
+      t: 'done',
+      turnsLeft: limits.turns - Number(this.#meta('turns')),
+    })
   }
 
   status(): Status | null {
@@ -351,8 +400,17 @@ export class LinuxAgent extends Agent<AgentEnv> {
       await this.schedule(Math.ceil(left / 1000), 'idle')
       return
     }
-    const slept = await this.#machine().sleep()
-    if (slept) this.#emit({ t: 'slept', bytes: slept.bytes, idle: true })
+    // A guest that stopped being run never finishes its sleep, and the sleep
+    // holds the machine: every wake waited behind it (L-143, 233 s once). It
+    // is dropped unsaved instead, and the next command restores the last sleep.
+    const linux = this.#machine()
+    try {
+      const slept = await within(linux.sleep(), limits.wakeMs)
+      if (slept) this.#emit({ t: 'slept', bytes: slept.bytes, idle: true })
+    } catch (error) {
+      if (!(error instanceof TimedOut)) throw error
+      await linux.drop(limits.wakeCheckMs)
+    }
   }
 
   /**
@@ -398,6 +456,8 @@ export class LinuxAgent extends Agent<AgentEnv> {
       return
     }
     this.#setMeta('turns', turns + 1)
+    // Stored, so a reset isolate's next start can end this answer (onStart).
+    this.#setMeta('answering', true)
     this.#emit({ t: 'you', text })
     const linux = this.#machine()
     const tools = linuxTools(linux, {
@@ -411,6 +471,7 @@ export class LinuxAgent extends Agent<AgentEnv> {
         })
       },
       slept: (bytes) => this.#emit({ t: 'slept', bytes, idle: false }),
+      retried: (seconds) => this.#emit({ t: 'retried', seconds }),
     })
     const history = this.#history()
     history.push({ role: 'user', content: text })
@@ -421,6 +482,7 @@ export class LinuxAgent extends Agent<AgentEnv> {
     const seen = new Set<string>()
     // A machine that didn't wake ends the answer with its own message.
     const stop = new AbortController()
+    let deadline: ReturnType<typeof setTimeout> | undefined
     let stuck: string | undefined
     const calls = watched(tools, {
       stuck: (error) => {
@@ -439,8 +501,19 @@ export class LinuxAgent extends Agent<AgentEnv> {
     try {
       // Whole steps, not a token stream: the page shows each call and its
       // result as a line, and a step's words once it is done.
-      const result = await generateText({
-        model: createWorkersAI({ binding: this.env.AI })(MODEL),
+      // The whole answer has a deadline: whatever it waits on, a visitor
+      // gets an error to send again after, never silence (L-143).
+      deadline = setTimeout(() => {
+        stuck = `This answer took over ${limits.turnMs / 1000} s and was stopped. Send the message again.`
+        stop.abort(new Error(stuck))
+      }, limits.turnMs)
+      const ended = new Promise<never>((_, reject) => {
+        stop.signal.addEventListener('abort', () => reject(stop.signal.reason), {
+          once: true,
+        })
+      })
+      const result = await Promise.race([ended, generateText({
+        model: createWorkersAI({ binding: bounded(this.env.AI) })(MODEL),
         system: SYSTEM,
         messages: history,
         tools: calls,
@@ -473,7 +546,7 @@ export class LinuxAgent extends Agent<AgentEnv> {
           }
           if (step.text.trim()) this.#emit({ t: 'text', text: step.text })
         },
-      })
+      })])
       this.#remember([...history, ...result.response.messages])
     } catch (error) {
       this.#emit({
@@ -481,7 +554,9 @@ export class LinuxAgent extends Agent<AgentEnv> {
         message: stuck ?? `The model call failed: ${String(error)}`,
       })
     } finally {
+      clearTimeout(deadline)
       await gate.settle(reserved.id, limits.stepsPerTurn - steps, tokens)
+      this.#setMeta('answering', false)
       this.#emit({ t: 'done', turnsLeft: limits.turns - turns - 1 })
       if (this.#linux?.state === 'awake') this.#used()
     }
