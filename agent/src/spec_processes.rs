@@ -105,7 +105,10 @@ pub async fn wait_ready(
         };
         loop {
             let address = (std::net::Ipv4Addr::LOCALHOST, port);
-            if tokio::net::TcpStream::connect(address).await.is_ok() {
+            // A connect that hangs (a listener whose backlog is full) is bounded too: past the
+            // deadline it counts as not listening.
+            let connect = tokio::net::TcpStream::connect(address);
+            if let Ok(Ok(_)) = tokio::time::timeout_at(deadline, connect).await {
                 break;
             }
             if tokio::time::Instant::now() >= deadline {
@@ -283,5 +286,40 @@ mod tests {
         assert_eq!(late, vec![("db".into(), closed), ("cache".into(), closed)]);
         assert!(started.elapsed() < Duration::from_secs(2));
         assert!(not_ready(&named("db", None), closed).contains(&format!("127.0.0.1:{closed}")));
+    }
+
+    #[cfg(feature = "server")]
+    #[tokio::test]
+    async fn a_connect_that_hangs_on_a_full_backlog_still_ends_at_the_deadline() {
+        let socket = tokio::net::TcpSocket::new_v4().unwrap();
+        socket
+            .bind((std::net::Ipv4Addr::LOCALHOST, 0).into())
+            .unwrap();
+        // Never accepted: once its queue is full, a further connect waits on the kernel.
+        let listener = socket.listen(1).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let mut queued = vec![];
+        for _ in 0..8 {
+            let connect = tokio::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port));
+            if let Ok(Ok(stream)) = tokio::time::timeout(Duration::from_millis(200), connect).await
+            {
+                queued.push(stream);
+            }
+        }
+        let mut late = vec![];
+        let started = std::time::Instant::now();
+        wait_ready(
+            &[named("db", Some(port))],
+            Duration::from_millis(500),
+            |process, _| late.push(process.name.clone()),
+        )
+        .await;
+        assert_eq!(late, vec!["db".to_string()]);
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "{:?}",
+            started.elapsed()
+        );
+        drop(listener);
     }
 }
