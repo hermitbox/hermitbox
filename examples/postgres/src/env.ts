@@ -11,4 +11,6 @@ export interface Env {
   TURNSTILE_SITE_KEY: string
   /** Turnstile's secret key (`wrangler secret put TURNSTILE_SECRET`). */
   TURNSTILE_SECRET: string
+  /** Databases alive at once across every visitor (`limits.ts`'s `liveDatabases`). */
+  POSTGRES_LIVE_DATABASES?: string
 }

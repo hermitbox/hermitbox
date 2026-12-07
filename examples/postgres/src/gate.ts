@@ -2,7 +2,8 @@
 /**
  * The one Durable Object every visitor and every new database goes through:
  * it caps how many visitors the demo admits in an hour and how many one
- * address may start, and it keeps each visitor's database names, at most
+ * address may start, and how many databases are alive at once across every
+ * visitor (`liveDatabases`), and it keeps each visitor's database names, at most
  * `limits.databasesPerVisitor`, until `limits.lifetimeMs` after the visitor's
  * last use.
  *
@@ -11,7 +12,8 @@
  */
 import { DurableObject } from 'cloudflare:workers'
 import { HOUR_MS } from '../../../control/src/durations.ts'
-import { limits } from './limits.ts'
+import type { Env } from './env.ts'
+import { limits, liveDatabases } from './limits.ts'
 
 export type Admission = { ok: true } | { ok: false; reason: string }
 
@@ -25,9 +27,16 @@ async function digest(text: string): Promise<string> {
     .join('')
 }
 
-export class Gate extends DurableObject<object> {
-  constructor(ctx: DurableObjectState, env: object) {
+/** What a click or a fork is told when every database is taken. */
+const FULL =
+  'Every database is taken right now. Try again later, when one has ended.'
+
+export class Gate extends DurableObject<Env> {
+  readonly #live: number
+
+  constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
+    this.#live = liveDatabases(env as unknown as Record<string, unknown>)
     ctx.storage.sql.exec(
       'CREATE TABLE IF NOT EXISTS visitor (id TEXT PRIMARY KEY, who TEXT NOT NULL, at INTEGER NOT NULL)',
     )
@@ -67,6 +76,7 @@ export class Gate extends DurableObject<object> {
     const who = await digest(address)
     const sql = this.ctx.storage.sql
     this.#forget(now)
+    if (this.#full()) return { ok: false, reason: FULL }
     const all = sql
       .exec('SELECT count(*) AS n FROM visitor WHERE at >= ?', now - HOUR_MS)
       .one().n as number
@@ -124,9 +134,17 @@ export class Gate extends DurableObject<object> {
       .map((row) => String(row.name))
   }
 
+  /** Whether as many databases are alive as the demo keeps at once. */
+  #full() {
+    const live = this.ctx.storage.sql.exec('SELECT count(*) AS n FROM db').one()
+      .n as number
+    return live >= this.#live
+  }
+
   /** Records a new database name for the visitor, or says why not. */
   async claim(visitor: string, name: string, now: number): Promise<Admission> {
     const held = await this.databases(visitor, now)
+    if (this.#full()) return { ok: false, reason: FULL }
     if (held.includes(name))
       return {
         ok: false,

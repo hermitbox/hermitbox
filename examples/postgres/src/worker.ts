@@ -72,7 +72,8 @@ async function start(request: Request, env: Env): Promise<Response> {
   const now = Date.now()
   const admission = await gate(env).admit(visitor, address, now)
   if (!admission.ok) return refuse(admission.reason, 429)
-  await gate(env).claim(visitor, FIRST, now)
+  const claimed = await gate(env).claim(visitor, FIRST, now)
+  if (!claimed.ok) return refuse(claimed.reason, 503)
   const expiresAt = now + limits.lifetimeMs
   await database(env, visitor, FIRST).create(expiresAt)
   return json({ ok: true, visitor, databases: [FIRST], expiresAt })

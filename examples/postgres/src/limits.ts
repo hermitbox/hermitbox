@@ -34,3 +34,16 @@ export const limits = {
 
 /** PGlite's starting memory: its module needs 16 MiB, Postgres a little more. */
 export const INITIAL_MEMORY = 32 * MIB
+
+/** Databases alive at once across every visitor, when the Worker's variable doesn't say: a
+ * small, harmless default. */
+export const DEFAULT_LIVE_DATABASES = 20
+/** The Worker's variable that sets it (`wrangler.toml`). */
+export const LIVE_DATABASES_VAR = 'POSTGRES_LIVE_DATABASES'
+
+/** The ceiling on live databases, from the Worker's variables; the default where it is absent
+ * or not a positive whole number. */
+export function liveDatabases(vars: Record<string, unknown>): number {
+  const value = Number(vars[LIVE_DATABASES_VAR])
+  return Number.isInteger(value) && value > 0 ? value : DEFAULT_LIVE_DATABASES
+}
