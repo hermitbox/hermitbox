@@ -20,7 +20,13 @@ import { StatusCodes } from 'http-status-codes'
 import { HOUR_S, MINUTE_S, SECOND_MS } from '../../../control/src/durations.ts'
 import type { Env } from './env.ts'
 import type { Limits } from './limits.ts'
-import { COPY_LABEL, copyFrom, originOf, type Run } from './preview.ts'
+import {
+  COPY_LABEL,
+  copyFrom,
+  LIVE_STATES,
+  originOf,
+  type Run,
+} from './preview.ts'
 import { forward } from './proxy.ts'
 import { client, removeSandbox, type Version } from './remote.ts'
 import { verifyTurnstile } from './turnstile.ts'
@@ -75,13 +81,10 @@ type Visit = {
 const remoteOf = (env: Env, name: string) =>
   env.REMOTE.get(env.REMOTE.idFromName(name))
 
-/** The states of a copy that holds memory. */
-const LIVE = new Set(['starting', 'running', 'restoring'])
-
 /** Copies running now, every remote together. */
 export async function running(hb: Hermitbox) {
   return (await hb.sandboxes({ labels: COPY_LABEL })).filter((each) =>
-    LIVE.has(each.state),
+    LIVE_STATES.has(each.state),
   ).length
 }
 

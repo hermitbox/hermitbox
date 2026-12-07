@@ -1,6 +1,6 @@
 ---
 title: Get a preview from git push
-description: A Git remote that answers every push with a link to the app running, each version at its own address, asleep when nobody visits.
+description: A Git remote that answers every push with a link to the app running, each version at its own address, stopped when nobody visits.
 agent: >-
   Read https://docs.hermitbox.dev/showcases/get-a-preview-from-git-push/ and set up the push preview
   example from hermitbox/hermitbox's examples/push in my Cloudflare account, against my Hermitbox
@@ -19,7 +19,8 @@ Hermitbox's own detection (the one `hermitbox template from` uses), starts it in
 Hermitbox host and prints the link while the push is still open. The first push of a repository
 takes under a minute, most of it installing packages. The next push forks the last preview, packages
 included, so it is ready in about 20 s. Every version keeps its own address. A preview with no
-visitors sleeps after five minutes and wakes on the next request, in 3 to 4 s.
+visitors stops after five minutes, which frees its memory and keeps its files, and starts again on
+the next request when the host has room for it.
 
 [Try it first](https://push.hermitbox.dev): the page gives you a remote name and the push line.
 The first push to a name prints a link to open once, so we know a person is pushing. A demo preview
@@ -69,7 +70,7 @@ files carry over.
 | Each remote | A Durable Object: whether a person confirmed it, its versions, one push at a time, and when it ends. |
 | The limits | One more Durable Object, counting pushes per address an hour and in all a month. |
 | The app | A container sandbox on your Hermitbox host, from the image Hermitbox picks for the stack, with only package registries for egress. |
-| A preview address | The same Worker, on a wildcard hostname. It sends each request to the visitor's own copy, or to that version's shared sandbox, at the host's edge, starting a stopped copy or waking a sleeping preview. |
+| A preview address | The same Worker, on a wildcard hostname. It sends each request to the visitor's own copy, or to that version's shared sandbox, at the host's edge, starting a stopped copy or preview when there is room. |
 | Each visitor's copy | A container sandbox forked from the version's snapshot, labelled `push.demo=copy`, found by a cookie on that preview host alone. |
 
 The Worker holds the Hermitbox key and reads the commit through Artifacts' Workers binding. A visitor
@@ -129,13 +130,13 @@ Each limit is a Worker variable or secret, and the default in `src/limits.ts` ho
 
 | Variable | Default | What it limits |
 | --- | --- | --- |
-| `PUSH_LIVE` | 3 | Previews alive at once, every remote together |
+| `PUSH_LIVE` | 3 | Previews running at once, every remote together; a stopped one counts only once it starts again |
 | `PUSH_PER_ADDRESS` | 3 | Pushes from one address in an hour |
 | `PUSH_MONTHLY` | 1000 | Pushes from everyone in a calendar month |
 | `PUSH_VERSIONS` | 3 | Versions one remote keeps; the oldest goes first |
 | `PUSH_MAX_BYTES` | 16 MiB | The size of one push |
 | `PUSH_UNITS` | 2 | Each preview's size, in sandbox units |
-| `PUSH_IDLE_S` | 300 | Seconds without a request before a preview sleeps |
+| `PUSH_IDLE_S` | 300 | Seconds without a request before a preview stops |
 | `PUSH_KEEP_S` | 86400 | Seconds a remote lasts after its last push or visit, a day at most |
 | `PUSH_CONFIRM_S` | 180 | Seconds a first push waits for its person to open the link |
 | `PUSH_MAX_AGE_S` | 604800 | Seconds a remote lasts from its first push, a week at most |

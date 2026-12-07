@@ -146,7 +146,7 @@ export function choose(options: {
 /** The running copies nobody has used for `idleS`, and when the next one
  * goes quiet if nothing uses it. */
 export function quiet(
-  copies: Record<string, Copy>,
+  copies: Record<string, { at: number; running: boolean }>,
   idleS: number,
   now: number,
 ) {

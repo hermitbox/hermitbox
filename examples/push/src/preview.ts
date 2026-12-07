@@ -121,10 +121,18 @@ function made(
     ...running(build, plan, allowedHosts),
     labels: { ...PREVIEW_LABEL, [REMOTE_LABEL]: remote },
     units: limits.units,
-    idle: limits.idleS,
+    // A preview doesn't sleep, which keeps its memory: the remote's alarm
+    // stops it after `idleS` without a request instead. A fork keeps its
+    // source's idle sleep unless given another, and none can be cleared,
+    // so it is a day's, which the alarm's stop always comes before.
+    idle: limits.keepS,
     ttl: limits.keepS,
   }
 }
+
+/** The states of a preview or a copy that hold memory, the ones the
+ * limits count. */
+export const LIVE_STATES = new Set(['starting', 'running', 'restoring'])
 
 /** What a preview and a visitor's copy share: the app, its port, its
  * environment and the registries it may reach. */

@@ -13,7 +13,7 @@
 import { DAY_S, HOUR_MS, MINUTE_S } from '../../../control/src/durations.ts'
 
 export type Limits = {
-  /** Preview sandboxes alive at once, every remote together. */
+  /** Preview sandboxes running at once, every remote together. */
   live: number
   /** Pushes one address may make in an hour. */
   perAddress: number
@@ -25,7 +25,7 @@ export type Limits = {
   pushBytes: number
   /** Sandbox units per preview (a unit is 512 MiB and a quarter of a core). */
   units: number
-  /** Seconds without a request before a preview sleeps. */
+  /** Seconds without a request before a preview is stopped. */
   idleS: number
   /** Seconds a preview lives after its last visit. */
   keepS: number

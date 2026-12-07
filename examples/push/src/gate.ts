@@ -94,9 +94,25 @@ export class Gate extends DurableObject {
     return { place: 'ok', token }
   }
 
-  /** Ends a place's hold once its copy runs, or failed to. */
+  /** Ends a place's hold once its copy or preview runs, or failed to. */
   async placed(token: string) {
     this.#starting.delete(token)
+    this.#previews.delete(token)
+  }
+
+  /** Previews starting again, held like copies' places. */
+  #previews = new Map<string, number>()
+
+  /** Gives a stopped preview a place to start again: `running` previews
+   * Hermitbox counted plus those still starting must be under
+   * `limits.live`. */
+  async placePreview(running: number, limits: Limits, now = Date.now()) {
+    for (const [token, at] of this.#previews)
+      if (at < now - STARTING_MS) this.#previews.delete(token)
+    if (running + this.#previews.size >= limits.live) return undefined
+    const token = crypto.randomUUID()
+    this.#previews.set(token, now)
+    return token
   }
 
   /** Forgets address counts whose hour has passed, and past months. */
