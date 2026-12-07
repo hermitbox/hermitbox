@@ -148,6 +148,11 @@ export function cloudRequest(
     throw new Error(
       `postgres: ${name}'s bridge serves the database on ${BRIDGE_PORT} inside the sandbox, so the spec can't expose port ${BRIDGE_PORT}. Serve the app on another port.`,
     )
+  // The bridge goes in and is checked by running commands in the sandbox, which a stopped one has none of.
+  if (request.start === false)
+    throw new Error(
+      `postgres: ${name} is put in the sandbox while it runs, to check its image and start its bridge, so the spec can't make it stopped (start: false). Make it running; stop it afterwards if you like.`,
+    )
   // A deny rule wins over the allow the database needs, so the bridge would never reach it.
   const denied = request.egress?.deny?.find(
     (rule) =>
@@ -211,10 +216,15 @@ export async function placeBridge(
 ) {
   // The bridge's process starts under sh, which picks Bun or Node at each boot: the spec names it
   // before there is a sandbox to look in. A distroless image has no sh at all.
+  // Only the shell's own "not found" is a missing sh; any other failure is said as it is.
   const found = await sandbox
     .run(['sh', '-c', 'command -v bun || command -v node'])
-    .catch(() => null)
-  if (!found || found.code === NO_COMMAND)
+    .catch((error: unknown) => {
+      throw new Error(
+        `postgres: ${name}'s bridge couldn't be checked in the sandbox: ${error instanceof Error ? error.message : String(error)}`,
+      )
+    })
+  if (found.code === NO_COMMAND)
     throw new Error(
       `postgres: ${name}'s bridge starts under sh with Bun or Node 22, and ${image} has no sh (a distroless image has none). Add a shell to the image, or use one that has it (oven/bun, node:22).`,
     )

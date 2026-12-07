@@ -338,3 +338,17 @@ test("a ready marker from an earlier run, whose bridge is gone, doesn't stand fo
   ).rejects.toThrow('already does')
   expect(stale.wrote).toEqual([])
 })
+
+test('a stopped sandbox is refused before anything is made, and a failed check is said as it is', async () => {
+  await expect(
+    resolveSpec({ start: false, postgres: onCloudflare }, find, findCloud),
+  ).rejects.toThrow("can't make it stopped (start: false)")
+  const box = {
+    run: async () => {
+      throw new Error('the sandbox is not running')
+    },
+  } as unknown as Sandbox
+  await expect(placeBridge(box, 'dev', 'oven/bun:1', BRIDGE)).rejects.toThrow(
+    "couldn't be checked in the sandbox: the sandbox is not running",
+  )
+})
