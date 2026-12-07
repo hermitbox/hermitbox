@@ -84,6 +84,9 @@ pub fn supervise(
             let cwd = cwd.to_owned();
             tokio::spawn(async move {
                 let mut wait = Duration::ZERO;
+                // Why the process last failed to start, logged once: a retry that fails the
+                // same way adds nothing to the sandbox's logs.
+                let mut failed: Option<String> = None;
                 for run in 0u64.. {
                     let start = Start {
                         command: Command::Argv(process.command.clone()),
@@ -102,11 +105,25 @@ pub fn supervise(
                     // An application's output, like an exec's: in the sandbox's logbook.
                     match agent.start_application(start, &key, None).await {
                         Ok(running) => {
+                            failed = None;
                             running.wait().await;
                         }
                         // The supervisor is stopping: the sandbox is going down.
                         Err(_) if agent.processes.is_closed() => return,
-                        Err(_) => {}
+                        Err(error) => {
+                            let problem = format!(
+                                "spec process {} could not start: {error}; trying again\n",
+                                process.name
+                            );
+                            if failed.as_deref() != Some(problem.as_str()) {
+                                agent.logs.append(
+                                    &format!("process:{}", process.name),
+                                    crate::logbook::LogStream::Stderr,
+                                    &problem,
+                                );
+                                failed = Some(problem);
+                            }
+                        }
                     }
                     wait = backoff(wait, started.elapsed());
                     tokio::time::sleep(wait).await;
