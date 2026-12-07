@@ -48,3 +48,8 @@ new_sqlite_classes = ["Machine", "Gate"]
 
 [observability]
 enabled = true
+
+# A personal URL carries its secret in its path, so requests are not logged
+# with their URLs; the Worker's own console lines never print one.
+[observability.logs]
+invocation_logs = false
