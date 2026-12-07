@@ -199,8 +199,15 @@ function preview(project, reload) {
     frame.className = 'preview'
     frame.title = 'preview'
     frame.src = src
+    frame.onload = landed
     pane.replaceWith(frame)
   } else if (reload || pane.getAttribute('src') !== src) pane.src = src
+}
+/** The preview loaded: the first time after a request, say how long it took from the sentence. */
+function landed() {
+  if (!state.asked) return
+  ok('App live in the preview', Math.round(performance.now() - state.asked))
+  state.asked = undefined
 }
 
 /** Follow the app's events: the agent's steps, versions, and the sandbox's metrics. */
@@ -560,6 +567,7 @@ async function request(text) {
   if (state.building) throw new Error('still building; wait for its snapshot')
   const key = sessionStorage.getItem('key')
   state.building = true
+  state.asked = performance.now()
   try {
     await call(`/api/projects/${project.id}/turns`, {
       prompt: text,
@@ -567,6 +575,7 @@ async function request(text) {
     })
   } catch (error) {
     state.building = false
+    state.asked = undefined
     throw error
   }
 }
@@ -675,20 +684,22 @@ function enter() {
 }
 /** The first screen's limit line, from this server's own settings. */
 function limitLine(config) {
-  const parts = []
-  if (config.lifetimeMinutes)
-    parts.push(
-      `your app and its snapshots are deleted ${config.lifetimeMinutes} min after you make it`,
-    )
-  if (config.maxProjects)
-    parts.push(`${config.maxProjects} apps build at once, for everyone`)
-  $('limit').textContent = parts.length
-    ? `A demo: ${parts.join('; ')}.`
-    : 'A demo on one server.'
+  $('limit').textContent = [
+    'a demo',
+    config.lifetimeMinutes &&
+      `deleted ${config.lifetimeMinutes} min after you make it`,
+    config.maxProjects && `${config.maxProjects} apps at once`,
+  ]
+    .filter(Boolean)
+    .join(' · ')
 }
 $('copy').addEventListener('click', async () => {
   await navigator.clipboard
-    ?.writeText($('cli-line').textContent)
+    ?.writeText(
+      [...$('cli').querySelectorAll('code')]
+        .map((line) => line.textContent)
+        .join('\n'),
+    )
     .catch(() => undefined)
   $('copy').textContent = 'copied'
   setTimeout(() => {

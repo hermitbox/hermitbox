@@ -23,12 +23,17 @@
 <body>
   <div class="door" id="door">
     <section class="first" aria-label="build">
-      <h1>Your own app, built by an AI agent while you watch.</h1>
-      <p class="twist">Every change is a snapshot: fork any version into a second running app in <span id="twist-time">__FORK__</span>.</p>
-      <button type="button" id="go">Build my app</button>
-      <div class="cli"><code id="cli-line">curl -fsSL https://hbx.sh | sh &amp;&amp; ~/.local/bin/hermitbox create claude</code><button type="button" id="copy">copy</button></div>
-      <p class="limit" id="limit">A demo: your app and its snapshots are deleted 15 min after you make it; 3 apps build at once, for everyone.</p>
-      <a href="#how" class="more">how it works</a>
+      <h1 class="one">Say what to build. An agent builds it in a sandbox while you watch.</h1>
+      <p class="two">8 s from your sentence to a live preview.</p>
+      <button type="button" class="go" id="go">build it</button>
+      <p class="or">or in your terminal, on any Linux:</p>
+      <div class="cli" id="cli">
+        <code>curl -fsSL https://hbx.sh | sh</code>
+        <code>~/.local/bin/hermitbox create claude</code>
+        <button type="button" id="copy">copy</button>
+      </div>
+      <p class="is"><b>This is Hermitbox.</b> It gives every AI agent a computer like this one, on machines you own: asleep while idle, awake the moment it's called, copied when you want a second try.</p>
+      <p class="small"><span id="limit">a demo · deleted 15 min after you make it · 3 apps at once</span> · <a href="#how" class="more">how it works</a></p>
     </section>
     <section class="how" id="how" aria-label="how it works">
       <h2>how it works</h2>
@@ -36,7 +41,7 @@
       <p>Each request ends in a snapshot: <b>versions</b> lists them, <b>back v1</b> restores one into a fresh sandbox, <b>fork v1</b> makes a second app beside the first. <b>sleep</b> and <b>wake</b> keep its files and database.</p>
       <p>Without a key a scripted agent builds. Type <b>key sk-…</b> to run Claude or Codex with your own Anthropic or OpenAI key: it stays in that browser tab and goes to the sandbox for one request at a time, never stored or logged.</p>
       <p>The sandbox reaches only the package registry and the model APIs; <b>isolation</b> tries the host, its neighbours and the cloud's metadata from inside and shows each one blocked.</p>
-      <p>The terminal line installs Hermitbox on your own Linux as an ordinary user, no root, and starts Claude Code in a sandbox there. Type <b>help</b> in the console for every command.</p>
+      <p>The terminal lines install Hermitbox on your own Linux as an ordinary user, no root, and start Claude Code in a sandbox there. Type <b>help</b> in the console for every command.</p>
       <p><a href="https://github.com/hermitbox/hermitbox/tree/main/examples/app-builder" rel="noopener">source</a> · <a href="https://docs.hermitbox.dev" rel="noopener">docs</a></p>
     </section>
   </div>
