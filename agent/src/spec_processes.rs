@@ -69,7 +69,7 @@ pub fn backoff(previous: Duration, ran: Duration) -> Duration {
     }
 }
 
-/// Starts each process in `cwd` with the workload's environment, and starts it again whenever it
+/// Starts each process in `cwd` (the sandbox's storage) with the workload's environment, and starts it again whenever it
 /// ends, until the supervisor stops admitting processes (the sandbox is stopping).
 #[cfg(feature = "server")]
 pub fn supervise(

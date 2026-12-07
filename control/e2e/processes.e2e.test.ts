@@ -12,23 +12,24 @@ import { deploymentDiagnostics } from './diagnostics.ts'
 import { until } from './waits.ts'
 
 /** A process that waits, quietly, for its file in the sandbox's storage and then serves it, as the
- * database bridge does: it starts on the first boot before anything is written. */
+ * database bridge does: it starts on the first boot before anything is written, in the storage
+ * directory, so its paths are relative on every tier. */
 function serving(tier: Isolation) {
   const command =
     tier === 'process'
       ? [
           'node',
           '-e',
-          "require('node:http').createServer((req,res)=>res.end(require('node:fs').readFileSync('/data/index.html'))).listen(3000,'0.0.0.0')",
+          "require('node:http').createServer((req,res)=>res.end(require('node:fs').readFileSync('index.html'))).listen(3000,'0.0.0.0')",
         ]
-      : ['httpd', '-f', '-p', '3000', '-h', '/data']
+      : ['httpd', '-f', '-p', '3000', '-h', '.']
   return [
     {
       name: 'web',
       command: [
         'sh',
         '-c',
-        'while [ ! -f /data/index.html ]; do sleep 1; done; exec "$@"',
+        'while [ ! -f index.html ]; do sleep 1; done; exec "$@"',
         'web',
         ...command,
       ],

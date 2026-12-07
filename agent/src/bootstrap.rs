@@ -284,7 +284,7 @@ pub async fn serve(
         sandbox: args.sandbox.clone(),
         epoch: args.epoch,
         data: DataDir::open(&args.data)?,
-        processes: Processes::new(args.data, args.secret_env),
+        processes: Processes::new(args.data.clone(), args.secret_env),
         ports,
         telemetry,
         logs: logbook.clone(),
@@ -318,7 +318,10 @@ pub async fn serve(
         None => Vec::new(),
     };
     let entrypoint = start_entrypoint(&agent, args.entrypoint, args.entrypoint_cwd.clone())?;
-    let supervised = crate::spec_processes::supervise(&agent, processes, &args.entrypoint_cwd);
+    // A spec process starts in the sandbox's storage, the one directory every tier has, so a
+    // relative path in its command names a file written there with the files API.
+    let supervised =
+        crate::spec_processes::supervise(&agent, processes, &args.data.to_string_lossy());
     let logs = forward_entrypoint(&entrypoint, logbook).await;
     let reaper = spawn_reaper(agent.clone());
     let exited = async {
