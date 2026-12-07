@@ -113,8 +113,8 @@ A visitor's databases, at most 4 of them, each storing up to 96 MiB, are
 deleted 24 hours after the visitor last used them; the page's address finds
 them again until then. A statement may be 16 KiB, and a result shows its first
 100 rows. The demo admits 60 visitors an hour, 5 from one address, and keeps
-at most `POSTGRES_LIVE_DATABASES` databases alive across every visitor (200
-in `wrangler.toml`, 20 without it); past that a new one waits for one to end
+at most `POSTGRES_LIVE_DATABASES` databases alive across every visitor (a
+Worker secret; 20 without it); past that a new one waits for one to end
 (`src/limits.ts`, `src/gate.ts`).
 
 What is rough:
@@ -158,5 +158,6 @@ widget for that host, put its site key there in place of the demo's, then:
 
 ```sh
 bunx wrangler secret put TURNSTILE_SECRET
+bunx wrangler secret put POSTGRES_LIVE_DATABASES   # optional: databases alive at once
 bun run deploy
 ```
