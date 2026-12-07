@@ -97,14 +97,23 @@ export function linuxTools(linux: Linux, observe: Observer) {
     const second = await attempt()
     if (second !== null) throw stuck(second)
   }
-  // A command whose session never opened means the same, after its wait.
-  const answered = async <T>(work: Promise<T>): Promise<T> => {
+  // A command aborted at its time limit either ran too long or never got
+  // its session; unkernel reports both as ABORTED. The machine is asked
+  // with the same check: one that answers ran a command too long, which the
+  // model is told, and the answer goes on; one that doesn't is stuck.
+  const answered = async <T>(
+    work: Promise<T>,
+    signal?: AbortSignal,
+  ): Promise<T> => {
     try {
       return await work
     } catch (error) {
-      if (error instanceof PtyError && error.code === 'ABORTED')
-        throw stuck(RUN_TIMEOUT_MS / 1000)
-      throw error
+      if (!(error instanceof PtyError) || error.code !== 'ABORTED') throw error
+      if (signal?.aborted) throw error
+      if ((await attempt()) !== null) throw stuck(RUN_TIMEOUT_MS / 1000)
+      throw new Error(
+        `The command ran past ${RUN_TIMEOUT_MS / 1000} s and was killed; the Linux is still running. Start a program that keeps running in the background, with & at the end.`,
+      )
     }
   }
   return {
@@ -120,6 +129,7 @@ export function linuxTools(linux: Linux, observe: Observer) {
             timeoutMs: RUN_TIMEOUT_MS,
             signal: abortSignal,
           }),
+          abortSignal,
         )
         // One budget for both streams, as the SDK keeps one per process.
         const stdout = bound(result.stdout, SDK_DEFAULTS.fileChunkBytes)

@@ -167,20 +167,39 @@ test('calls made together share one wake check and its failure', async () => {
   expect(ran).toEqual([['true'], ['true']])
 })
 
-test('a command whose session never opened ends the answer', async () => {
+/** A machine whose `ls` is aborted at its limit, and whose checks answer `answers` times. */
+function aborting(answers: number) {
   const ran: string[][] = []
   const linux = {
     wake: async () => ({ how: 'running', evicted: false }),
     run: async (argv: string[]) => {
       ran.push(argv)
-      if (argv[0] === 'true') return { exitCode: 0, stdout: '', stderr: '' }
-      throw new PtyError('ABORTED', 'kwtty: aborted while opening the session')
+      if (argv[0] === 'true' && answers-- > 0)
+        return { exitCode: 0, stdout: '', stderr: '' }
+      throw new PtyError('ABORTED', 'kwtty: aborted')
     },
     drop: async () => {},
   } as unknown as Linux
-  const tools = linuxTools(linux, { woke: () => {}, slept: () => {}, retried: () => {} })
+  const tools = linuxTools(linux, {
+    woke: () => {},
+    slept: () => {},
+    retried: () => {},
+  })
+  return { tools, ran }
+}
+
+test('a command that runs past its limit is told to the model; the machine is kept', async () => {
+  const { tools, ran } = aborting(2)
+  const run = tools.sandbox_run.execute?.({ command: ['ls'] }, options)
+  await expect(run).rejects.toThrow('ran past')
+  await expect(run).rejects.not.toBeInstanceOf(MachineStuck)
+  expect(ran).toEqual([['true'], ['ls'], ['true']])
+})
+
+test('an aborted command on a machine that gives no answer ends the answer', async () => {
+  const { tools, ran } = aborting(1)
   await expect(
     tools.sandbox_run.execute?.({ command: ['ls'] }, options),
   ).rejects.toBeInstanceOf(MachineStuck)
-  expect(ran).toEqual([['true'], ['ls']])
+  expect(ran).toEqual([['true'], ['ls'], ['true']])
 })
