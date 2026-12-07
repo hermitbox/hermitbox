@@ -216,7 +216,7 @@
     },
     "sdk/typescript": {
       "name": "hermitbox",
-      "version": "0.3.3",
+      "version": "0.3.4",
       "dependencies": {
         "@opentelemetry/api": "1.10.0",
         "@opentelemetry/core": "3.1.1",
