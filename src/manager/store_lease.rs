@@ -240,23 +240,53 @@ impl Manager {
         *self.host_probe.lock().unwrap() = report;
     }
 
-    /// Asks each ready tier's agent whether it starts a spec's processes (`features`). With
-    /// `guests` false, the tiers whose sandboxes run the host's agent executable, a quick
-    /// question asked at startup; with `guests` true, the tiers that boot their own agent (a VM's
-    /// guest bootstrap), whose bundle may first have to be fetched, so that is asked beside
-    /// startup. Until a tier has answered, it announces no processes.
-    pub async fn refresh_spec_processes(&self, guests: bool) {
-        let host = self.spec_processes_capability().await;
-        let mut tiers = Vec::new();
+    /// Asks each ready tier's agent again whether it starts a spec's processes (`features`):
+    /// the host's agent executable, or, for a tier that boots its own agent, its guest bootstrap.
+    pub async fn refresh_spec_processes(&self) {
+        self.ask_spec_processes(true, false).await;
+    }
+
+    /// Asks the tiers that have not yet answered whether they start a spec's processes, and says
+    /// whether every tier this host serves has now answered. A tier answers once it is ready; a
+    /// tier that boots its own agent (a VM's guest bootstrap, whose bundle may first have to be
+    /// fetched) answers only when `guests` is set. Until a tier has answered, it announces no
+    /// processes, so placement is only ever conservative.
+    pub async fn answer_spec_processes(&self, guests: bool) -> bool {
+        self.ask_spec_processes(guests, true).await
+    }
+
+    async fn ask_spec_processes(&self, guests: bool, only_unanswered: bool) -> bool {
+        let mut host = None;
+        let mut answers = Vec::new();
+        let mut answered = true;
         for tier in self.runtime.tiers() {
             let Some(isolation) = crate::protocol::Isolation::from_name(tier) else {
                 continue;
             };
+            if isolation == crate::protocol::Isolation::Wasm {
+                continue;
+            }
+            let key = spec_processes_key(tier);
+            if only_unanswered
+                && self
+                    .host_probe
+                    .lock()
+                    .unwrap()
+                    .capabilities
+                    .contains_key(&key)
+            {
+                continue;
+            }
             let Ok(runtime) = self.runtime_for(Some(isolation)) else {
+                answered = false;
                 continue;
             };
-            if runtime.boots_own_agent() != guests || !self.runtime.tier_ready(tier) {
+            if !self.runtime.tier_ready(tier) || (runtime.boots_own_agent() && !guests) {
+                answered = false;
                 continue;
+            }
+            if host.is_none() {
+                host = Some(self.spec_processes_capability().await);
             }
             let capability = match runtime.guest_processes_version().await {
                 Some(version) if version < hermitbox_agent::spec_processes::VERSION => {
@@ -266,12 +296,12 @@ impl Manager {
                         "Update this host's VM bundle with hermitbox",
                     )
                 }
-                _ => host.clone(),
+                _ => host.clone().expect("asked above"),
             };
-            tiers.push((spec_processes_key(tier), capability));
+            answers.push((key, capability));
         }
-        let mut probe = self.host_probe.lock().unwrap();
-        probe.capabilities.extend(tiers);
+        self.host_probe.lock().unwrap().capabilities.extend(answers);
+        answered
     }
 
     /// Whether the trusted agent executable starts a spec's processes, asked of it.

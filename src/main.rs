@@ -16,6 +16,9 @@ use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
 
+/// How often a tier that has not yet said whether it starts a spec's processes is asked again.
+const SPEC_PROCESSES_RETRY: Duration = Duration::from_secs(30);
+
 use hermitboxd::api::tls::ServerCert;
 use hermitboxd::api::{self, AppState};
 use hermitboxd::config::{Config, FleetConfig, Mode, TlsConfig};
@@ -517,11 +520,6 @@ async fn serve(path: &Path) -> anyhow::Result<()> {
         ports::bind_probe(publish),
     );
     manager.refresh_host_probe().await;
-    manager.refresh_spec_processes(false).await;
-    tokio::spawn({
-        let manager = manager.clone();
-        async move { manager.refresh_spec_processes(true).await }
-    });
     if let (Some(identity), Some(fleet)) = (&identity, &config.fleet) {
         manager.set_fleet(identity.node_id(), &fleet.url);
     }
@@ -530,6 +528,17 @@ async fn serve(path: &Path) -> anyhow::Result<()> {
     // hermitboxd still starts, knows its records, and says it is degraded until Docker is back.
     let report = manager.reconcile(Records::FromDisk).await;
     manager.stop_unleased().await?;
+    // Whether each tier starts a spec's processes is asked once its tier is ready: the quick
+    // host-agent tiers now, before control first reads features; the rest, and a VM's guest
+    // bootstrap, beside serving until every tier has answered.
+    if !manager.answer_spec_processes(false).await {
+        let manager = manager.clone();
+        tokio::spawn(async move {
+            while !manager.answer_spec_processes(true).await {
+                tokio::time::sleep(SPEC_PROCESSES_RETRY).await;
+            }
+        });
+    }
     match &report.error {
         None => info!(
             workloads = report.workloads,
