@@ -1,4 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+/**
+ * Tests the remote names, the remote paths Git asks for and the preview
+ * hostnames under the demo's host. Not for how a request is routed
+ * (`worker.ts`).
+ */
 import { describe, expect, test } from 'bun:test'
 import {
   isName,
