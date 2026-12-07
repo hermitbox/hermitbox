@@ -300,7 +300,8 @@ describe.skipIf(!hasDatabase)('tier comparison capacity', () => {
         name: HermitboxError.name,
         status: StatusCodes.SERVICE_UNAVAILABLE,
         code: 'no_room',
-        message: 'No node can complete this request',
+        // A node's refusal reaches the caller in the node's own words.
+        message: 'delete failed',
       },
     ])
   })
