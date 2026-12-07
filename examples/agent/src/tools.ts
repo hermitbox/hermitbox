@@ -50,6 +50,8 @@ export class MachineStuck extends Error {}
 /** What the tools tell the page about the machine as they use it. */
 export interface Observer {
   woke(wake: Wake): void
+  /** The machine gave no answer within `seconds` and is woken once more. */
+  retried(seconds: number): void
   slept(bytes: number): void
 }
 
@@ -62,8 +64,10 @@ export function linuxTools(linux: Linux, observe: Observer) {
   }
   // Before each tool call the machine is woken if it sleeps and asked for
   // one `true`, which a working machine answers in milliseconds. One that
-  // doesn't is dropped unsaved, so the next message restores it again, and
-  // the answer ends. Calls made together share one check and its failure,
+  // doesn't is dropped unsaved and woken once more, which restores it from
+  // its last sleep: the guest sometimes stops being run at all, its CPU
+  // time near zero (L-143), and a fresh restore answers. A second failure
+  // ends the answer. Calls made together share one check and its failure,
   // so none starts on a machine that didn't answer.
   let checking: Promise<void> | null = null
   const awake = () => {
@@ -72,25 +76,44 @@ export function linuxTools(linux: Linux, observe: Observer) {
     })
     return checking
   }
-  const check = async () => {
+  /** Seconds waited before the machine failed to answer, or null when it did. */
+  const attempt = async (): Promise<number | null> => {
     let wait = limits.wakeMs
     try {
       const wake = await within(linux.wake(), limits.wakeMs)
       if (wake.how !== 'running') observe.woke(wake)
       wait = limits.wakeCheckMs
       await linux.run(['true'], { timeoutMs: limits.wakeCheckMs })
+      return null
     } catch {
-      throw stuck(wait / 1000)
+      return wait / 1000
     }
   }
-  // A command whose session never opened means the same, after its wait.
-  const answered = async <T>(work: Promise<T>): Promise<T> => {
+  const check = async () => {
+    const first = await attempt()
+    if (first === null) return
+    await linux.drop(limits.wakeCheckMs)
+    observe.retried(first)
+    const second = await attempt()
+    if (second !== null) throw stuck(second)
+  }
+  // A command aborted at its time limit either ran too long or never got
+  // its session; unkernel reports both as ABORTED. The machine is asked
+  // with the same check: one that answers ran a command too long, which the
+  // model is told, and the answer goes on; one that doesn't is stuck.
+  const answered = async <T>(
+    work: Promise<T>,
+    signal?: AbortSignal,
+  ): Promise<T> => {
     try {
       return await work
     } catch (error) {
-      if (error instanceof PtyError && error.code === 'ABORTED')
-        throw stuck(RUN_TIMEOUT_MS / 1000)
-      throw error
+      if (!(error instanceof PtyError) || error.code !== 'ABORTED') throw error
+      if (signal?.aborted) throw error
+      if ((await attempt()) !== null) throw stuck(RUN_TIMEOUT_MS / 1000)
+      throw new Error(
+        `The command ran past ${RUN_TIMEOUT_MS / 1000} s and was killed; the Linux is still running. Start a program that keeps running in the background, with & at the end.`,
+      )
     }
   }
   return {
@@ -101,11 +124,13 @@ export function linuxTools(linux: Linux, observe: Observer) {
       }),
       execute: async ({ command }, { abortSignal }) => {
         await awake()
+        abortSignal?.throwIfAborted()
         const result = await answered(
           linux.run(command, {
             timeoutMs: RUN_TIMEOUT_MS,
             signal: abortSignal,
           }),
+          abortSignal,
         )
         // One budget for both streams, as the SDK keeps one per process.
         const stdout = bound(result.stdout, SDK_DEFAULTS.fileChunkBytes)
@@ -123,8 +148,9 @@ export function linuxTools(linux: Linux, observe: Observer) {
     sandbox_read: tool({
       description: 'Read a UTF-8 file with bounded output',
       inputSchema: z.object({ path: z.string().max(4096) }),
-      execute: async ({ path }) => {
+      execute: async ({ path }, { abortSignal }) => {
         await awake()
+        abortSignal?.throwIfAborted()
         const read = bound(
           await answered(linux.files.read(path, RUN_TIMEOUT_MS)),
           SDK_DEFAULTS.fileChunkBytes,
@@ -140,8 +166,9 @@ export function linuxTools(linux: Linux, observe: Observer) {
         path: z.string().max(4096),
         text: z.string().max(SDK_DEFAULTS.captureBytes),
       }),
-      execute: async ({ path, text }) => {
+      execute: async ({ path, text }, { abortSignal }) => {
         await awake()
+        abortSignal?.throwIfAborted()
         await answered(linux.files.write(path, text, RUN_TIMEOUT_MS))
         return { written: true }
       },
@@ -149,7 +176,8 @@ export function linuxTools(linux: Linux, observe: Observer) {
     sandbox_snapshot: tool({
       description: 'Snapshot sandbox data',
       inputSchema: z.object({}),
-      execute: async () => {
+      execute: async (_, { abortSignal }) => {
+        abortSignal?.throwIfAborted()
         // Not woken first: an asleep machine's snapshot is copied from its
         // rows, and a running one is left asleep (Linux.snapshot()).
         const name = [...crypto.getRandomValues(new Uint8Array(6))]
@@ -168,7 +196,8 @@ export function linuxTools(linux: Linux, observe: Observer) {
     sandbox_sleep: tool({
       description: 'Put the sandbox to sleep',
       inputSchema: z.object({}),
-      execute: async () => {
+      execute: async (_, { abortSignal }) => {
+        abortSignal?.throwIfAborted()
         const slept = await linux.sleep()
         if (slept) observe.slept(slept.bytes)
         return { id: linux.name, state: linux.state }
@@ -204,14 +233,19 @@ export function watched<T extends ToolSet>(tools: T, calls: Calls): T {
       out[name] = each
       continue
     }
+    // An answer stopped (its deadline, a stuck machine) starts no more tools,
+    // and a tool that finishes after it reports nothing: the page was told it ended.
     const execute: Execute = async (input, options) => {
+      const stopped = () => options.abortSignal?.aborted === true
+      options.abortSignal?.throwIfAborted()
       calls.called(options.toolCallId, name, input)
       try {
         const output = await run(input, options)
-        calls.returned(options.toolCallId, name, output, false)
+        if (!stopped()) calls.returned(options.toolCallId, name, output, false)
         return output
       } catch (error) {
-        calls.returned(options.toolCallId, name, String(error), true)
+        if (!stopped())
+          calls.returned(options.toolCallId, name, String(error), true)
         if (error instanceof MachineStuck) calls.stuck(error)
         throw error
       }

@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs'
 import { RELEASE_MACHINES } from '../../control/src/bundle-release.ts'
 import { HERMITBOX_VERSION } from '../../control/src/generated/release.ts'
 import { probeBinary } from '../../deploy/host-probe.ts'
+import { newerRelease } from './bundle-download.ts'
 import { joinHost, joinTokenFromEnvironment } from './join.ts'
 import { flags } from './sandbox.ts'
 import { dnsDomain } from './up-acme-config.ts'
@@ -52,7 +53,12 @@ function localPlan(preset: Preset, paths: LocalPaths, probe: unknown) {
     require: localRequirements(installation?.require),
     probe,
     actions: [
-      { item: 'release bundle', needed: !installation },
+      {
+        item: 'release bundle',
+        needed:
+          !installation ||
+          newerRelease(HERMITBOX_VERSION, installation.version),
+      },
       { item: 'CLI shortcut', needed: !existsSync(paths.cli) },
     ],
     changes: false,
