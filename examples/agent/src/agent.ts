@@ -198,6 +198,25 @@ export class LinuxAgent extends Agent<AgentEnv> {
     this.broadcast(JSON.stringify({ t: 'deadline', expiresAt: next }))
   }
 
+  /**
+   * An answer cut off by a reset isolate (its timers and promises go with it, its socket to the
+   * page stays) is ended here, so the page that waits for it hears and can send again (L-143).
+   * Its reserved steps stay counted.
+   */
+  onStart(): void {
+    if (this.#meta('answering') !== true) return
+    this.#setMeta('answering', false)
+    this.#emit({
+      t: 'error',
+      message:
+        'This answer was cut off: the agent restarted while it worked. Send the message again.',
+    })
+    this.#emit({
+      t: 'done',
+      turnsLeft: limits.turns - Number(this.#meta('turns')),
+    })
+  }
+
   status(): Status | null {
     const expiresAt = this.#meta('expiresAt')
     if (typeof expiresAt !== 'number') return null
@@ -437,6 +456,8 @@ export class LinuxAgent extends Agent<AgentEnv> {
       return
     }
     this.#setMeta('turns', turns + 1)
+    // Stored, so a reset isolate's next start can end this answer (onStart).
+    this.#setMeta('answering', true)
     this.#emit({ t: 'you', text })
     const linux = this.#machine()
     const tools = linuxTools(linux, {
@@ -535,6 +556,7 @@ export class LinuxAgent extends Agent<AgentEnv> {
     } finally {
       clearTimeout(deadline)
       await gate.settle(reserved.id, limits.stepsPerTurn - steps, tokens)
+      this.#setMeta('answering', false)
       this.#emit({ t: 'done', turnsLeft: limits.turns - turns - 1 })
       if (this.#linux?.state === 'awake') this.#used()
     }
