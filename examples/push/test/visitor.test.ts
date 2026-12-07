@@ -8,11 +8,14 @@ import {
   barHtml,
   barText,
   type Copy,
+  checkPage,
   choose,
   isNavigation,
+  momentCookie,
   momentPage,
   newVisitor,
   quiet,
+  readMoment,
   readVisitor,
   serves,
   visitorCookie,
@@ -136,18 +139,26 @@ test('a moment page escapes its link', () => {
   expect(momentPage('https://x.example/"><script>')).not.toContain('<script>')
 })
 
-test('a pending bar runs the person check and asks for the copy', () => {
-  const html = barHtml({
-    kind: 'pending',
-    siteKey: '0x4AAA',
-    moment: '</script><script>alert(1)',
-  })
-  expect(html).toContain('challenges.cloudflare.com/turnstile/v0/api.js')
-  expect(html).toContain('"path":"/.hermitbox/copy"')
-  expect(html).toContain("appearance: 'interaction-only'")
+test('a pending bar frames the check page, which asks for the copy', () => {
+  const html = barHtml({ kind: 'pending', siteKey: '0x4AAA', moment: 'ab12' })
+  expect(html).toContain('<iframe src="/.hermitbox/check?moment=ab12"')
+  expect(html).toContain('href="/.hermitbox/check?moment=ab12"')
+  expect(html).not.toContain('<script')
+  const page = checkPage('0x4AAA', '</script><script>alert(1)')
+  expect(page).toContain('challenges.cloudflare.com/turnstile/v0/api.js')
+  expect(page).toContain('"path":"/.hermitbox/copy"')
+  expect(page).toContain("appearance: 'interaction-only'")
   // A moment id can't close the script it is written into.
-  expect(html).not.toContain('</script><script>alert')
+  expect(page).not.toContain('</script><script>alert')
   expect(barText({ kind: 'pending', siteKey: 'k' })).toContain(
     'while your own copy is made',
   )
+})
+
+test('a moment cookie is read back, and nothing else is', () => {
+  const cookie = momentCookie('0123456789abcdef', 600).split(';')[0]
+  const request = (value: string) =>
+    new Request('https://x.example/', { headers: { cookie: value } })
+  expect(readMoment(request(cookie))).toBe('0123456789abcdef')
+  expect(readMoment(request('hermitbox-moment=../x'))).toBeUndefined()
 })

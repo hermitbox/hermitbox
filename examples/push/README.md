@@ -55,7 +55,7 @@ git push ──▶ Worker ──▶ Artifacts (the repository)
   a copy gets the shared preview, a cookie on that preview host alone, and a person check in the
   bar; its token goes to `/.hermitbox/copy`, which starts one of those copies or forks a fresh one,
   and the page reloads into it. A copy's pages carry a bar with two buttons, which post to
-  `/.hermitbox/moment` and `/.hermitbox/start-over`; the Worker answers those paths itself. A moment's link,
+  `/.hermitbox/moment` and `/.hermitbox/start-over`; the Worker answers those paths itself. The check runs in a frame of the Worker's own page, `/.hermitbox/check`, so an app's Content-Security-Policy doesn't block it. A moment's link,
   `/.hermitbox/moment/<id>`, forks that moment's snapshot for each visitor. The remote's alarm stops
   a copy nobody used for the idle time, which frees its memory and keeps its files.
 - **The end** (`src/remote.ts`). A remote's alarm deletes its sandboxes, then its repository, then

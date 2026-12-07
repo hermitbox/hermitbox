@@ -17,8 +17,14 @@ export const COOKIE = 'hermitbox-copy'
 export const RESERVED = '/.hermitbox/'
 export const MOMENT_PATH = `${RESERVED}moment`
 export const START_OVER_PATH = `${RESERVED}start-over`
-/** Where a page's passed person check asks for the visitor's copy. */
+/** Where a page's passed person check asks for the visitor's copy, and
+ * the Worker's page that runs the check. */
 export const COPY_PATH = `${RESERVED}copy`
+export const CHECK_PATH = `${RESERVED}check`
+/** The cookie a moment's link leaves for the page at `/` to ask for a copy
+ * of that moment. */
+export const MOMENT_COOKIE = 'hermitbox-moment'
+const MOMENT_ID = /^[0-9a-f]{16}$/
 /** Turnstile's script (developers.cloudflare.com/turnstile/get-started/). */
 const TURNSTILE_SCRIPT =
   'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=hermitboxCopy'
@@ -71,6 +77,20 @@ export function readVisitor(request: Request) {
     if (name === COOKIE && value && VISITOR.test(value)) return value
   }
   return undefined
+}
+
+/** The moment a request's cookie asks for, if it names one. */
+export function readMoment(request: Request) {
+  for (const part of (request.headers.get('cookie') ?? '').split(';')) {
+    const [name, value] = part.trim().split('=')
+    if (name === MOMENT_COOKIE && value && MOMENT_ID.test(value)) return value
+  }
+  return undefined
+}
+
+/** The cookie a moment's link sets for ten minutes, or clears with 0. */
+export function momentCookie(moment: string, maxAgeS: number) {
+  return `${MOMENT_COOKIE}=${moment}; Path=/; Max-Age=${maxAgeS}; HttpOnly; Secure; SameSite=Lax`
 }
 
 export const newVisitor = () => crypto.randomUUID().replaceAll('-', '')
@@ -228,20 +248,33 @@ export function barHtml(bar: Bar) {
 const scriptValue = (value: unknown) =>
   JSON.stringify(value).replaceAll('<', '\\u003c')
 
-/** The person check a pending bar runs: Turnstile, shown only when
- * Cloudflare asks for an interaction; its token asks for the copy, and the
- * page opens the copy once it is made. A page without JavaScript never gets
- * one, which keeps link previewers and crawlers out of the copies. */
+/** The check's own page, with the moment it asks for when there is one. */
+export const checkPath = (moment?: string) =>
+  moment ? `${CHECK_PATH}?moment=${encodeURIComponent(moment)}` : CHECK_PATH
+
+/** What a pending bar adds: the person check in a frame of the Worker's
+ * own page, so the app's own Content-Security-Policy and scripts don't
+ * touch it, and a link to the same page in case the app's policy refuses
+ * the frame. */
 function pendingCheck(bar: Extract<Bar, { kind: 'pending' }>) {
-  const options = scriptValue({
-    siteKey: bar.siteKey,
-    moment: bar.moment,
-    path: COPY_PATH,
-  })
-  return `<div id="hermitbox-check"></div><script>
-window.hermitboxCopy = function () {
-  var o = ${options}, say = document.getElementById('hermitbox-say')
-  turnstile.render('#hermitbox-check', {
+  const src = escapeHtml(checkPath(bar.moment))
+  return `<iframe src="${src}" title="Person check" style="border:0;width:300px;height:65px;background:transparent"></iframe><a href="${src}" style="color:#9cf">open it here</a>`
+}
+
+/** The Worker's page that runs the person check: Turnstile, shown only
+ * when Cloudflare asks for an interaction; its token asks for the copy,
+ * then the visitor's page (the frame's parent, or this page) opens it. A
+ * request without JavaScript never gets a copy, which keeps link previewers
+ * and crawlers out of the copies. */
+export function checkPage(siteKey: string, moment?: string) {
+  const options = scriptValue({ siteKey, moment, path: COPY_PATH })
+  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Your own copy</title>
+<body style="margin:0;font:13px/1.4 system-ui,sans-serif;color:#eee;background:transparent">
+<div id="check"></div><span id="say"></span>
+<script>
+function hermitboxCopy() {
+  var o = ${options}, say = document.getElementById('say')
+  turnstile.render('#check', {
     sitekey: o.siteKey,
     appearance: 'interaction-only',
     callback: function (token) {
@@ -252,10 +285,11 @@ window.hermitboxCopy = function () {
       })
         .then(function (r) { return r.json() })
         .then(function (a) {
-          if (a.ok) a.to ? location.replace(a.to) : location.reload()
-          else say.textContent = a.text
+          if (!a.ok) return (say.textContent = a.text)
+          if (top === self) location.replace(a.to || '/')
+          else top.location.reload()
         })
-        .catch(function () { say.textContent = 'Your own copy could not be made; this is the shared preview.' })
+        .catch(function () { say.textContent = 'Your own copy could not be made.' })
     },
   })
 }

@@ -130,15 +130,7 @@ async function preview(
         request.headers.get(CHECK_HEADER),
       ),
     },
-    // A fallback from the Worker's own paths goes to the app's page.
-    (path) =>
-      sharedPreview(
-        path ? new Request(new URL(path, request.url), request) : request,
-        env,
-        ctx,
-        base,
-        target,
-      ),
+    () => sharedPreview(request, env, ctx, base, target),
   )
 }
 

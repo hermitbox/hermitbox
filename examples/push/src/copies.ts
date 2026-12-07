@@ -17,7 +17,7 @@
  */
 import type { Hermitbox } from 'hermitbox'
 import { StatusCodes } from 'http-status-codes'
-import { HOUR_S, SECOND_MS } from '../../../control/src/durations.ts'
+import { HOUR_S, MINUTE_S, SECOND_MS } from '../../../control/src/durations.ts'
 import type { Env } from './env.ts'
 import type { Limits } from './limits.ts'
 import { COPY_LABEL, copyFrom, originOf, type Run } from './preview.ts'
@@ -28,15 +28,19 @@ import {
   type Bar,
   barHtml,
   barText,
+  CHECK_PATH,
   COPY_PATH,
   type Copy,
+  checkPage,
   choose,
   isNavigation,
   MOMENT_PATH,
+  momentCookie,
   momentPage,
   newVisitor,
   type Pooled,
   RESERVED,
+  readMoment,
   readVisitor,
   type Shared,
   START_OVER_PATH,
@@ -44,6 +48,8 @@ import {
   visitorCookie,
 } from './visitor.ts'
 
+/** How long a moment's link waits for its page to ask for the copy. */
+const MOMENT_COOKIE_S = 10 * MINUTE_S
 /** How long a second request waits while the visitor's copy is made. */
 const MAKE_WAIT_MS = 30 * SECOND_MS
 const MAKE_POLL_MS = SECOND_MS / 2
@@ -232,26 +238,25 @@ function withBar(answer: Response, bar: Bar, cookie?: string) {
     .transform(reply)
 }
 
-const redirect = (to: string, cookie?: string) => {
+const redirect = (to: string, ...cookies: (string | undefined)[]) => {
   const headers = new Headers({ location: to })
-  if (cookie) headers.append('set-cookie', cookie)
+  for (const cookie of cookies) if (cookie) headers.append('set-cookie', cookie)
   return new Response(null, { status: StatusCodes.SEE_OTHER, headers })
 }
 
 /**
  * A visit to a preview host, answered by the visitor's own copy where they
  * have one or can get one. `shared` answers with the version's shared
- * preview, for the request's own path or for `path`.
+ * preview.
  */
 export async function visitCopy(
   visit: Visit,
-  shared: (path?: string) => Promise<Response>,
+  shared: () => Promise<Response>,
 ): Promise<Response> {
   const { request, env, ctx, limits } = visit
   const url = new URL(request.url)
   let visitor = readVisitor(request)
-  if (url.pathname.startsWith(RESERVED))
-    return reserved(visit, visitor, url, shared)
+  if (url.pathname.startsWith(RESERVED)) return reserved(visit, visitor, url)
   const remote = remoteOf(env, visit.name)
   const seen = await remote.visit(visit.wanted, limits, visitor)
   if (!seen?.version) return shared()
@@ -274,7 +279,13 @@ export async function visitCopy(
         .then((box) => box.setTtl(seen.copyExtendS))
         .catch(() => undefined),
     )
-  const copy = serves(seen.copy, visit.wanted) ? seen.copy : undefined
+  // A moment's link left its id for this page to ask for a copy of it.
+  const moment = readMoment(request)
+  const copy =
+    serves(seen.copy, visit.wanted) &&
+    !(moment && seen.copy?.moment !== moment && isNavigation(request))
+      ? seen.copy
+      : undefined
   // A visitor who keeps using their copy keeps their cookie as long.
   let cookie =
     copy && visitor && seen.copyExtendS
@@ -293,8 +304,8 @@ export async function visitCopy(
     // the visitor's own copy (`COPY_PATH`) and opens it.
     return withBar(
       await shared(),
-      version.snapshot && version.run
-        ? { kind: 'pending', siteKey: env.TURNSTILE_SITE_KEY }
+      moment || (version.snapshot && version.run)
+        ? { kind: 'pending', siteKey: env.TURNSTILE_SITE_KEY, moment }
         : { kind: 'shared', reason: 'none', cap: limits.copies },
       cookie,
     )
@@ -460,8 +471,13 @@ async function askForCopy(visit: Visit, visitor: string | undefined) {
     version,
     Boolean(seen?.copy),
   )
+  if (outcome.ok && body.moment) {
+    const reply = answer({ ok: true, to: '/' })
+    reply.headers.append('set-cookie', momentCookie(body.moment, 0))
+    return reply
+  }
   return outcome.ok
-    ? answer({ ok: true, to: body.moment ? '/' : undefined })
+    ? answer({ ok: true })
     : answer({
         ok: false,
         text: barText({
@@ -474,12 +490,7 @@ async function askForCopy(visit: Visit, visitor: string | undefined) {
 
 /** The Worker's own paths under a preview host: the bar's two buttons and
  * a moment's link. */
-async function reserved(
-  visit: Visit,
-  visitor: string | undefined,
-  url: URL,
-  shared: (path?: string) => Promise<Response>,
-) {
+async function reserved(visit: Visit, visitor: string | undefined, url: URL) {
   const { request, env, ctx, limits } = visit
   const remote = remoteOf(env, visit.name)
   const hb = client(env)
@@ -515,15 +526,29 @@ async function reserved(
   }
   const id = url.pathname.slice(MOMENT_PATH.length + 1)
   if (url.pathname.startsWith(`${MOMENT_PATH}/`) && request.method === 'GET') {
-    if (!(await remote.moment(id))) return shared('/')
+    if (!(await remote.moment(id))) return redirect('/')
     const fresh = visitor ?? newVisitor()
-    const cookie = visitor ? undefined : visitorCookie(fresh, limits.keepS)
-    // The app's page from the shared preview at once; the person check then
-    // asks for a copy of the moment and opens it.
-    return withBar(
-      await shared('/'),
-      { kind: 'pending', siteKey: env.TURNSTILE_SITE_KEY, moment: id },
-      cookie,
+    // The app opens at its own root, where the page asks for a copy of the
+    // moment the cookie names.
+    return redirect(
+      '/',
+      visitor ? undefined : visitorCookie(fresh, limits.keepS),
+      momentCookie(id, MOMENT_COOKIE_S),
+    )
+  }
+  if (url.pathname === CHECK_PATH && request.method === 'GET') {
+    const asked = url.searchParams.get('moment') ?? undefined
+    return new Response(
+      checkPage(
+        env.TURNSTILE_SITE_KEY,
+        asked && /^[0-9a-f]{16}$/.test(asked) ? asked : undefined,
+      ),
+      {
+        headers: {
+          'content-type': 'text/html; charset=utf-8',
+          'cache-control': 'private, no-store',
+        },
+      },
     )
   }
   if (url.pathname === COPY_PATH && request.method === 'POST')
