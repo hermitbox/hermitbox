@@ -233,12 +233,11 @@ const redirect = (to: string, cookie?: string) => {
 /**
  * A visit to a preview host, answered by the visitor's own copy where they
  * have one or can get one. `shared` answers with the version's shared
- * preview; it is called with the bar to show, or none for a request that
- * isn't a page.
+ * preview, for the request's own path or for `path`.
  */
 export async function visitCopy(
   visit: Visit,
-  shared: (bar?: Bar) => Promise<Response>,
+  shared: (path?: string) => Promise<Response>,
 ): Promise<Response> {
   const { request, env, ctx, limits } = visit
   const url = new URL(request.url)
@@ -374,7 +373,7 @@ export async function visitCopy(
 async function waitForCopy(
   visit: Visit,
   visitor: string,
-  shared: (bar?: Bar) => Promise<Response>,
+  shared: (path?: string) => Promise<Response>,
 ) {
   const remote = remoteOf(visit.env, visit.name)
   const until = Date.now() + MAKE_WAIT_MS
@@ -395,7 +394,7 @@ async function reserved(
   visit: Visit,
   visitor: string | undefined,
   url: URL,
-  shared: (bar?: Bar) => Promise<Response>,
+  shared: (path?: string) => Promise<Response>,
 ) {
   const { request, env, ctx, limits } = visit
   const remote = remoteOf(env, visit.name)
@@ -434,7 +433,7 @@ async function reserved(
   if (url.pathname.startsWith(`${MOMENT_PATH}/`) && request.method === 'GET') {
     const moment = await remote.moment(id)
     const state = await remote.state()
-    if (!moment) return shared()
+    if (!moment) return shared('/')
     const fresh = visitor ?? newVisitor()
     const cookie = visitor ? undefined : visitorCookie(fresh, limits.keepS)
     // The visitor's copy now, kept until the moment's copy is made.
@@ -451,7 +450,7 @@ async function reserved(
     if (choice.kind === 'shared') {
       await remote.made(fresh, undefined, limits)
       return withBar(
-        await shared(),
+        await shared('/'),
         { kind: 'shared', reason: choice.reason, cap: limits.copies },
         cookie,
       )
@@ -465,7 +464,7 @@ async function reserved(
       placed(visit, given.token)
       await remote.made(fresh, undefined, limits)
       return withBar(
-        await shared(),
+        await shared('/'),
         { kind: 'shared', reason: 'full', cap: limits.copies },
         cookie,
       )
