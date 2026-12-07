@@ -184,6 +184,7 @@ export abstract class PostgresDatabase extends DurableObject<object> {
 
   /** Marks the object as a database, one that ends at `expiresAt` if given. */
   async create(expiresAt?: number): Promise<void> {
+    this.#mustNotBeDeleted()
     this.#setMeta('made', 1)
     if (expiresAt !== undefined) this.#setMeta('expires', expiresAt)
     await this.#schedule()
@@ -200,6 +201,7 @@ export abstract class PostgresDatabase extends DurableObject<object> {
    * whole.
    */
   async prepareCopy(expiresAt?: number): Promise<void> {
+    this.#mustNotBeDeleted()
     await this.ctx.storage.deleteAll()
     this.#setMeta('copying', 1)
     await this.create(expiresAt)
@@ -221,9 +223,20 @@ export abstract class PostgresDatabase extends DurableObject<object> {
       throw new Error('This fork ended before its copy was whole.')
   }
 
-  /** Deletes everything, for a fork that failed part way. */
+  /** Deletes everything, for a fork that failed part way; a deleted object keeps its mark. */
   async discard(): Promise<void> {
+    if (this.#meta('deleted') === 1) return
     await this.ctx.storage.deleteAll()
+  }
+
+  /**
+   * Refuses to make a database in an object `destroy` has deleted. A delete can land between the
+   * catalog taking a name and the object being made (a create or a fork that is still copying);
+   * without this the make would go on, and store data no name leads to.
+   */
+  #mustNotBeDeleted() {
+    if (this.#meta('deleted') === 1)
+      throw new Error('This database was deleted while it was being made.')
   }
 
   async #schedule() {
@@ -541,9 +554,16 @@ export abstract class PostgresDatabase extends DurableObject<object> {
     await this.#exclusive(() => this.#alarm())
   }
 
-  /** Deletes the database and everything it stored, now. */
+  /**
+   * Deletes the database and everything it stored, now, and marks the object deleted for good:
+   * one row, so a create or fork still under way cannot make it again (`#mustNotBeDeleted`). Each
+   * generation of a name is its own object, so nothing needs the object afterwards.
+   */
   async destroy(): Promise<void> {
-    await this.#exclusive(() => this.#end('The database was deleted.'))
+    await this.#exclusive(async () => {
+      await this.#end('The database was deleted.')
+      this.#setMeta('deleted', 1)
+    })
   }
 
   async #end(reason: string) {
