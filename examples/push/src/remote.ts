@@ -32,6 +32,10 @@ export type Version = {
   /** The snapshot visitors' copies are forked from, and how they run. */
   snapshot?: string
   run?: Run
+  /** When it last served a request, and whether the alarm stopped it for
+   * going quiet (its files kept, its memory freed). */
+  usedAt?: number
+  stopped?: boolean
 }
 
 export type State = {
@@ -58,6 +62,30 @@ export type State = {
   kept?: string[]
   /** Seconds a copy runs without a request before the alarm stops it. */
   copyIdleS?: number
+  /** The same for a version's preview. */
+  previewIdleS?: number
+}
+
+/** A remote's previews as idle records, by version number. */
+function previews(state: State) {
+  return Object.fromEntries(
+    state.versions.map((version) => [
+      String(version.n),
+      { at: version.usedAt ?? version.at, running: !version.stopped },
+    ]),
+  )
+}
+
+/** The copies and previews past their idle time, and when the next one
+ * goes quiet. */
+function idle(state: State, now: number) {
+  const copies = quiet(state.copies ?? {}, state.copyIdleS ?? 0, now)
+  const versions = quiet(previews(state), state.previewIdleS ?? 0, now)
+  return {
+    copies: copies.stop,
+    versions: versions.stop.map(Number),
+    next: Math.min(copies.next ?? Infinity, versions.next ?? Infinity),
+  }
 }
 
 /** The answer to a visitor without a copy that asks for one: the pooled
@@ -117,11 +145,13 @@ export class Remote extends DurableObject<RemoteEnv> {
   async #write(state: State) {
     await this.ctx.storage.put('state', state)
     const now = Date.now()
-    const { stop, next } = quiet(state.copies ?? {}, state.copyIdleS ?? 0, now)
-    // A copy already past its idle time is stopped now, whatever else this
-    // write was for.
+    const due = idle(state, now)
+    // A copy or preview already past its idle time is stopped now, whatever
+    // else this write was for.
     await this.ctx.storage.setAlarm(
-      stop.length ? now : Math.min(state.expiresAt, next ?? Infinity),
+      due.copies.length || due.versions.length
+        ? now
+        : Math.min(state.expiresAt, due.next),
     )
     return state
   }
@@ -208,7 +238,8 @@ export class Remote extends DurableObject<RemoteEnv> {
     const state = await this.#read()
     if (!state) throw new Error('No such remote')
     const n = (state.versions.at(-1)?.n ?? 0) + 1
-    state.versions.push({ ...version, n })
+    state.versions.push({ ...version, n, usedAt: now })
+    state.previewIdleS = limits.idleS
     const dropped = state.versions.splice(
       0,
       Math.max(0, state.versions.length - limits.versions),
@@ -230,6 +261,12 @@ export class Remote extends DurableObject<RemoteEnv> {
     if (!version) return { state }
     const extend = !state.extendedAt || state.extendedAt < now - EXTEND_EVERY_MS
     let changed = extend
+    // A visit to the shared preview keeps it from going quiet.
+    if (!visitor && (version.usedAt ?? 0) < now - TOUCH_EVERY_MS) {
+      version.usedAt = now
+      state.previewIdleS = limits.idleS
+      changed = true
+    }
     if (extend) {
       state.extendedAt = now
       state.expiresAt = this.#until(state, limits, now)
@@ -365,14 +402,26 @@ export class Remote extends DurableObject<RemoteEnv> {
     return (await this.#read())?.moments?.[id]
   }
 
-  /** Marks copies stopped once the alarm has stopped them. */
-  async stopped(visitors: string[]) {
+  /** Marks copies and previews stopped once the alarm has stopped them. */
+  async stopped(visitors: string[], versions: number[] = []) {
     const state = await this.#read()
     if (!state) return
     for (const visitor of visitors) {
       const copy = state.copies?.[visitor]
       if (copy) copy.running = false
     }
+    for (const version of state.versions)
+      if (versions.includes(version.n)) version.stopped = true
+    await this.#write(state)
+  }
+
+  /** Marks a stopped preview running again, as the Worker starts it. */
+  async previewStarted(n: number, now = Date.now()) {
+    const state = await this.#read()
+    const version = state?.versions.find((each) => each.n === n)
+    if (!state || !version) return
+    version.stopped = false
+    version.usedAt = now
     await this.#write(state)
   }
 
@@ -383,30 +432,34 @@ export class Remote extends DurableObject<RemoteEnv> {
     if (!state) return
     const hb = client(this.env)
     if (Date.now() < state.expiresAt) {
-      const { stop } = quiet(
-        state.copies ?? {},
-        state.copyIdleS ?? 0,
-        Date.now(),
-      )
-      const done: string[] = []
-      for (const visitor of stop) {
-        const copy = state.copies?.[visitor]
-        if (!copy) continue
-        const ok = await hb
-          .sandbox(copy.sandbox, { wake: false })
+      const due = idle(state, Date.now())
+      const stop = async (sandbox: string) =>
+        hb
+          .sandbox(sandbox, { wake: false })
           .then((box) => box.stop())
           .then(
             () => true,
-            // A copy that is already gone needs no stop.
+            // A sandbox that is already gone needs no stop.
             (error) =>
               error instanceof HermitboxError &&
               error.status === StatusCodes.NOT_FOUND,
           )
-        if (ok) done.push(visitor)
+      const done: string[] = []
+      for (const visitor of due.copies) {
+        const copy = state.copies?.[visitor]
+        if (copy && (await stop(copy.sandbox))) done.push(visitor)
       }
-      await this.stopped(done)
+      const doneVersions: number[] = []
+      for (const n of due.versions) {
+        const version = state.versions.find((each) => each.n === n)
+        if (version && (await stop(version.sandbox))) doneVersions.push(n)
+      }
+      await this.stopped(done, doneVersions)
       // A stop Hermitbox refused is tried again in a minute.
-      if (done.length < stop.length)
+      if (
+        done.length < due.copies.length ||
+        doneVersions.length < due.versions.length
+      )
         await this.ctx.storage.setAlarm(Date.now() + MINUTE_MS)
       return
     }

@@ -47,9 +47,10 @@ git push ──▶ Worker ──▶ Artifacts (the repository)
   preview and forks it with the new commit in its environment, so `node_modules` and `.venv` come
   with it. Sandboxes reach package registries only.
 - **The address** (`src/worker.ts`, `src/proxy.ts`). A preview host sends each request to the
-  visitor's copy or its version's sandbox. A
-  sleeping sandbox wakes on that request, and the Worker holds a GET for up to a minute while the
-  app starts listening again. A visit moves the remote's end to a day later.
+  visitor's copy or its version's sandbox. A preview, like a copy, is stopped by the remote's alarm
+  after five minutes without a request (files kept, memory freed) and started on the next request
+  when fewer than `PUSH_LIVE` previews run; otherwise that request gets a page saying all of them
+  are in use. The Worker holds a GET for up to a minute while the app starts listening again. A visit moves the remote's end to a day later.
 - **The copies** (`src/copies.ts`, `src/visitor.ts`). After a push the Worker snapshots the new
   preview and forks a few copies of it, stopped, ahead of visitors. A browser opening a page without
   a copy gets the shared preview, a cookie on that preview host alone, and a person check in the

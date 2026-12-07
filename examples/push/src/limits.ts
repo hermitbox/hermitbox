@@ -1,19 +1,25 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * What the push demo allows, as plain data: how many previews are alive at
- * once, how many pushes one address may make in an hour and everyone in a
- * month, how big a push may be, how big each sandbox is, when it sleeps and
- * how long it lives after its last visit. Each comes from a Worker secret or
+ * What the push demo allows, as plain data: how many previews and copies
+ * run at once, how many pushes one address may make in an hour and everyone
+ * in a month, how big a push may be, how big each sandbox is, when it stops
+ * and how long it lives after its last visit. Each comes from a Worker secret or
  * variable; without one, the small default here holds. A variable can lower
  * the lifetimes, never raise them past a day after the last visit and a
  * week in all.
  *
- * It is not for counting: `gate.ts` holds the counts.
+ * It is not for keeping counts: `gate.ts` holds them, and asks `taken` how
+ * many places are in use.
  */
-import { DAY_S, HOUR_MS, MINUTE_S } from '../../../control/src/durations.ts'
+import {
+  DAY_S,
+  HOUR_MS,
+  MINUTE_MS,
+  MINUTE_S,
+} from '../../../control/src/durations.ts'
 
 export type Limits = {
-  /** Preview sandboxes alive at once, every remote together. */
+  /** Preview sandboxes running at once, every remote together. */
   live: number
   /** Pushes one address may make in an hour. */
   perAddress: number
@@ -25,7 +31,7 @@ export type Limits = {
   pushBytes: number
   /** Sandbox units per preview (a unit is 512 MiB and a quarter of a core). */
   units: number
-  /** Seconds without a request before a preview sleeps. */
+  /** Seconds without a request before a preview is stopped. */
   idleS: number
   /** Seconds a preview lives after its last visit. */
   keepS: number
@@ -105,4 +111,37 @@ export function readLimits(vars: object): Limits {
   limits.keepS = Math.min(limits.keepS, MAX_KEEP_S)
   limits.maxAgeS = Math.min(limits.maxAgeS, MAX_AGE_S)
   return limits
+}
+
+/** How long a place is held for a copy or preview that is starting. */
+export const STARTING_MS = 2 * MINUTE_MS
+
+/** A place held for a start: when, and the sandbox once it is known. */
+export type Hold = { at: number; sandbox?: string }
+
+/** Places taken: sandboxes Hermitbox lists as running, plus places held
+ * for starts it doesn't list yet, leaving out `freed`, a sandbox about to
+ * be deleted whose place is being reused. A hold ends once Hermitbox lists
+ * its sandbox, so a stop after that frees the place at once; holds past
+ * `STARTING_MS` are dropped. */
+export function taken(
+  holds: Map<string, Hold>,
+  running: string[],
+  now: number,
+  freed?: string,
+) {
+  const listed = new Set(running)
+  for (const [token, hold] of holds)
+    if (
+      hold.at < now - STARTING_MS ||
+      (hold.sandbox && listed.has(hold.sandbox))
+    )
+      holds.delete(token)
+  if (freed) listed.delete(freed)
+  return (
+    listed.size +
+    [...holds.values()].filter(
+      (hold) => !hold.sandbox || hold.sandbox !== freed,
+    ).length
+  )
 }

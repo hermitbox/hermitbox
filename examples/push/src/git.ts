@@ -29,6 +29,7 @@ import {
 import {
   allowedHosts,
   firstPreview,
+  LIVE_STATES,
   nextPreview,
   PREVIEW_LABEL,
   seconds,
@@ -263,8 +264,17 @@ async function pushed(
   const hb = client(push.env)
   const here = remote(push)
   const state = await here.open(push.name, push.limits)
-  const live = await hb.sandboxes({ labels: PREVIEW_LABEL })
-  const freed = state.versions.length >= push.limits.versions ? 1 : 0
+  // Stopped previews keep only their files, so only running ones count.
+  const live = (await hb.sandboxes({ labels: PREVIEW_LABEL })).filter((each) =>
+    LIVE_STATES.has(each.state),
+  )
+  // The oldest version, which this push's version replaces, frees a place
+  // only if its preview is running.
+  const oldest =
+    state.versions.length >= push.limits.versions
+      ? state.versions[0]?.sandbox
+      : undefined
+  const freed = live.some((each) => each.id === oldest) ? 1 : 0
   if (live.length - freed >= push.limits.live)
     return refuse(
       `all ${push.limits.live} previews are in use; try again in a while`,
@@ -315,8 +325,22 @@ async function pushed(
     if (previous && !last)
       say('the last preview is gone from this host; making a fresh one')
     const allowed = allowedHosts(push.env)
-    const made = last
-      ? await nextPreview(
+    // The place this push's preview runs in, taken at the gate like a
+    // stopped preview's restart, so the two can't take the same one. The
+    // version this push replaces gives its place back.
+    const gate = push.env.GATE.get(push.env.GATE.idFromName('gate'))
+    const running = (await hb.sandboxes({ labels: PREVIEW_LABEL }))
+      .filter((each) => LIVE_STATES.has(each.state))
+      .map((each) => each.id)
+    const token = await gate.placePreview(running, push.limits, oldest)
+    if (!token) {
+      say(
+        `all ${push.limits.live} previews are running right now, so this push made none; it is kept, push again in a few minutes`,
+      )
+      return answer.frames
+    }
+    const made = await (last
+      ? nextPreview(
           hb,
           push.name,
           build,
@@ -326,8 +350,11 @@ async function pushed(
           push.limits,
           allowed,
           say,
+          // The place now belongs to this sandbox, which Hermitbox lists
+          // as running while it installs.
+          (sandbox) => gate.placed(token, sandbox),
         )
-      : await firstPreview(
+      : firstPreview(
           hb,
           push.name,
           build,
@@ -336,7 +363,14 @@ async function pushed(
           push.limits,
           allowed,
           say,
+          // The place now belongs to this sandbox, which Hermitbox lists
+          // as running while it installs.
+          (sandbox) => gate.placed(token, sandbox),
         )
+    ).catch(async (error) => {
+      await gate.placed(token)
+      throw error
+    })
     const total = Date.now() - started
     const { n, dropped } = await here.add(
       {
@@ -380,7 +414,7 @@ async function pushed(
     say(
       copyable
         ? 'Everyone who opens it gets their own copy, data included.'
-        : 'It sleeps when nobody visits and wakes on the next visit.',
+        : 'It stops after a few minutes without a visit and starts again on the next one.',
     )
     say(`It ends ${hours} h after the last visit.`)
     say('')

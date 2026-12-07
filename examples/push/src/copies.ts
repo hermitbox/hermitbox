@@ -20,7 +20,13 @@ import { StatusCodes } from 'http-status-codes'
 import { HOUR_S, MINUTE_S, SECOND_MS } from '../../../control/src/durations.ts'
 import type { Env } from './env.ts'
 import type { Limits } from './limits.ts'
-import { COPY_LABEL, copyFrom, originOf, type Run } from './preview.ts'
+import {
+  COPY_LABEL,
+  copyFrom,
+  LIVE_STATES,
+  originOf,
+  type Run,
+} from './preview.ts'
 import { forward } from './proxy.ts'
 import { client, removeSandbox, type Version } from './remote.ts'
 import { verifyTurnstile } from './turnstile.ts'
@@ -75,14 +81,11 @@ type Visit = {
 const remoteOf = (env: Env, name: string) =>
   env.REMOTE.get(env.REMOTE.idFromName(name))
 
-/** The states of a copy that holds memory. */
-const LIVE = new Set(['starting', 'running', 'restoring'])
-
 /** Copies running now, every remote together. */
 export async function running(hb: Hermitbox) {
-  return (await hb.sandboxes({ labels: COPY_LABEL })).filter((each) =>
-    LIVE.has(each.state),
-  ).length
+  return (await hb.sandboxes({ labels: COPY_LABEL }))
+    .filter((each) => LIVE_STATES.has(each.state))
+    .map((each) => each.id)
 }
 
 /** Lets go of a visitor's copy: deleted, or stopped and kept when a moment
@@ -119,12 +122,13 @@ async function place(visit: Visit, hb: Hermitbox, fresh: boolean) {
   )
 }
 
-/** Ends a place's hold, once its copy runs or failed to. */
-function placed(visit: Visit, token: string | undefined) {
+/** Tells the gate what a place went to: the copy's sandbox, held until
+ * Hermitbox lists it running, or nothing when making it failed. */
+function placed(visit: Visit, token: string | undefined, sandbox?: string) {
   if (token)
     visit.ctx.waitUntil(
       gateOf(visit.env)
-        .placed(token)
+        .placed(token, sandbox)
         .catch(() => undefined),
     )
 }
@@ -324,7 +328,7 @@ export async function visitCopy(
       .sandbox(copy.sandbox, { wake: false })
       .then((box) => box.start())
       .catch(() => undefined)
-    placed(visit, given.token)
+    placed(visit, given.token, copy.sandbox)
     await remote.started(visitor as string)
   }
   const answer = await forward(request, env, ctx, copy.origin, copy.sandbox)
@@ -407,7 +411,7 @@ async function makeCopy(
     await remote.made(visitor, undefined, limits)
     return { ok: false, reason: 'full' }
   }
-  placed(visit, given.token)
+  placed(visit, given.token, copy.sandbox)
   if (replacing) await release(visit, hb, visitor)
   await remote.made(visitor, copy, limits)
   if (choice.kind === 'pool' && version)

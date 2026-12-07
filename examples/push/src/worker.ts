@@ -9,20 +9,27 @@
  * It is not for building previews (`preview.ts`) or for the limits' counts
  * (`gate.ts`, `remote.ts`).
  */
+import { HermitboxError } from 'hermitbox'
 import { StatusCodes } from 'http-status-codes'
+import { MINUTE_S } from '../../../control/src/durations.ts'
 import { visitCopy } from './copies.ts'
 import type { Env } from './env.ts'
 import { advertise, type Push, receive, upload } from './git.ts'
-import { readLimits } from './limits.ts'
+import { type Limits, readLimits } from './limits.ts'
 import {
   previewUrl,
   readPreviewHost,
   readRemotePath,
   suggestName,
 } from './names.ts'
-import { allowedHosts, COPY_LABEL } from './preview.ts'
+import {
+  allowedHosts,
+  COPY_LABEL,
+  LIVE_STATES,
+  PREVIEW_LABEL,
+} from './preview.ts'
 import { forward } from './proxy.ts'
-import { client } from './remote.ts'
+import { client, type Remote, type Version } from './remote.ts'
 import { isCheckKey, verifyTurnstile } from './turnstile.ts'
 
 export { Gate } from './gate.ts'
@@ -68,6 +75,65 @@ function remoteHint(remote: string) {
   )
 }
 
+/** Starts a stopped preview if fewer than `limits.live` previews run,
+ * holding its place at the gate while it starts: `started`, `full` when
+ * every place is taken, or `gone` when its sandbox no longer exists. */
+async function startPreview(
+  env: Env,
+  ctx: ExecutionContext,
+  remote: DurableObjectStub<Remote>,
+  version: Version,
+  limits: Limits,
+) {
+  const hb = client(env)
+  const running = (await hb.sandboxes({ labels: PREVIEW_LABEL }))
+    .filter((each) => LIVE_STATES.has(each.state))
+    .map((each) => each.id)
+  const gate = env.GATE.get(env.GATE.idFromName('gate'))
+  const token = await gate.placePreview(running, limits)
+  if (!token) return 'full' as const
+  let started = false
+  let gone = false
+  try {
+    await (await hb.sandbox(version.sandbox, { wake: false })).start()
+    await remote.previewStarted(version.n)
+    started = true
+  } catch (error) {
+    // Left stopped, or deleted (its lifetime ended); the place is freed.
+    gone =
+      error instanceof HermitboxError && error.status === StatusCodes.NOT_FOUND
+  }
+  // Its place is held until Hermitbox lists it running.
+  ctx.waitUntil(
+    gate
+      .placed(token, started ? version.sandbox : undefined)
+      .catch(() => undefined),
+  )
+  return started
+    ? ('started' as const)
+    : gone
+      ? ('gone' as const)
+      : ('full' as const)
+}
+
+/** What a stopped preview answers while every place is taken. */
+function stoppedPage(live: number) {
+  return new Response(
+    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Stopped for now</title>
+<body style="font:16px/1.5 system-ui,sans-serif;max-width:36em;margin:3em auto;padding:0 16px">
+<h1 style="font-size:1.3em">This preview is stopped for now</h1>
+<p>It stopped after a few minutes without a visit. Its files are kept, but all ${live} previews this demo runs at once are in use right now. Try again in a few minutes.</p>`,
+    {
+      status: StatusCodes.SERVICE_UNAVAILABLE,
+      headers: {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+        'retry-after': String(MINUTE_S),
+      },
+    },
+  )
+}
+
 /** The shared preview of a version: every visitor sees the same sandbox. */
 async function sharedPreview(
   request: Request,
@@ -81,6 +147,12 @@ async function sharedPreview(
   const visit = await remote.visit(target.version, limits)
   if (!visit?.version) return missing(env, request, base)
   const { version, extendS } = visit
+  // A preview the alarm stopped starts again when a place is free.
+  if (version.stopped) {
+    const start = await startPreview(env, ctx, remote, version, limits)
+    if (start === 'gone') return missing(env, request, base)
+    if (start === 'full') return stoppedPage(limits.live)
+  }
   if (extendS)
     ctx.waitUntil(
       client(env)

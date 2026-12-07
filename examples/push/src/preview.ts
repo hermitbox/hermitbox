@@ -121,10 +121,18 @@ function made(
     ...running(build, plan, allowedHosts),
     labels: { ...PREVIEW_LABEL, [REMOTE_LABEL]: remote },
     units: limits.units,
-    idle: limits.idleS,
+    // A preview doesn't sleep, which keeps its memory: the remote's alarm
+    // stops it after `idleS` without a request instead. A fork keeps its
+    // source's idle sleep unless given another, and none can be cleared,
+    // so it is a day's, which the alarm's stop always comes before.
+    idle: limits.keepS,
     ttl: limits.keepS,
   }
 }
+
+/** The states of a preview or a copy that hold memory, the ones the
+ * limits count. */
+export const LIVE_STATES = new Set(['starting', 'running', 'restoring'])
 
 /** What a preview and a visitor's copy share: the app, its port, its
  * environment and the registries it may reach. */
@@ -292,6 +300,7 @@ export async function firstPreview(
   limits: Limits,
   allowedHosts: string,
   say: (line: string) => void,
+  onSandbox: (sandbox: string) => Promise<void> = async () => undefined,
 ): Promise<Built> {
   const ms = { sandbox: 0, files: 0, install: 0, ready: 0 }
   let at = Date.now()
@@ -303,6 +312,7 @@ export async function firstPreview(
   ms.sandbox = Date.now() - at
   say(`made a sandbox in ${seconds(ms.sandbox)}`)
   try {
+    await onSandbox(box.id)
     at = Date.now()
     await writeFiles(box, files)
     ms.files = Date.now() - at
@@ -342,6 +352,7 @@ export async function nextPreview(
   limits: Limits,
   allowedHosts: string,
   say: (line: string) => void,
+  onSandbox: (sandbox: string) => Promise<void> = async () => undefined,
 ): Promise<Built> {
   const ms = { sandbox: 0, files: 0, install: 0, ready: 0 }
   let at = Date.now()
@@ -353,6 +364,7 @@ export async function nextPreview(
   ms.sandbox = Date.now() - at
   say(`forked the last preview in ${seconds(ms.sandbox)}, its packages with it`)
   try {
+    await onSandbox(box.id)
     at = Date.now()
     await writeFiles(box, files)
     ms.files = Date.now() - at
