@@ -3,7 +3,12 @@
 name = "hermitbox-box"
 main = "src/worker.ts"
 compatibility_date = "2026-11-01"
-workers_dev = true
+# Served on box.hermitbox.dev alone, not a workers.dev address; on your
+# account, name your own host here, or set workers_dev = true and drop routes.
+workers_dev = false
+routes = [
+  { pattern = "box.hermitbox.dev", custom_domain = true },
+]
 
 # unkernel's browser build reads import.meta.url once at load to find its own
 # files; the kernel is passed to it as a module instead, so any URL will do.
@@ -24,6 +29,10 @@ run_worker_first = ["/api/*"]
 # The demo's own Turnstile widget; on your account, put your widget's site key
 # here. `.dev.vars` overrides it with Turnstile's always-passing test key for
 # local runs (README.md).
+# How many machines are alive at once across every visitor and from one
+# address, and how many days a machine lives at most, come from the secrets
+# BOX_LIVE_MACHINES, BOX_ADDRESS_MACHINES and BOX_MAX_AGE_DAYS
+# (src/limits.ts), or small defaults without them.
 TURNSTILE_SITE_KEY = "0x4AAAAAAGhp6D_MhFNV1vqe"
 
 # The browser Worker (examples/browser-worker) for `hbx browse` and `hbx shot`,

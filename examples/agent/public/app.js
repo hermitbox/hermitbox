@@ -35,7 +35,20 @@ const mib = (b) => `${(b / 1048576).toFixed(1)} MiB`
 function span(ms) {
   const s = Math.max(0, Math.round(ms / 1000))
   if (s < 60) return `${s}s`
-  return s % 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${Math.floor(s / 60)}m`
+  if (s < 3600)
+    return s % 60
+      ? `${Math.floor(s / 60)}m ${s % 60}s`
+      : `${Math.floor(s / 60)}m`
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  if (h < 48) return m ? `${h}h ${m}m` : `${h}h`
+  return `${Math.floor(h / 24)}d ${h % 24}h`
+}
+
+/** How long an agent lives: a day after its last use, a few days in all. */
+function lifetime() {
+  const l = config.limits
+  return `${span(l.lifetimeMs)} after its last use, ${l.maxAgeDays} days at most`
 }
 
 function remember(id) {
@@ -144,7 +157,7 @@ async function create() {
   const l = config.limits
   log(
     'ok',
-    `Created Agent ${body.name}: one Durable Object with a Linux disk of ${mib(l.diskBytes)} in its SQLite, ${span(l.lifetimeMs)} to live`,
+    `Created Agent ${body.name}: one Durable Object with a Linux disk of ${mib(l.diskBytes)} in its SQLite; kept ${lifetime()}`,
     took(t),
   )
   remember(body.id)
@@ -174,15 +187,16 @@ function connect(id) {
 function expired() {
   log(
     'fail',
-    `${status.name ?? 'The agent'} reached its ${span(config.limits.lifetimeMs)}; it, its Linux and their SQLite rows are deleted. Reload for a new one.`,
+    `${status.name ?? 'The agent'} has ended (agents are kept ${lifetime()}); it, its Linux and their SQLite rows are deleted. Reload for a new one.`,
   )
   remember('')
   setState('gone')
   ask(false)
 }
 
+/** Reconnects, unless the agent is gone. Only the server knows: a use from
+ * another tab may have moved the deadline. */
 async function retry(id) {
-  if (status.expiresAt && Date.now() >= status.expiresAt) return expired()
   try {
     const answer = await fetch(`/api/agents/${id}`)
     if (answer.status === 404) return expired()
@@ -310,6 +324,11 @@ function draw(m, live) {
 
 function onMessage(m) {
   if (m.t === 'gone') return expired()
+  // A use moved the deadline; not part of the conversation's log.
+  if (m.t === 'deadline') {
+    status.expiresAt = m.expiresAt
+    return
+  }
   if (m.t === 'hello') {
     const first = !status.name
     status = m
@@ -416,13 +435,13 @@ async function main() {
     }
     log(
       'info',
-      `That agent is gone (agents live ${span(config.limits.lifetimeMs)}); get a new one below`,
+      `That agent is gone (agents are kept ${lifetime()}); get a new one below`,
     )
     remember('')
   }
   claimed = false
   // Nothing is made until the visitor asks for it.
-  $('c-life').textContent = span(config.limits.lifetimeMs)
+  $('c-life').textContent = lifetime()
   $('claim').hidden = false
   $('get').focus()
   await new Promise((resolve) => {

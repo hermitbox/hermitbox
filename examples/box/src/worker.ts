@@ -4,7 +4,7 @@
  * to its machine's Durable Object. Everything else is in box.ts.
  */
 import type { Env } from './env.ts'
-import { limits } from './limits.ts'
+import { bounds, limits } from './limits.ts'
 
 export { Box } from './box.ts'
 export { Gate } from './gate.ts'
@@ -54,9 +54,21 @@ async function makeBox(request: Request, env: Env): Promise<Response> {
   const gate = env.GATE.get(env.GATE.idFromName('gate'))
   const admission = await gate.admit(id, address, now)
   if (!admission.ok) return json({ error: admission.reason }, 429)
-  const expiresAt = now + limits.lifetimeMs
+  const { maxAt } = admission
+  const expiresAt = Math.min(now + limits.lifetimeMs, maxAt)
   const name = `box-${id.slice(0, 4)}`
-  await env.BOX.get(env.BOX.idFromName(id)).create(name, now, expiresAt)
+  try {
+    await env.BOX.get(env.BOX.idFromName(id)).create({
+      id,
+      name,
+      createdAt: now,
+      expiresAt,
+      maxAt,
+    })
+  } catch (error) {
+    await gate.gone(id)
+    throw error
+  }
   return json({ id, name, expiresAt })
 }
 
@@ -64,7 +76,11 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url)
     if (url.pathname === '/api/config') {
-      return json({ siteKey: env.TURNSTILE_SITE_KEY, limits })
+      const { maxAgeDays } = bounds(env)
+      return json({
+        siteKey: env.TURNSTILE_SITE_KEY,
+        limits: { ...limits, maxAgeDays },
+      })
     }
     if (url.pathname === '/api/boxes' && request.method === 'POST') {
       return makeBox(request, env)

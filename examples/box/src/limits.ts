@@ -3,6 +3,7 @@
  * lives, and how many the whole demo runs at once.
  */
 import {
+  DAY_MS as DAY,
   HOUR_MS as HOUR,
   MINUTE_MS as MINUTE,
   SECOND_MS as SECOND,
@@ -19,8 +20,8 @@ export const limits = {
   memoryMiB: 48,
   /** Disk the guest may fill, as stored 4 KiB rows. */
   diskBytes: 128 * MIB,
-  /** A machine and everything it stored are deleted this long after it was made. */
-  lifetimeMs: 15 * MINUTE,
+  /** A machine and everything it stored are deleted this long after its last use. */
+  lifetimeMs: 24 * HOUR,
   /** With a tab open, a machine nobody types in is put to sleep after this long. */
   idleMs: 20 * SECOND,
   /** With no tab open, it sleeps after this long. */
@@ -46,3 +47,41 @@ export const limits = {
   perAddress: 5,
   perAddressWindowMs: HOUR,
 } as const
+
+/** How far a machine's last use must move before its deadline is moved: not on every key. */
+export const RENEW_STEP_MS = 60 * SECOND
+
+/** The Worker's variables that bound the demo (`wrangler.toml`), each a positive whole number
+ * set as a secret at deploy; where one is absent or not such a number, a small, harmless default
+ * from `DEFAULTS` holds. */
+export const VARS = {
+  /** Machines alive at once across every visitor. */
+  liveMachines: 'BOX_LIVE_MACHINES',
+  /** Days a machine lives at most from when it was made, however often it is used. */
+  maxAgeDays: 'BOX_MAX_AGE_DAYS',
+  /** Machines alive at once from one address. */
+  addressMachines: 'BOX_ADDRESS_MACHINES',
+} as const
+
+const DEFAULTS: Record<keyof typeof VARS, number> = {
+  liveMachines: 20,
+  maxAgeDays: 2,
+  addressMachines: 2,
+}
+
+export type Bounds = Record<keyof typeof VARS, number> & { maxAgeMs: number }
+
+/** The demo's bounds, from the Worker's variables. */
+export function bounds(vars: object): Bounds {
+  const read = (key: keyof typeof VARS) => {
+    const value = Number((vars as Record<string, unknown>)[VARS[key]])
+    return Number.isInteger(value) && value > 0 ? value : DEFAULTS[key]
+  }
+  const maxAgeDays = read('maxAgeDays')
+  return {
+    liveMachines: read('liveMachines'),
+    maxAgeDays,
+    addressMachines: read('addressMachines'),
+    maxAgeMs: maxAgeDays * DAY,
+  }
+}

@@ -4,6 +4,9 @@ import type { Env } from '../src/env.ts'
 import { forkAgent } from '../src/fork.ts'
 import { POINT_TABLES } from '../src/linux/points.ts'
 
+/** A fork made at 1, deleted at 99 unless used, and at 300 at the latest. */
+const DEADLINES = { createdAt: 1, expiresAt: 99, maxAt: 300 }
+
 function agents(options: { refuse?: string; failCopy?: boolean } = {}) {
   const calls: string[] = []
   const source = {
@@ -12,7 +15,6 @@ function agents(options: { refuse?: string; failCopy?: boolean } = {}) {
       if (options.refuse) return { error: options.refuse }
       return {
         name: 'agent-aaaa',
-        expiresAt: 99,
         turns: 2,
         history: '[]',
         log: '[]',
@@ -30,8 +32,8 @@ function agents(options: { refuse?: string; failCopy?: boolean } = {}) {
     },
   }
   const target = {
-    becomeFork: async (name: string) => {
-      calls.push(`become ${name}`)
+    becomeFork: async (made: { id: string; name: string; maxAt: number }) => {
+      calls.push(`become ${made.name} ${made.maxAt}`)
     },
     putForkRows: async (_point: string, table: string, rows: unknown[][]) => {
       if (options.failCopy) throw new Error('copy failed')
@@ -56,7 +58,7 @@ test('a fork copies every table page by page, then adopts it and tells the paren
     env,
     'parent',
     'bbbb0000111122223333444455556666',
-    1,
+    DEADLINES,
   )
   expect(forked).toEqual({
     ok: true,
@@ -64,11 +66,12 @@ test('a fork copies every table page by page, then adopts it and tells the paren
     name: 'agent-bbbb',
   })
   expect(calls[0]).toBe('forkFrom fork-bbbb00001111')
-  expect(calls[1]).toBe('become agent-bbbb')
+  expect(calls[1]).toBe('become agent-bbbb 300')
   for (const table of Object.keys(POINT_TABLES)) {
     expect(calls).toContain(`rows ${table} 0`)
     expect(calls).toContain(`rows ${table} 5`)
   }
+  // The fork's own deadline, not its parent's.
   expect(calls.at(-2)).toBe('adopt 99')
   expect(calls.at(-1)).toBe('done agent-bbbb')
 })
@@ -77,7 +80,7 @@ test("a parent that can't fork now is refused with its reason", async () => {
   const { env, calls } = agents({
     refuse: 'The agent is answering; fork it after.',
   })
-  expect(await forkAgent(env, 'parent', 'c'.repeat(32), 1)).toEqual({
+  expect(await forkAgent(env, 'parent', 'c'.repeat(32), DEADLINES)).toEqual({
     ok: false,
     status: 409,
     error: 'The agent is answering; fork it after.',
@@ -87,7 +90,7 @@ test("a parent that can't fork now is refused with its reason", async () => {
 
 test('a failed copy frees the parent and fails the fork', async () => {
   const { env, calls } = agents({ failCopy: true })
-  await expect(forkAgent(env, 'parent', 'd'.repeat(32), 1)).rejects.toThrow(
+  await expect(forkAgent(env, 'parent', 'd'.repeat(32), DEADLINES)).rejects.toThrow(
     'copy failed',
   )
   expect(calls.at(-1)).toBe('done null')

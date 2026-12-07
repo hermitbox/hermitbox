@@ -46,10 +46,14 @@ computes, so it can't time itself.
 
 Each box has 48 MB of memory, 128 MB of disk, one CPU and no network. Its
 kernel may run for 3 minutes in all over its life (it sleeps whenever you stop
-typing, and sleeping doesn't count), and it is deleted 15 minutes after it is
-made (`src/limits.ts`). A box needs a Turnstile check, and one Durable Object
-(`src/gate.ts`) caps how many boxes the demo makes in an hour, and how many one
-address may make. A box may fetch 20 pages through the browser Worker over its
+typing, and sleeping doesn't count), and it is deleted a day after its last use,
+or at its maximum age, whichever comes first (`src/limits.ts`). A box needs a
+Turnstile check, and one Durable Object (`src/gate.ts`) caps how many boxes the
+demo makes in an hour, how many one address may make, and how many are alive at
+once, overall and from one address. The maximum age and the two counts of live
+boxes come from the Worker's secrets `BOX_MAX_AGE_DAYS`, `BOX_LIVE_MACHINES` and
+`BOX_ADDRESS_MACHINES`, with small defaults without them; a click the gate
+refuses says which limit it met. A box may fetch 20 pages through the browser Worker over its
 life, so the boxes an hour also cap the pages an hour.
 
 What is rough:
@@ -104,7 +108,7 @@ account following its README.
 A sleeping box is only rows in SQLite: its disk (about 2 MB to start) and its
 snapshot (about 20 MB). Nothing of it is running. An awake box is a Durable
 Object in memory; it sleeps after 20 seconds without input, and every box is
-deleted after 15 minutes, its rows included.
+deleted a day after its last use, its rows included.
 
 ## Files
 

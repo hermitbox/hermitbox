@@ -20,6 +20,10 @@ export function memorySql(): Sql {
       return Object.assign(fixed[Symbol.iterator].bind(fixed) as never, {
         [Symbol.iterator]: () => fixed[Symbol.iterator](),
         toArray: () => fixed,
+        one: () => {
+          if (fixed.length !== 1) throw new Error('expected exactly one row')
+          return fixed[0]
+        },
       })
     },
   }
