@@ -1,32 +1,36 @@
 # A Linux machine behind one MCP URL
 
-One URL you add to any agent that speaks MCP. When the agent first
-connects, you approve it in your browser, and it gets its own Linux machine
-inside one Cloudflare Durable Object. It can run commands, read and write
-files, snapshot the machine, rewind it and fork it. The machine sleeps into
-the object's SQLite when no tool uses it, and the next tool call wakes it with
-its files, memory and running processes.
+A URL of your own that you add to any agent that speaks MCP. One click on the
+demo's page makes it: a Linux machine inside one Cloudflare Durable Object, and
+a URL that reaches only that machine. Your agent can run commands, read and
+write files, snapshot the machine, rewind it and fork it. The machine sleeps
+into the object's SQLite when no tool uses it, and the next tool call wakes it
+with its files, memory and running processes.
+
+[The showcase](https://github.com/hermitbox/hermitbox/blob/main/docs/showcases/get-your-own-mcp-url.md) rebuilds it in your own
+Cloudflare account.
 
 ## Add it
 
-The demo's URL is `https://hermitbox-mcp.cloudflare-c49.workers.dev/mcp`. Its
-page has one-click installs and a prompt to hand your agent. In Claude Code:
+Open the demo's page, `https://hermitbox-mcp.cloudflare-c49.workers.dev`, and click **get my MCP
+URL**. The page shows your URL (`…/u/<secret>/mcp`) with one-click installs for Cursor and VS Code,
+the Claude Code command and a config file entry; it shows it again when you come back, until the
+machine is deleted. In Claude Code:
 
 ```sh
-claude mcp add --transport http hermitbox https://hermitbox-mcp.cloudflare-c49.workers.dev/mcp
+claude mcp add --transport http hermitbox https://hermitbox-mcp.cloudflare-c49.workers.dev/u/<secret>/mcp
 ```
 
-Any client with an MCP config file:
-
-```json
-{ "mcpServers": { "hermitbox": { "url": "https://hermitbox-mcp.cloudflare-c49.workers.dev/mcp" } } }
-```
+Clients that sign in with OAuth can use the shared URL instead,
+`https://hermitbox-mcp.cloudflare-c49.workers.dev/mcp`: it asks you to approve the client in your
+browser and then gives it a machine of its own.
 
 ## How it works
 
 | The piece | Where it lives |
 | --- | --- |
-| Sign-in | `src/worker.ts` and `src/authorize.ts`: [Cloudflare's OAuth provider](https://github.com/cloudflare/workers-oauth-provider) serves discovery, client registration and tokens. `/authorize` is the page that says which client is asking and where the sign-in goes back to, takes a Turnstile check, and on approval makes the sign-in's first machine. The token carries the sign-in's id and machine. |
+| Your URL | `src/urls.ts`: **get my MCP URL** sends a Turnstile token to `POST /api/urls`, which makes a sign-in and its machine and returns `/u/<secret>/mcp`, with a 32-byte secret. The gate keeps a SHA-256 of the secret, never the secret, and the URL works until the machine is deleted. Requests to it are served before OAuth, and the Worker logs no request URLs (`wrangler.toml`). |
+| Sign-in (OAuth) | `src/worker.ts` and `src/authorize.ts`: [Cloudflare's OAuth provider](https://github.com/cloudflare/workers-oauth-provider) serves discovery, client registration and tokens. `/authorize` is the page that says which client is asking and where the sign-in goes back to, takes a Turnstile check, and on approval makes the sign-in's first machine. The token carries the sign-in's id and machine. |
 | The MCP server | `src/server.ts`: the agents SDK's stateless `createMcpHandler` builds it for each request. Nothing lasts in an MCP session; everything lasts in the machines. |
 | A machine | `src/machine.ts`: one Durable Object holding a Linux machine (`src/linux/`, the agent example's, with [unkernel](https://github.com/pithings/unkernel)'s Linux). It answers only the sign-in that made it. Its disk is rows in its SQLite, and it sleeps into the same database 20 seconds after the last tool call. |
 | Snapshots | `src/linux/points.ts`: a snapshot copies the machine's disk rows and its memory from one instant, taken while the guest is paused. The machine is left asleep at that instant, and the next tool call wakes it there, processes and all: keeping it running would hold the guest's memory twice, more than a Durable Object has. A machine keeps its 3 newest. |
@@ -54,10 +58,10 @@ one.
 ## Limits
 
 Each machine has 64 MB of memory, 64 MB of disk, one CPU and no network, and
-runs its kernel at most 10 minutes in all (sleeping doesn't count). A sign-in
-has at most 4 machines, forks included. Everything is deleted an hour after
-the sign-in, and its tokens expire then too. The demo takes 40 sign-ins an
-hour, 5 per address (`src/limits.ts`). It runs no model: the agent is yours.
+runs its kernel at most 10 minutes in all (sleeping doesn't count). A URL (or
+sign-in) has at most 4 machines, forks included. Everything is deleted an hour
+after it is made, and its URL and tokens stop working then too. The demo makes
+40 an hour, 5 per address (`src/limits.ts`). It runs no model: the agent is yours.
 
 What is rough:
 
@@ -100,7 +104,8 @@ Cloudflare account following its README.
 
 ## Files
 
-- `src/worker.ts`: OAuth around `/mcp`, the sign-in page and the page.
+- `src/worker.ts`: personal URLs first, then OAuth around `/mcp`, the sign-in page and the page.
+- `src/urls.ts`, `src/path.ts`: making a personal URL and finding its sign-in.
 - `src/authorize.ts`: the sign-in page.
 - `src/server.ts`: the MCP server and its tools; forks.
 - `src/machine.ts`: one machine's Durable Object.

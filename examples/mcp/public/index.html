@@ -18,14 +18,27 @@
   button, .link { all: unset; cursor: pointer; padding: 0 8px; border: 1px solid var(--line); color: var(--fg); margin: 0 8px 8px 0; display: inline-block; }
   button:hover, .link:hover { color: var(--hi); border-color: var(--dim); }
   h2 { font: inherit; color: var(--hi); margin: 1.5em 0 .5em; }
+  .err { color: var(--err); } .err:empty { display: none; }
+  button.go { border-color: var(--ok); color: var(--ok); padding: 3px 14px; }
+  button.go:disabled { border-color: var(--line); color: var(--dim); cursor: default; }
+  [hidden] { display: none !important; }
+  #ts { position: fixed; right: 10px; bottom: 32px; }
 </style>
 </head>
 <body>
-<header class="what">What this is: one URL you give your own AI agent. A Worker (code Cloudflare runs per request) answers it; each sign-in gets a Durable Object (one small server with its own database) running a Linux machine your agent drives. The model is yours.</header>
+<header class="what">What this is: a URL of your own to give your AI agent. A Worker (code Cloudflare runs per request) answers it; behind your URL is a Durable Object (one small server with its own database) running a Linux machine your agent drives. The model is yours.</header>
 <main class="screen">
-<p class="hi">Hermitbox MCP: a Linux machine for your agent, in one URL.</p>
-<p>Add the URL to any agent that speaks MCP. When it first connects you approve it in your browser, and it gets its own Linux machine inside one Cloudflare Durable Object, with the Hermitbox SDK's sandbox tools: <span class="hi">sandbox_run</span>, <span class="hi">sandbox_read</span>, <span class="hi">sandbox_write</span>, <span class="hi">sandbox_snapshot</span>, <span class="hi">sandbox_rewind</span>, <span class="hi">sandbox_fork</span>, <span class="hi">sandbox_sleep</span>, <span class="hi">sandbox_wake</span> and <span class="hi">sandbox_list</span>. The machine sleeps into SQLite when no tool uses it and wakes on the next call with its files, memory and processes.</p>
-<pre id="url">loading…</pre>
+<div id="get-panel">
+<p class="hi">Get your own MCP URL</p>
+<p>One click makes a Durable Object for you alone, with a Linux machine running inside it, and gives you a URL that is yours: add it to Claude Code, Cursor, VS Code or any MCP client, and your agent can run commands, read and write files, snapshot, rewind and fork that machine. The machine sleeps into the object's database when no tool uses it and wakes on the next call with its files, memory and processes. It is yours for <span id="c-life">an hour</span>; this page shows your URL again when you come back.</p>
+<p><button type="button" id="get" class="go" disabled>get my MCP URL</button></p>
+<p id="err" class="err"></p>
+</div>
+
+<div id="mine" hidden>
+<p class="hi">Your MCP URL <span class="dim" id="until"></span></p>
+<p class="dim">Anyone with this URL can use your machine; keep it like a password. It stops working when the machine is deleted.</p>
+<pre id="url"></pre>
 <p><button data-copy="url">copy URL</button><a class="link" id="cursor" href="#">add to Cursor</a><a class="link" id="vscode" href="#">add to VS Code</a></p>
 
 <h2>Claude Code</h2>
@@ -39,10 +52,27 @@
 <h2>Or hand it to your agent</h2>
 <pre id="prompt"></pre>
 <p><button data-copy="prompt">copy prompt</button></p>
+</div>
+
+<h2>The tools</h2>
+<p>The Hermitbox SDK's sandbox tools: <span class="hi">sandbox_run</span>, <span class="hi">sandbox_read</span>, <span class="hi">sandbox_write</span>, <span class="hi">sandbox_snapshot</span>, <span class="hi">sandbox_rewind</span>, <span class="hi">sandbox_fork</span>, <span class="hi">sandbox_sleep</span>, <span class="hi">sandbox_wake</span> and <span class="hi">sandbox_list</span>.</p>
+
+<h2>The same on a machine you own</h2>
+<p class="dim">With Hermitbox on a Linux machine you own, your agent gets sandboxes with real isolation over the same kind of MCP connection:</p>
+<pre># Install Hermitbox, as your own user (no root)
+curl -fsSL https://hbx.sh | sh
+
+# Give Claude Code its sandboxes over MCP
+claude mcp add --transport stdio --scope user \
+  hermitbox -- ~/.local/bin/hermitbox mcp</pre>
+<p><a href="https://github.com/hermitbox/hermitbox/blob/main/docs/showcases/get-your-own-mcp-url.md">Build this in your own Cloudflare account</a> · <a href="https://github.com/hermitbox/hermitbox/tree/main/examples/mcp">source</a></p>
+
+<h2>Sign in instead</h2>
+<p class="dim">Clients that sign in with OAuth can use the shared URL below: it asks you to approve the client in your browser, then gives it a machine of its own.</p>
+<pre id="shared">loading…</pre>
 
 <h2>Limits</h2>
 <p id="limits" class="dim"></p>
-<p class="dim"><a href="https://github.com/hermitbox/hermitbox/tree/main/examples/mcp">source</a></p>
 </main>
 <footer class="status">
   <span class="mark">hermitbox</span>
@@ -50,6 +80,8 @@
   <span class="fill" id="s-fill">a Linux machine for your agent</span>
   <a class="seg" href="https://github.com/hermitbox/hermitbox/tree/main/examples/mcp" style="border-right:0">source</a>
 </footer>
+<div id="ts"></div>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
 <script src="/app.js" type="module"></script>
 </body>
 </html>

@@ -34,7 +34,8 @@ This example puts a Linux machine in that shape:
 | The terminal | xterm.js in the page, joined to the object by that WebSocket. |
 
 A first visit shows what you get and the Hermitbox code for the same, and makes
-nothing until you click **get my Linux**. The page then prints a systemd-style line for
+nothing until you click **get my Linux** ([the showcase](https://github.com/hermitbox/hermitbox/blob/main/docs/showcases/get-your-own-linux.md)
+rebuilds it in your own account). The page then prints a systemd-style line for
 each step it sees finish: the Turnstile check (invisible unless Cloudflare asks),
 the object made, Linux booted, and every sleep and wake, with how long it took
 and whether the object had really left memory. Those times are measured in the

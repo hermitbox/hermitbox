@@ -63,6 +63,10 @@ Every page of the Hermitbox documentation, grouped as in the sidebar. New here? 
   rebuilds it in your own account.
 - [Get your own Linux on Cloudflare](showcases/get-your-own-linux.md): a Linux terminal per
   visitor in a Durable Object, which sleeps into its own database and wakes on the next key.
+- [Get your own AI agent with a Linux on Cloudflare](showcases/get-your-own-agent.md): an AI agent
+  per user with a Linux of its own that sleeps between turns.
+- [Get your own MCP URL with a Linux behind it on Cloudflare](showcases/get-your-own-mcp-url.md):
+  an MCP URL per user, backed by a Linux machine their own agent drives.
 - [Get your own Postgres on Cloudflare](showcases/get-your-own-postgres.md): a database per
   preview, branch or AI-built app, in your own Cloudflare account, asleep when idle.
 

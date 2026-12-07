@@ -1,33 +1,112 @@
 /**
- * The page's text: the MCP URL this Worker serves, and the ways to add it to
- * an agent, filled in from /api/config so a copy on another account shows
- * its own address.
+ * The page: one click makes the visitor's own MCP URL (a sign-in and its
+ * machine), shown with the ways to add it to an agent and kept in this
+ * browser until it expires. The shared OAuth URL and the limits come from
+ * /api/config, so a copy on another account shows its own.
  */
 const $ = (id) => document.getElementById(id)
+const KEY = 'hermitbox-mcp-url'
 
 const config = await (await fetch('/api/config')).json()
-const url = config.url
 const l = config.limits
 const minutes = (ms) => `${Math.round(ms / 60000)} minutes`
+const clock = (ms) =>
+  new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
-$('url').textContent = url
-$('claude').textContent = `claude mcp add --transport http hermitbox ${url}`
-$('json').textContent = JSON.stringify(
-  { mcpServers: { hermitbox: { url } } },
-  null,
-  2,
-)
-$('prompt').textContent =
-  `Add the remote MCP server ${url} to yourself as "hermitbox" (HTTP transport; it signs in with OAuth in my browser). ` +
-  'Then use its tools to run a command on the Linux machine it gives you, snapshot it, and show me sandbox_list.'
-$('cursor').href =
-  `cursor://anysphere.cursor-deeplink/mcp/install?name=hermitbox&config=${btoa(JSON.stringify({ url }))}`
-$('vscode').href =
-  `vscode:mcp/install?${encodeURIComponent(JSON.stringify({ name: 'hermitbox', type: 'http', url }))}`
+$('shared').textContent = config.url
+$('c-life').textContent = minutes(l.lifetimeMs)
 $('limits').textContent =
-  `Each sign-in gets one machine (${l.memoryMiB} MiB of memory, ${l.diskBytes / 1048576} MiB of disk, one CPU, no network) and may fork it into ${l.machinesPerSignIn - 1} more. ` +
+  `Each URL gets one machine (${l.memoryMiB} MiB of memory, ${l.diskBytes / 1048576} MiB of disk, one CPU, no network) and may fork it into ${l.machinesPerSignIn - 1} more. ` +
   `A machine keeps ${l.snapshots} snapshots, runs its kernel at most ${minutes(l.awakeMs)} in all and sleeps after ${Math.round(l.idleMs / 1000)} seconds unused. ` +
-  `Everything is deleted ${minutes(l.lifetimeMs)} after the sign-in. A sign-in takes a Turnstile check; the demo takes ${l.signInsPerHour} an hour.`
+  `Everything is deleted ${minutes(l.lifetimeMs)} after it is made. Getting one takes a Turnstile check; the demo makes ${l.signInsPerHour} an hour, ${l.perAddress} per address.`
+
+function kept() {
+  try {
+    const mine = JSON.parse(localStorage.getItem(KEY) ?? 'null')
+    return mine && mine.expiresAt > Date.now() ? mine : null
+  } catch {
+    return null
+  }
+}
+
+function keep(mine) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(mine))
+  } catch {
+    // Storage blocked: the URL is still on the page until it is closed.
+  }
+}
+
+/** Shows URL `mine.url` and the ways to add it. */
+function show(mine) {
+  const url = mine.url
+  $('get-panel').hidden = true
+  $('mine').hidden = false
+  $('until').textContent = `(${mine.name}, yours until ${clock(mine.expiresAt)})`
+  $('url').textContent = url
+  $('claude').textContent = `claude mcp add --transport http hermitbox ${url}`
+  $('json').textContent = JSON.stringify(
+    { mcpServers: { hermitbox: { url } } },
+    null,
+    2,
+  )
+  $('prompt').textContent =
+    `Add the remote MCP server ${url} to yourself as "hermitbox" (HTTP transport, no sign-in). ` +
+    'Then use its tools to run a command on the Linux machine it gives you, snapshot it, and show me sandbox_list.'
+  $('cursor').href =
+    `cursor://anysphere.cursor-deeplink/mcp/install?name=hermitbox&config=${btoa(JSON.stringify({ url }))}`
+  $('vscode').href =
+    `vscode:mcp/install?${encodeURIComponent(JSON.stringify({ name: 'hermitbox', type: 'http', url }))}`
+  $('s-fill').textContent = `${mine.name} · yours until ${clock(mine.expiresAt)}`
+}
+
+/** The widget of the last attempt: removed before the next, so a retry gets a fresh token. */
+let widget = null
+
+function turnstileToken() {
+  return new Promise((resolve, reject) => {
+    const box = $('ts')
+    const go = () => {
+      if (widget !== null) window.turnstile.remove(widget)
+      widget = window.turnstile.render(box, {
+        sitekey: config.siteKey,
+        appearance: 'interaction-only',
+        callback: resolve,
+        'error-callback': () => reject(new Error('the Turnstile check failed')),
+      })
+    }
+    const wait = () => (window.turnstile ? go() : setTimeout(wait, 30))
+    wait()
+  })
+}
+
+$('get').onclick = async () => {
+  $('get').disabled = true
+  $('get').textContent = 'making your machine…'
+  $('err').textContent = ''
+  try {
+    const token = await turnstileToken()
+    const answer = await fetch('/api/urls', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token }),
+    })
+    const body = await answer.json()
+    if (!answer.ok) throw new Error(body.error ?? `${answer.status}`)
+    keep(body)
+    show(body)
+  } catch (error) {
+    $('err').textContent = error.message
+    $('get').disabled = false
+    $('get').textContent = 'get my MCP URL'
+  }
+}
+
+// Clickable only now that the page has its config and the handler.
+$('get').disabled = false
+
+const mine = kept()
+if (mine) show(mine)
 
 for (const button of document.querySelectorAll('[data-copy]')) {
   button.onclick = async () => {

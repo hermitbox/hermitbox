@@ -133,6 +133,8 @@ export const pageIcons: Record<string, TreeIcon> = {
   'guides/webhooks': 'webhook',
   showcases: 'bolt',
   'showcases/get-your-own-linux': 'terminal',
+  'showcases/get-your-own-agent': 'agent',
+  'showcases/get-your-own-mcp-url': 'plug',
   'showcases/get-your-own-postgres': 'cloud',
   'guides/docker-clients': 'container',
   'guides/add-machines': 'server-plus',

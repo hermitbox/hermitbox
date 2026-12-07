@@ -12,7 +12,7 @@ import { limits } from './limits.ts'
 
 export type Admission = { ok: true } | { ok: false; reason: string }
 
-async function digest(text: string): Promise<string> {
+export async function digest(text: string): Promise<string> {
   const bytes = await crypto.subtle.digest(
     'SHA-256',
     new TextEncoder().encode(text),
@@ -28,6 +28,31 @@ export class Gate extends DurableObject<object> {
     ctx.storage.sql.exec(
       'CREATE TABLE IF NOT EXISTS made (id TEXT PRIMARY KEY, who TEXT NOT NULL, owner TEXT NOT NULL, key TEXT, at INTEGER NOT NULL, until INTEGER NOT NULL, ready INTEGER NOT NULL)',
     )
+    // Personal URLs, by a SHA-256 of their secret: the secret itself is never stored.
+    ctx.storage.sql.exec(
+      'CREATE TABLE IF NOT EXISTS urls (hash TEXT PRIMARY KEY, owner TEXT NOT NULL, machine TEXT NOT NULL, until INTEGER NOT NULL)',
+    )
+  }
+
+  /** Keeps personal URL `hash` for sign-in `owner` and its first machine, until `until`. */
+  keepUrl(hash: string, owner: string, machine: string, until: number): void {
+    this.ctx.storage.sql.exec(
+      'INSERT INTO urls VALUES (?, ?, ?, ?)',
+      hash,
+      owner,
+      machine,
+      until,
+    )
+  }
+
+  /** The sign-in personal URL `hash` stands for, while it lives. */
+  byUrl(hash: string, now: number): { owner: string; machine: string } | null {
+    const sql = this.ctx.storage.sql
+    sql.exec('DELETE FROM urls WHERE until <= ?', now)
+    const row = sql
+      .exec('SELECT owner, machine FROM urls WHERE hash = ?', hash)
+      .toArray()[0]
+    return row ? { owner: String(row.owner), machine: String(row.machine) } : null
   }
 
   /** Admits a sign-in's first machine for `address`, or says why not. */

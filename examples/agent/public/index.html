@@ -27,6 +27,16 @@
   form span { color: var(--accent); }
   input { all: unset; flex: 1; color: var(--hi); caret-color: var(--accent); }
   input::placeholder { color: var(--dim); }
+  .screen { position: relative; }
+  #claim { position: absolute; inset: 0; overflow-y: auto; padding: 16px 14px; background: var(--bg); z-index: 1; }
+  #claim[hidden] { display: none; }
+  #claim > * { max-width: 78ch; margin: 0 0 1em; }
+  #claim .hi { color: var(--hi); }
+  #claim .dim { color: var(--dim); }
+  #claim pre { color: var(--fg); border: 1px solid var(--line); padding: 10px 12px; overflow-x: auto; }
+  #claim button { all: unset; cursor: pointer; padding: 3px 14px; border: 1px solid var(--ok); color: var(--ok); }
+  #claim button[hidden] { display: none; }
+  .status button { all: unset; cursor: pointer; padding: 0 10px; color: var(--dim); }
   #ts { position: fixed; right: 10px; bottom: 32px; }
   #ts.shown { padding: 6px; background: var(--bg); border: 1px solid var(--line); }
 </style>
@@ -34,6 +44,25 @@
 <body>
 <header class="what">What this is: a chat agent on Cloudflare. A Worker (code Cloudflare runs per request) serves this page; each agent is a Durable Object (one small server with its own database) holding your chat and a Linux machine the agent runs its commands on.</header>
 <main class="screen">
+  <div id="claim" hidden>
+    <p class="hi">Get your own agent</p>
+    <p>One click makes a Durable Object for you alone: an AI agent with its conversation, and a Linux machine inside it that its tools run commands on. The Linux sleeps into the object's database whenever the agent stops using it, and wakes with its files and processes on the next tool call. It is yours for <span id="c-life">15m</span>: close the tab and come back to this address, and it is still here.</p>
+    <p><button type="button" id="get">get my agent</button></p>
+    <p class="dim">The same with Hermitbox and the AI SDK, on a Linux machine you own:</p>
+<pre>import { Hermitbox } from 'hermitbox'
+import { hermitboxTools } from 'hermitbox/ai'
+import { generateText, stepCountIs } from 'ai'
+
+const box = await new Hermitbox().sandbox()
+const answer = await generateText({
+  model,
+  prompt: 'Make sh test.sh print PASS',
+  tools: hermitboxTools(box, { commands: [['sh', 'test.sh']] }),
+  stopWhen: stepCountIs(8),
+})
+await box.sleep()  // between turns: compute stops, files stay</pre>
+    <p><a href="https://github.com/hermitbox/hermitbox/blob/main/docs/showcases/get-your-own-agent.md">Build this in your own Cloudflare account</a> · <a href="https://github.com/hermitbox/hermitbox/tree/main/examples/agent">source</a></p>
+  </div>
   <div id="log" aria-live="polite"></div>
   <form id="ask" autocomplete="off">
     <span>›</span>
@@ -47,6 +76,7 @@
   <span class="seg wide" id="s-mem">64M</span>
   <span class="seg wide" id="s-turns">- left</span>
   <span class="fill" id="s-fill">connecting</span>
+  <button type="button" id="s-code">code</button>
   <a class="seg" href="https://github.com/hermitbox/hermitbox/tree/main/examples/agent" style="border-right:0">source</a>
 </footer>
 <div id="ts"></div>
