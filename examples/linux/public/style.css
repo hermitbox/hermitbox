@@ -180,6 +180,7 @@ body {
 }
 .snap .small a {
   color: var(--dim);
+  white-space: nowrap;
 }
 @media (max-width: 640px) {
   .snap {
