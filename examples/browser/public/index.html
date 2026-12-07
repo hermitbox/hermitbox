@@ -27,6 +27,7 @@
   .screen { position: relative; display: grid; grid-template-columns: 1fr 30ch; min-height: 0; }
   .view { position: relative; overflow: auto; padding: 10px; border-right: 1px solid var(--line); }
   .view img { display: block; max-width: 100%; border: 1px solid var(--line); }
+  .view img[hidden] { display: none; }
   .view .note { color: var(--dim); margin: 0 0 8px; }
   .view .err { color: var(--err); }
   .pages { overflow-y: auto; padding: 8px 0; }
