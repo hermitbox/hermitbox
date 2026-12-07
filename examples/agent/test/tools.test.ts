@@ -136,3 +136,13 @@ test('a wake that never finishes ends the answer too', async () => {
   expect(ended[0]).toContain("didn't wake")
   expect(ended[0]).toContain('delete the agent')
 })
+
+test('calls made together share one wake check and its failure', async () => {
+  const { tools, ran } = fake('', { how: 'restored', evicted: false }, true)
+  const both = await Promise.allSettled([
+    tools.sandbox_run.execute?.({ command: ['ls'] }, options),
+    tools.sandbox_write.execute?.({ path: '/data/x', text: 'y' }, options),
+  ])
+  expect(both.map((r) => r.status)).toEqual(['rejected', 'rejected'])
+  expect(ran).toEqual([['true']])
+})

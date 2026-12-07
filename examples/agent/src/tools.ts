@@ -50,7 +50,17 @@ export interface Observer {
 }
 
 export function linuxTools(linux: Linux, observe: Observer) {
-  const awake = async () => {
+  // One wake and its check at a time: calls made together all wait for it
+  // and all get its failure, so none starts a command on a machine that
+  // didn't wake.
+  let waking: Promise<void> | null = null
+  const awake = () => {
+    waking ??= wakeChecked().finally(() => {
+      waking = null
+    })
+    return waking
+  }
+  const wakeChecked = async () => {
     // A machine wakes in seconds and then answers at once. One that doesn't
     // (a fork's first wake, beside other machines in its isolate) is dropped
     // unsaved, so the next message restores it again, and the answer ends.
