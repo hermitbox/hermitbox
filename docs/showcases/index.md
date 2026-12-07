@@ -23,6 +23,7 @@ hermitbox example box       # the Linux showcase's code, in ./box
 
 | Showcase | What you get | Live demo | Code |
 | --- | --- | --- | --- |
+| [Get your own AI app builder](get-your-own-app-builder.md) | A page where someone says what app they want and an agent builds it in a sandbox with a live preview, a snapshot per request and its own Postgres, on your own server | [build.hermitbox.dev](https://build.hermitbox.dev) | `hermitbox example app-builder` |
 | [Get your own AI agent with a Linux on Cloudflare](get-your-own-agent.md) | An AI agent per user, with a Linux machine of its own that sleeps between turns and keeps its files and processes | [agent demo](https://agent.hermitbox.dev) | `hermitbox example agent` |
 | [Get your own MCP URL with a Linux behind it](get-your-own-mcp-url.md) | An MCP URL per user, backed by a Linux machine their own agent drives, that sleeps when unused | [MCP demo](https://mcp.hermitbox.dev) | `hermitbox example mcp` |
 | [Get your own Linux on Cloudflare](get-your-own-linux.md) | A Linux machine in a Durable Object, made for one visitor, that sleeps into its own database and wakes on the next key | [box.hermitbox.dev](https://box.hermitbox.dev) | `hermitbox example box` |
