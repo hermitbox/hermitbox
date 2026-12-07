@@ -203,3 +203,56 @@ test('an aborted command on a machine that gives no answer ends the answer', asy
   ).rejects.toBeInstanceOf(MachineStuck)
   expect(ran).toEqual([['true'], ['ls'], ['true']])
 })
+
+test('a stopped answer starts no tool and reports none', async () => {
+  const { tools, ran } = fake('out')
+  const seen: string[] = []
+  const calls = watched(tools, {
+    called: (_, name) => seen.push(`called ${name}`),
+    returned: (_, name) => seen.push(`returned ${name}`),
+    stuck: () => seen.push('stuck'),
+  })
+  const stop = new AbortController()
+  stop.abort(new Error('the answer took too long'))
+  await expect(
+    calls.sandbox_run.execute?.(
+      { command: ['ls'] },
+      { ...options, abortSignal: stop.signal },
+    ),
+  ).rejects.toThrow('the answer took too long')
+  expect(ran).toEqual([])
+  expect(seen).toEqual([])
+})
+
+test('a write whose answer stops during its wake check writes nothing', async () => {
+  const stop = new AbortController()
+  const written: string[] = []
+  const linux = {
+    name: 'agent-test',
+    state: 'awake',
+    wake: async () => {
+      stop.abort(new Error('the answer took too long'))
+      return { how: 'running', evicted: false }
+    },
+    run: async () => ({ exitCode: 0, stdout: '', stderr: '' }),
+    drop: async () => {},
+    files: {
+      read: async () => '',
+      write: async (path: string) => {
+        written.push(path)
+      },
+    },
+  } as unknown as Linux
+  const tools = linuxTools(linux, {
+    woke: () => {},
+    slept: () => {},
+    retried: () => {},
+  })
+  await expect(
+    tools.sandbox_write.execute?.(
+      { path: '/data/x', text: 'y' },
+      { ...options, abortSignal: stop.signal },
+    ),
+  ).rejects.toThrow('the answer took too long')
+  expect(written).toEqual([])
+})
