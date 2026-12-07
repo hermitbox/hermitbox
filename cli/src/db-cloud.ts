@@ -36,6 +36,11 @@ const CF_SCRIPT_TOO_LARGE = 10027
 /** How long link waits for a new Worker to answer at its workers.dev address. */
 const READY_WAIT_MS = 60 * SECOND_MS
 const READY_POLL_MS = 2 * SECOND_MS
+/**
+ * Answers in a row that make a new Worker ready: a fresh workers.dev address answers 404, then
+ * 500, from some of Cloudflare's machines for several seconds after one has answered 200.
+ */
+const READY_IN_A_ROW = 3
 /** Bytes of randomness in the key the Worker admits. */
 const KEY_BYTES = 32
 
@@ -241,7 +246,11 @@ function option(args: string[], name: string) {
   return at >= 0 ? args[at + 1] : undefined
 }
 
-export async function link(args: string[], env = process.env) {
+export async function link(
+  args: string[],
+  env = process.env,
+  pollMs = READY_POLL_MS,
+) {
   const account = option(args, '--account') ?? env.CLOUDFLARE_ACCOUNT_ID
   if (!account)
     throw new Error(
@@ -267,24 +276,41 @@ export async function link(args: string[], env = process.env) {
   await api.enableWorkersDev()
   const url = `https://${WORKER_NAME}.${subdomain}.workers.dev`
   writeLink({ account, token, url, key }, env)
-  await ready(url, key)
+  console.error(
+    `Uploaded the ${WORKER_NAME} Worker; waiting for ${url} to serve it (up to ${READY_WAIT_MS / SECOND_MS} seconds)`,
+  )
+  await ready(url, key, pollMs)
   console.error(
     `Linked: the ${WORKER_NAME} Worker is at ${url}, in account ${account}. hermitbox kept the token (${PERMISSION}) and the Worker's key in ${linkPath(env)}, readable by you alone. Make databases there with \`hermitbox db create <name> --on cloudflare\`.`,
   )
 }
 
-/** Waits for a new Worker to answer at its workers.dev address, which takes a few seconds. */
-async function ready(url: string, key: string) {
+/**
+ * Waits until the new Worker serves its own API, Durable Objects included: `READY_IN_A_ROW`
+ * authenticated lists of its databases in a row, each a JSON answer from the Worker itself.
+ */
+async function ready(url: string, key: string, pollMs: number) {
   const until = Date.now() + READY_WAIT_MS
+  let inARow = 0
+  let last = 'no answer'
   while (Date.now() < until) {
-    const answer = await fetch(`${url}/v1/health`, {
+    const answer = await fetch(`${url}/v1/databases`, {
       headers: { Authorization: `Bearer ${key}` },
     }).catch(() => undefined)
-    if (answer?.ok) return
-    await Bun.sleep(READY_POLL_MS)
+    const listed =
+      answer?.ok && Array.isArray(await answer.json().catch(() => undefined))
+    if (listed) {
+      inARow += 1
+      if (inARow >= READY_IN_A_ROW) return
+    } else {
+      inARow = 0
+      last = answer ? String(answer.status) : 'no answer'
+      console.error(`  not serving yet (${last})`)
+    }
+    await Bun.sleep(pollMs)
   }
   throw new Error(
-    `${url} did not answer within ${READY_WAIT_MS / SECOND_MS} seconds; a new workers.dev address can take a little longer. The link is kept: try \`hermitbox db ls --on cloudflare\` in a minute.`,
+    `${url} did not serve the Worker within ${READY_WAIT_MS / SECOND_MS} seconds (last: ${last}). The link is kept: try \`hermitbox db ls --on cloudflare\` in a minute.`,
   )
 }
 

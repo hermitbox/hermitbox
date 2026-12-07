@@ -39,6 +39,16 @@ afterEach(() => {
     rmSync(dir, { recursive: true, force: true })
 })
 
+/** The error `work` fails with; a test fails if it succeeds. */
+async function refused(work: Promise<unknown>): Promise<Error> {
+  try {
+    await work
+  } catch (error) {
+    return error as Error
+  }
+  throw new Error('It was not refused')
+}
+
 /** A fetch that answers every call with one Cloudflare answer, recording what was asked. */
 function answering(status: number, body: unknown) {
   const asked: { url: string; init?: RequestInit }[] = []
@@ -111,7 +121,7 @@ test('a token without the permission is refused by name, and the token never sho
     result: null,
   })
   const api = cloudflare('acct', TOKEN, fetcher)
-  const refusal = await api.upload(new FormData()).catch((error) => error)
+  const refusal = await refused(api.upload(new FormData()))
   expect(refusal).toBeInstanceOf(CloudflareRefused)
   expect(refusal.message).toContain(PERMISSION)
   expect(refusal.message).toContain('upload the Worker')
@@ -130,9 +140,9 @@ test('a Worker too large for the plan is refused naming the plan it needs', asyn
     errors: [{ code: 10027, message: 'too large' }],
     result: null,
   })
-  const refusal = await cloudflare('acct', TOKEN, fetcher)
-    .upload(new FormData())
-    .catch((error) => error)
+  const refusal = await refused(
+    cloudflare('acct', TOKEN, fetcher).upload(new FormData()),
+  )
   expect(refusal.message).toContain('Workers Paid')
 })
 
@@ -141,9 +151,7 @@ test('an account with no workers.dev subdomain is told how to make one', async (
     success: true,
     result: { subdomain: '' },
   })
-  const refusal = await cloudflare('acct', TOKEN, fetcher)
-    .subdomain()
-    .catch((error) => error)
+  const refusal = await refused(cloudflare('acct', TOKEN, fetcher).subdomain())
   expect(refusal.message).toContain('no workers.dev subdomain')
 })
 
@@ -215,7 +223,9 @@ test('link uploads the Worker, turns on workers.dev, keeps the link for its user
   )
   const asked: string[] = []
   let uploaded: FormData | undefined
-  let health: string | null = null
+  let health = null as string | null
+  // A fresh workers.dev address: 404, then 500, then the Worker itself.
+  const serving = [404, 500, 200, 200, 200]
   const cf = (result: unknown) => Response.json({ success: true, result })
   const real = globalThis.fetch
   globalThis.fetch = (async (input: string, init?: RequestInit) => {
@@ -235,7 +245,10 @@ test('link uploads the Worker, turns on workers.dev, keeps the link for its user
       return cf({})
     }
     health = new Headers(init?.headers).get('Authorization')
-    return Response.json({ version: 1 })
+    const status = serving.shift() ?? 200
+    return status === 200
+      ? Response.json([])
+      : new Response('not yet', { status })
   }) as unknown as typeof fetch
   const said: string[] = []
   const error = console.error
@@ -243,7 +256,7 @@ test('link uploads the Worker, turns on workers.dev, keeps the link for its user
   console.error = (line: string) => said.push(line)
   console.log = (line: string) => said.push(line)
   try {
-    await link(['--account', 'acct', '--bundle', bundle], env)
+    await link(['--account', 'acct', '--bundle', bundle], env, 1)
   } finally {
     globalThis.fetch = real
     console.error = error
@@ -256,8 +269,9 @@ test('link uploads the Worker, turns on workers.dev, keeps the link for its user
     `PUT ${script}`,
     'GET /client/v4/accounts/acct/workers/subdomain',
     `POST ${script}/subdomain`,
-    'GET /v1/health',
+    ...Array(5).fill('GET /v1/databases'),
   ])
+  expect(serving).toEqual([])
   if (!uploaded) throw new Error('Nothing was uploaded')
   const metadata = JSON.parse(await (uploaded.get('metadata') as Blob).text())
   // v1 is in place, so only v2 is sent.
@@ -270,6 +284,10 @@ test('link uploads the Worker, turns on workers.dev, keeps the link for its user
   expect(kept?.url).toBe(`https://${WORKER_NAME}.someone.workers.dev`)
   expect(health).toBe(`Bearer ${kept?.key}`)
   expect(statSync(linkPath(env)).mode & 0o777).toBe(0o600)
+  expect(said.join('\n')).toContain('not serving yet (404)')
+  expect(said.join('\n')).toContain('not serving yet (500)')
+  // "Linked" comes only after the Worker served.
+  expect(said.at(-1) ?? '').toStartWith('Linked:')
   expect(said.join('\n')).toContain(PERMISSION)
   expect(said.join('\n')).not.toContain(TOKEN)
   expect(said.join('\n')).not.toContain(kept?.key ?? 'no key')
