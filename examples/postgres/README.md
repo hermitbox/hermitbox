@@ -19,14 +19,14 @@ in that shape and a development database costs almost nothing while you are
 not using it, wakes in a fraction of a second when you are, and copies in
 about as long as it takes to read its pages.
 
-| The database | Where it lives                                                                                                                                                 |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Postgres     | [PGlite](https://github.com/electric-sql/pglite) 0.3.15: Postgres 17.5 built for WebAssembly, one per object, with PGlite's pgvector 0.8.0.                    |
-| Its files    | `src/pages.ts`: a file system PGlite writes to, one row per file and each file's bytes as 8 KiB pages, Postgres's own page size. A page of zeros takes no row. |
-| Durability   | PGlite syncs after every statement; the dirty pages go to SQLite in one transaction then, and the object's output gate holds the answer until they are stored. |
-| Sleep        | `sleep`, or a minute with no statement: Postgres shuts down cleanly and PGlite leaves memory. Nothing stays running, so Cloudflare can evict the object.       |
-| Wake         | The next statement starts PGlite on the stored pages.                                                                                                          |
-| Fork         | The source shuts down, and its rows are copied, 256 pages at a time, into a new object. Both then go on alone.                                                 |
+| The database | Where it lives                                                                                                                                                                       |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Postgres     | [PGlite](https://github.com/electric-sql/pglite) 0.3.15: Postgres 17.5 built for WebAssembly, one per object, with PGlite's pgvector 0.8.0.                                          |
+| Its files    | `integrations/postgres/src/pages.ts`: a file system PGlite writes to, one row per file and each file's bytes as 8 KiB pages, Postgres's own page size. A page of zeros takes no row. |
+| Durability   | PGlite syncs after every statement; the dirty pages go to SQLite in one transaction then, and the object's output gate holds the answer until they are stored.                       |
+| Sleep        | `sleep`, or a minute with no statement: Postgres shuts down cleanly and PGlite leaves memory. Nothing stays running, so Cloudflare can evict the object.                             |
+| Wake         | The next statement starts PGlite on the stored pages.                                                                                                                                |
+| Fork         | The source shuts down, and its rows are copied, 256 pages at a time, into a new object. Both then go on alone.                                                                       |
 
 ## The console
 
@@ -70,8 +70,9 @@ CPU in 1.9 s, as its 29 MiB of pages are written into the new object's SQLite.
 
 Each database also answers Postgres's wire protocol over a WebSocket, so any
 Postgres client can use it. In the console, `\conninfo` prints the address
-and a token; in a sandbox with this directory and Bun, run the bridge with
-them and connect as you would to a local Postgres:
+and a token; in a sandbox with this repository's `integrations/postgres`
+directory and Bun, run the bridge there with them and connect as you would
+to a local Postgres:
 
 ```sh
 bun install
@@ -110,11 +111,11 @@ What is rough:
   27 MiB of pages: three databases' catalogs and the WAL.
 - PGlite 0.3.15, not the newest: later versions ask for 128 MiB of memory
   before they start, which is all a Durable Object has. 0.3.15 starts at
-  32 MiB. It passes Postgres 128 MB of shared buffers, so `scripts/assets.ts`
+  32 MiB. It passes Postgres 128 MB of shared buffers, so `integrations/postgres/scripts/assets.ts`
   changes that to 4 MB in its wasm, in the same bytes.
 - Workers don't compile WebAssembly at run time. Postgres loads plpgsql and
   its encodings with dlopen, and Emscripten builds a small module per JS
-  callback; all of them ship compiled, and `src/wasm.ts` hands them over when
+  callback; all of them ship compiled, and `integrations/postgres/src/wasm.ts` hands them over when
   PGlite asks to compile the same bytes. pgvector's files are written into
   PGlite's file system when it starts (PGlite's own extension loader takes
   the Node path in workerd). Another extension would need the same.
@@ -129,13 +130,14 @@ You need [Bun](https://bun.sh) and a Cloudflare account on the Workers Paid
 plan: the Worker is about 5.8 MB compressed, over the free plan's 3 MB.
 
 From this directory (it isn't a workspace of the repository's root, so the
-root's `bun install` leaves it out):
+root's `bun install` leaves it out). Each script below first installs
+`integrations/postgres`, whose code and PGlite the Worker is built from:
 
 ```sh
 bun install
 cp .dev.vars.example .dev.vars   # Turnstile's test keys
 bun run dev                      # prepares PGlite's files, then wrangler dev
-bun run check                    # types and tests
+bun run check                    # types; the tests run from the root (integrations/postgres/test)
 ```
 
 To deploy, make a Turnstile widget for your workers.dev host, put its site

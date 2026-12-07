@@ -10,7 +10,7 @@
  * only through the supervisor.
  */
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket'
-import { deallocate } from '../../examples/postgres/src/wire.ts'
+import { deallocate } from '../../integrations/postgres/src/wire.ts'
 import { openDatabase } from './db-pglite.ts'
 
 /** Connections one database takes at once; they share its one backend in turn. */

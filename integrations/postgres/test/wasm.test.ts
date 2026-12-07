@@ -8,7 +8,7 @@ const EMPTY = new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0])
 
 test('compiling known bytes returns the shipped module; other bytes still compile', () => {
   const Native = WebAssembly.Module
-  const compile = (bytes: Uint8Array) =>
+  const compile = (bytes: Uint8Array<ArrayBuffer>) =>
     new (
       WebAssembly.Module as unknown as new (
         source: BufferSource,

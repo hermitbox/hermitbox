@@ -17,11 +17,21 @@
 
 import { DurableObject } from 'cloudflare:workers'
 import { PGlite, type Results } from '@electric-sql/pglite'
-import { bundle, COMPILED, pglite, vector } from '../generated/modules.ts'
-import { INITIAL_MEMORY, limits } from './limits.ts'
-import { PagesFs, type Store } from './pages.ts'
-import { untar } from './tar.ts'
-import { asWorker, installCompiled } from './wasm.ts'
+import {
+  bundle,
+  COMPILED,
+  pglite,
+  vector,
+} from '../../../integrations/postgres/generated/modules.ts'
+import {
+  PagesFs,
+  type Store,
+} from '../../../integrations/postgres/src/pages.ts'
+import { untar } from '../../../integrations/postgres/src/tar.ts'
+import {
+  asWorker,
+  installCompiled,
+} from '../../../integrations/postgres/src/wasm.ts'
 import {
   answer,
   COPY_IN_REFUSED,
@@ -29,7 +39,8 @@ import {
   PROTOCOL,
   Statements,
   tokenOf,
-} from './wire.ts'
+} from '../../../integrations/postgres/src/wire.ts'
+import { INITIAL_MEMORY, limits } from './limits.ts'
 
 installCompiled(COMPILED)
 

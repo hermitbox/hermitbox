@@ -1,0 +1,17 @@
+{
+  "name": "@hermitbox/postgres",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "scripts": {
+    "assets": "bun scripts/assets.ts"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "0.3.15",
+    "pg-gateway": "0.3.0-beta.4"
+  },
+  "devDependencies": {
+    "@types/pg": "8.23.1",
+    "pg": "8.23.1"
+  }
+}
