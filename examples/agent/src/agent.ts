@@ -18,7 +18,7 @@ import { createWorkersAI } from 'workers-ai-provider'
 import kernelModule from '../node_modules/unkernel/dist/unkernel.wasm'
 import type { Gate } from './gate.ts'
 import { trimmed } from './history.ts'
-import { limits } from './limits.ts'
+import { limits, RENEW_STEP_MS } from './limits.ts'
 import { Linux, type Wake } from './linux/linux.ts'
 import type { PointRow, PointTable } from './linux/points.ts'
 import {
@@ -78,10 +78,20 @@ type Event =
  */
 export interface ForkSource {
   name: string
-  expiresAt: number
   turns: number
   history: string
   log: string
+}
+
+/** A new agent or fork, as the Worker makes it (`limits.deadlines`). */
+export interface Made {
+  id: string
+  name: string
+  createdAt: number
+  /** When it is deleted unless it is used. */
+  expiresAt: number
+  /** When it is deleted however often it is used: its maximum age. */
+  maxAt: number
 }
 
 export interface Status {
@@ -107,6 +117,8 @@ export class LinuxAgent extends Agent<AgentEnv> {
   #turning = false
   /** Set while a fork copies this agent's rows: no answer or second fork meanwhile. */
   #forking = false
+  /** Set once the agent is being deleted: no use renews it after. */
+  #ending = false
 
   /** The page gets this example's messages only, not the SDK's own. */
   shouldSendProtocolMessages(): boolean {
@@ -114,16 +126,44 @@ export class LinuxAgent extends Agent<AgentEnv> {
   }
 
   /** Makes the agent and its Linux's disk; the Worker calls it once. */
-  async create(name: string, now: number, expiresAt: number): Promise<void> {
+  async create(made: Made): Promise<void> {
     if (this.#meta('expiresAt') !== undefined)
       throw new Error('this agent exists')
-    this.#setMeta('name', name)
-    this.#setMeta('createdAt', now)
+    this.#start(made)
     this.#setMeta('turns', 0)
-    await this.#machine(name).create()
-    await this.schedule(new Date(expiresAt), 'expire')
+    await this.#machine(made.name).create()
+    await this.schedule(new Date(made.expiresAt), 'expire')
     // Stored last: an agent with a deadline is a made one.
-    this.#setMeta('expiresAt', expiresAt)
+    this.#setMeta('expiresAt', made.expiresAt)
+  }
+
+  /** What a new agent or fork stores first: who it is and its maximum age. */
+  #start(made: Made): void {
+    this.#setMeta('id', made.id)
+    this.#setMeta('name', made.name)
+    this.#setMeta('createdAt', made.createdAt)
+    this.#setMeta('renewedAt', made.createdAt)
+    this.#setMeta('maxAt', made.maxAt)
+  }
+
+  /**
+   * A use: the page connected or sent a message. The deadline moves to
+   * `limits.lifetimeMs` from now, or to the maximum age if sooner, once the
+   * last move is `RENEW_STEP_MS` old. Only the stored deadline moves; the
+   * scheduled expiry finds it later and schedules itself again.
+   */
+  #renew(): void {
+    const expiresAt = this.#meta('expiresAt')
+    if (typeof expiresAt !== 'number' || this.#ending) return
+    const now = Date.now()
+    if (now - Number(this.#meta('renewedAt') ?? 0) < RENEW_STEP_MS) return
+    this.#setMeta('renewedAt', now)
+    const maxAt = Number(this.#meta('maxAt') ?? expiresAt)
+    const next = Math.min(now + limits.lifetimeMs, maxAt)
+    if (next <= expiresAt) return
+    this.#setMeta('expiresAt', next)
+    // Every open page shows the new deadline; it isn't kept in the log.
+    this.broadcast(JSON.stringify({ t: 'deadline', expiresAt: next }))
   }
 
   status(): Status | null {
@@ -143,6 +183,8 @@ export class LinuxAgent extends Agent<AgentEnv> {
   }
 
   onConnect(connection: Connection): void {
+    // Renewed first, so `hello` carries the deadline it moved to.
+    this.#renew()
     const status = this.status()
     if (!status) {
       connection.close(4404, 'no such agent')
@@ -168,6 +210,7 @@ export class LinuxAgent extends Agent<AgentEnv> {
       return
     }
     if (typeof text !== 'string' || !text.trim()) return
+    this.#renew()
     // Sent to this page alone and not kept (`own`); refused before any answer
     // starts, so `final` tells the page to take input again.
     const fail = (message: string) =>
@@ -240,7 +283,6 @@ export class LinuxAgent extends Agent<AgentEnv> {
     }
     return {
       name: status.name,
-      expiresAt: status.expiresAt,
       turns: Number(this.#meta('turns')),
       history: JSON.stringify(this.#history()),
       log: JSON.stringify(this.#log()),
@@ -261,22 +303,17 @@ export class LinuxAgent extends Agent<AgentEnv> {
   }
 
   /** Makes this agent a fork of `source`; the Worker calls it once. */
-  async becomeFork(
-    name: string,
-    source: ForkSource,
-    now: number,
-  ): Promise<void> {
+  async becomeFork(made: Made, source: ForkSource): Promise<void> {
     if (this.#meta('expiresAt') !== undefined)
       throw new Error('this agent exists')
-    this.#setMeta('name', name)
-    this.#setMeta('createdAt', now)
+    this.#start(made)
     this.#setMeta('turns', source.turns)
     this.#remember(JSON.parse(source.history) as ModelMessage[])
     for (const event of JSON.parse(source.log) as Event[]) this.#keep(event)
     this.#keep({ t: 'forked', from: source.name })
-    this.#machine(name)
+    this.#machine(made.name)
     // Scheduled now, not at adopt: a fork that fails half made still goes.
-    await this.schedule(new Date(source.expiresAt), 'expire')
+    await this.schedule(new Date(made.expiresAt), 'expire')
   }
 
   /** Adds rows of the point a fork is made from. */
@@ -301,8 +338,31 @@ export class LinuxAgent extends Agent<AgentEnv> {
     if (slept) this.#emit({ t: 'slept', bytes: slept.bytes, idle: true })
   }
 
-  /** Deletes the agent, its Linux and every row they stored. */
+  /**
+   * The scheduled deadline: deletes the agent unless a use moved its
+   * deadline, and then waits for that one. A fork that failed half made has
+   * no stored deadline and goes now.
+   */
   async expire(): Promise<void> {
+    const expiresAt = this.#meta('expiresAt')
+    if (typeof expiresAt === 'number' && Date.now() < expiresAt) {
+      await this.schedule(new Date(expiresAt), 'expire')
+      return
+    }
+    await this.remove()
+  }
+
+  /** Deletes the agent, its Linux and every row they stored, now. */
+  async remove(): Promise<void> {
+    this.#ending = true
+    // The gate counts it as alive until told. Told or not, the agent goes:
+    // a scheduled call that fails isn't tried again, and the gate stops
+    // counting it at its maximum age anyway.
+    const id = this.#meta('id')
+    if (typeof id === 'string')
+      await this.env.GATE.get(this.env.GATE.idFromName('gate'))
+        .gone(id)
+        .catch(() => {})
     for (const connection of this.getConnections()) {
       connection.send(JSON.stringify({ t: 'gone' }))
       connection.close(4410, 'expired')

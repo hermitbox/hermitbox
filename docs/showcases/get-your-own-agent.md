@@ -10,7 +10,7 @@ agent: >-
 
 # Get your own AI agent with a Linux on Cloudflare
 
-Try it: [the agent demo](https://hermitbox-agent.cloudflare-c49.workers.dev). Click **get my agent**,
+Try it: [the agent demo](https://agent.hermitbox.dev). Click **get my agent**,
 ask it to write a file and start something in the background, wait a few seconds, then ask again:
 its Linux slept in between and came back with the file and the process.
 
@@ -58,25 +58,32 @@ with SQLite, and Workers AI).
    bunx wrangler dev                # http://localhost:8787
    ```
 
-2. In the Cloudflare dashboard, make a Turnstile widget for your hostname and put its site key in
+2. In `wrangler.toml`, put your own hostname in `routes` in place of `agent.hermitbox.dev`, or set
+   `workers_dev = true` and remove `routes` to use your `workers.dev` address.
+3. In the Cloudflare dashboard, make a Turnstile widget for that hostname and put its site key in
    `wrangler.toml` as `TURNSTILE_SITE_KEY`.
-3. Deploy, then give the Worker the widget's secret key:
+4. Deploy, then give the Worker the widget's secret key, and, if you like, your own bounds:
 
    ```sh
    bunx wrangler deploy
    bunx wrangler secret put TURNSTILE_SECRET
+   bunx wrangler secret put AGENT_LIVE_AGENTS      # optional, each a whole number
+   bunx wrangler secret put AGENT_ADDRESS_AGENTS
+   bunx wrangler secret put AGENT_MAX_AGE_DAYS
    ```
 
-4. Open the address `wrangler deploy` printed and click **get my agent**.
+5. Open your hostname and click **get my agent**.
 
 ## Limits and cost
 
-Every limit is in `src/limits.ts`:
+Every limit is in `src/limits.ts`; the maximum age and the counts of live agents are the Worker's
+secrets, with small defaults without them:
 
 | Limit | Value |
 | --- | --- |
 | The agent's Linux | 64 MiB of memory, 128 MiB of disk, one CPU, no network |
-| An agent | 20 messages of at most 8 model calls each; deleted 15 minutes after it is made |
+| An agent | 20 messages of at most 8 model calls each; deleted a day after its last use, and at its maximum age (`AGENT_MAX_AGE_DAYS`) however often it is used |
+| Alive at once | At most `AGENT_LIVE_AGENTS` agents, and `AGENT_ADDRESS_AGENTS` from one address, forks included |
 | The whole demo | A Turnstile check, caps on agents an hour and per address, and a daily budget of model calls and tokens |
 
 It runs on the Workers paid plan. The model calls are Workers AI usage; an awake agent is Durable

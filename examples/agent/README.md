@@ -67,12 +67,17 @@ Hermitbox node.
 
 Each agent's Linux has 64 MB of memory, 128 MB of disk, one CPU and no
 network. An agent answers 20 messages, with at most 8 model calls each, and
-is deleted 15 minutes after it is made, with everything it stored. A fork is
-counted as a new agent, keeps its parent's deadline and the turns it had used,
-and an agent forks at most 3 times. Making one
-needs a Turnstile check, and one Durable Object (`src/gate.ts`) caps how many
-agents the demo makes in an hour, how many one address may make, and how many
-model calls and tokens the whole demo spends in a day (`src/limits.ts`). One
+is deleted a day after its last use (opening it or sending it a message), and
+at its maximum age however often it is used, with everything it stored. A fork
+is counted as a new agent with its own deadlines, keeps the turns its parent had
+used, and an agent forks at most 3 times. Making one needs a Turnstile check,
+and one Durable Object (`src/gate.ts`) caps how many agents the demo makes in
+an hour, how many one address may make, how many are alive at once, overall
+and from one address, and how many model calls and tokens the whole demo spends
+in a day (`src/limits.ts`). The maximum age and the two counts of live agents
+come from the Worker's secrets `AGENT_MAX_AGE_DAYS`, `AGENT_LIVE_AGENTS` and
+`AGENT_ADDRESS_AGENTS`, with small defaults without them; a click the gate
+refuses says which limit it met. One
 answer stops taking steps once it has spent its share of tokens, each model
 call writes at most 1024 tokens, and the conversation the model is given back
 is kept within 48 KB, oldest turns dropped first.
