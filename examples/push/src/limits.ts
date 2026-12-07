@@ -120,19 +120,24 @@ export const STARTING_MS = 2 * MINUTE_MS
 export type Hold = { at: number; sandbox?: string }
 
 /** Places taken: sandboxes Hermitbox lists as running, plus places held
- * for starts it doesn't list yet. Holds past `STARTING_MS` are dropped. */
+ * for starts it doesn't list yet, leaving out `freed`, a sandbox about to
+ * be deleted whose place is being reused. Holds past `STARTING_MS` are
+ * dropped. */
 export function taken(
   holds: Map<string, Hold>,
   running: string[],
   now: number,
+  freed?: string,
 ) {
   for (const [token, hold] of holds)
     if (hold.at < now - STARTING_MS) holds.delete(token)
   const listed = new Set(running)
+  if (freed) listed.delete(freed)
   return (
     listed.size +
     [...holds.values()].filter(
-      (hold) => !hold.sandbox || !listed.has(hold.sandbox),
+      (hold) =>
+        hold.sandbox !== freed && (!hold.sandbox || !listed.has(hold.sandbox)),
     ).length
   )
 }

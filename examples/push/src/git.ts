@@ -330,9 +330,9 @@ async function pushed(
     // version this push replaces gives its place back.
     const gate = push.env.GATE.get(push.env.GATE.idFromName('gate'))
     const running = (await hb.sandboxes({ labels: PREVIEW_LABEL }))
-      .filter((each) => LIVE_STATES.has(each.state) && each.id !== oldest)
+      .filter((each) => LIVE_STATES.has(each.state))
       .map((each) => each.id)
-    const token = await gate.placePreview(running, push.limits)
+    const token = await gate.placePreview(running, push.limits, oldest)
     if (!token) {
       say(
         `all ${push.limits.live} previews are running right now, so this push made none; it is kept, push again in a few minutes`,

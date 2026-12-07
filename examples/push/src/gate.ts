@@ -94,8 +94,14 @@ export class Gate extends DurableObject {
   /** Gives a stopped preview a place to start again: the `running`
    * previews Hermitbox lists plus the places held must be under
    * `limits.live`. */
-  async placePreview(running: string[], limits: Limits, now = Date.now()) {
-    if (taken(this.#previews, running, now) >= limits.live) return undefined
+  async placePreview(
+    running: string[],
+    limits: Limits,
+    freed?: string,
+    now = Date.now(),
+  ) {
+    if (taken(this.#previews, running, now, freed) >= limits.live)
+      return undefined
     const token = crypto.randomUUID()
     this.#previews.set(token, { at: now })
     return token

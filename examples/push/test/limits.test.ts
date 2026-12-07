@@ -55,3 +55,10 @@ test('a place stays taken from its start until Hermitbox lists it', () => {
   // A hold past its time is dropped.
   expect(holds.has('old')).toBe(false)
 })
+
+test('a sandbox being replaced gives its place, held or listed', () => {
+  const holds = new Map<string, Hold>([['a', { at: 1000, sandbox: 'sb_old' }]])
+  expect(taken(holds, [], 1000)).toBe(1)
+  expect(taken(holds, [], 1000, 'sb_old')).toBe(0)
+  expect(taken(new Map(), ['sb_old', 'sb_x'], 1000, 'sb_old')).toBe(1)
+})
