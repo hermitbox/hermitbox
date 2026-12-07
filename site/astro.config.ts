@@ -81,6 +81,10 @@ const sidebar = [
         link: '/showcases/get-your-own-mcp-url/',
       },
       {
+        label: 'Get your own browser',
+        link: '/showcases/get-your-own-browser/',
+      },
+      {
         label: 'Get your own Postgres',
         link: '/showcases/get-your-own-postgres/',
       },

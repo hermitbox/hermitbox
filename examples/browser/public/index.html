@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>hermitbox · browser</title>
+<meta name="description" content="A web browser in a Cloudflare Durable Object: type an address, watch the page load in a browser engine running in Workers, and find your pages again when you come back.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://browser.hermitbox.dev/">
+<meta property="og:title" content="hermitbox · browser">
+<meta property="og:description" content="A browser of your own in a Durable Object: pages loaded by an engine in Workers, screenshots kept in its SQLite.">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="hermitbox · browser">
+<meta name="twitter:description" content="A browser of your own in a Durable Object: pages loaded by an engine in Workers, screenshots kept in its SQLite.">
+<meta name="theme-color" content="#0a0a0a">
+<link rel="stylesheet" href="/console.css">
+<style>
+  body { grid-template-rows: auto auto 1fr auto; }
+  .what { padding: 6px 10px; color: var(--dim); border-bottom: 1px solid var(--line); }
+  .bar { display: flex; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  .bar input { flex: 1; min-width: 0; font: inherit; color: var(--hi); background: var(--bar); border: 1px solid var(--line); padding: 4px 8px; }
+  .bar input:focus { outline: 1px solid var(--dim); }
+  .bar button, .status button { all: unset; cursor: pointer; padding: 0 10px; color: var(--dim); }
+  .bar button { border: 1px solid var(--line); color: var(--fg); padding: 3px 12px; }
+  .bar button:disabled { color: var(--dim); cursor: default; }
+  .status button:hover, .status a:hover, .bar button:not(:disabled):hover { color: var(--hi); }
+  .screen { position: relative; display: grid; grid-template-columns: 1fr 30ch; min-height: 0; }
+  .view { position: relative; overflow: auto; padding: 10px; border-right: 1px solid var(--line); }
+  .view img { display: block; max-width: 100%; border: 1px solid var(--line); }
+  .view .note { color: var(--dim); margin: 0 0 8px; }
+  .view .err { color: var(--err); }
+  .pages { overflow-y: auto; padding: 8px 0; }
+  .pages p { margin: 0 10px 6px; color: var(--dim); }
+  .pages button { all: unset; cursor: pointer; display: block; padding: 4px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pages button:hover, .pages button.on { color: var(--hi); background: var(--bar); }
+  .pages button .t { color: var(--dim); }
+  @media (max-width: 720px) { .screen { grid-template-columns: 1fr; grid-template-rows: 1fr auto; } .view { border-right: 0; border-bottom: 1px solid var(--line); } .pages { max-height: 30vh; } }
+  #claim { position: absolute; inset: 0; overflow-y: auto; padding: 16px 14px; background: var(--bg); }
+  #claim[hidden] { display: none; }
+  #claim > * { max-width: 78ch; margin: 0 0 1em; }
+  #claim .hi { color: var(--hi); }
+  #claim .dim { color: var(--dim); }
+  #claim pre { color: var(--fg); border: 1px solid var(--line); padding: 10px 12px; overflow-x: auto; }
+  #claim button { all: unset; cursor: pointer; padding: 3px 14px; border: 1px solid var(--ok); color: var(--ok); }
+  #claim button[hidden] { display: none; }
+  #ts { position: fixed; right: 10px; bottom: 32px; }
+  #ts.shown { padding: 6px; background: var(--bg); border: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<header class="what">What this is: a web browser on Cloudflare. A Worker (code Cloudflare runs per request) serves this page; your browser is a Durable Object (one small server with its own database) that loads the pages you type through a browser engine that runs in Workers, with no Chromium, and keeps each page's screenshot in its database.</header>
+<form class="bar" id="go-form">
+  <input id="addr" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="type an address, like example.com" disabled>
+  <button type="submit" id="go" disabled>go</button>
+</form>
+<main class="screen">
+  <section class="view" id="view"><p class="note" id="note">starting</p><img id="shot" alt="" hidden></section>
+  <nav class="pages" id="pages"><p>your pages</p></nav>
+  <div id="claim" hidden>
+    <p class="hi">Get your own browser</p>
+    <p>One click makes a Durable Object for you alone: a browser that loads the pages you type, in a browser engine running in Workers, and keeps their screenshots in its own database. It is yours, kept <span id="c-life">a day after its last use</span>: close the tab and come back to this address, and your pages are still here.</p>
+    <p><button type="button" id="get">get my browser</button></p>
+    <p class="dim">The same with Hermitbox, in a sandbox on a Linux machine you own:</p>
+<pre>import { Hermitbox } from 'hermitbox'
+
+const box = await new Hermitbox().sandbox()
+const png = await box.browser.screenshot('https://example.com')
+await box.sleep()  // compute stops, files stay</pre>
+    <p><a href="https://github.com/hermitbox/hermitbox/blob/main/docs/showcases/get-your-own-browser.md">Build this in your own Cloudflare account</a> · <a href="https://github.com/hermitbox/hermitbox/tree/main/examples/browser">source</a></p>
+  </div>
+</main>
+<footer class="status">
+  <span class="mark">hermitbox</span>
+  <span class="seg" id="s-name">browser</span>
+  <span class="seg" id="s-kept">0 pages</span>
+  <span class="seg wide" id="s-day">- left today</span>
+  <span class="fill" id="s-fill">connecting</span>
+  <button type="button" id="s-code">code</button>
+  <a class="seg" href="https://github.com/hermitbox/hermitbox/tree/main/examples/browser" style="border-right:0">source</a>
+</footer>
+<div id="ts"></div>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
+<script src="/app.js" type="module"></script>
+</body>
+</html>

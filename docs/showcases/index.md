@@ -18,6 +18,7 @@ and what it costs to run.
 | [Get your own AI agent with a Linux on Cloudflare](get-your-own-agent.md) | An AI agent per user, with a Linux machine of its own that sleeps between turns and keeps its files and processes | [agent demo](https://agent.hermitbox.dev) |
 | [Get your own MCP URL with a Linux behind it](get-your-own-mcp-url.md) | An MCP URL per user, backed by a Linux machine their own agent drives, that sleeps when unused | [MCP demo](https://mcp.hermitbox.dev) |
 | [Get your own Linux on Cloudflare](get-your-own-linux.md) | A Linux machine in a Durable Object, made for one visitor, that sleeps into its own database and wakes on the next key | [box.hermitbox.dev](https://box.hermitbox.dev) |
+| [Get your own browser on Cloudflare](get-your-own-browser.md) | A web browser in a Durable Object, made for one visitor, that loads pages in an engine running in Workers and keeps their screenshots | [browser.hermitbox.dev](https://browser.hermitbox.dev) |
 | [Get your own Postgres on Cloudflare](get-your-own-postgres.md) | A Postgres database in a Durable Object, made for one visitor, asleep when idle and reachable from your own machine | [postgres.hermitbox.dev](https://postgres.hermitbox.dev) |
 
 The demos run on Cloudflare: each visitor's machine is a Durable Object, one small server with its

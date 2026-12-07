@@ -1,0 +1,55 @@
+# The browser demo: each visitor's browser is a Durable Object that loads the
+# pages they type through the engine Worker (examples/browser-worker) and keeps
+# their screenshots in its SQLite. Deploy with `bunx wrangler deploy` after
+# `bun install` (README.md).
+name = "hermitbox-browse"
+main = "src/worker.ts"
+compatibility_date = "2026-11-01"
+# Served on browser.hermitbox.dev alone, not a workers.dev address; on your
+# account, name your own host here, or set workers_dev = true and drop routes.
+workers_dev = false
+routes = [
+  { pattern = "browser.hermitbox.dev", custom_domain = true },
+]
+
+[assets]
+directory = "public"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+[vars]
+# The demo's own Turnstile widget; on your account, put your widget's site key
+# here. `.dev.vars` overrides it with Turnstile's always-passing test key for
+# local runs (README.md).
+# How many browsers are alive at once across every visitor and from one
+# address, how many days a browser lives at most, and how many pages the whole
+# demo loads in a day come from the secrets BROWSER_LIVE_BROWSERS,
+# BROWSER_ADDRESS_BROWSERS, BROWSER_MAX_AGE_DAYS and BROWSER_PAGES_PER_DAY
+# (src/limits.ts), or small defaults without them.
+TURNSTILE_SITE_KEY = "0x4AAAAAAGkJrEXi5qTUHG3V"
+
+# The engine Worker (examples/browser-worker), reached by service binding,
+# never a public fetch. Its shared secret is BROWSER_SECRET
+# (`wrangler secret put BROWSER_SECRET`), the same on both Workers.
+[[services]]
+binding = "ENGINE"
+service = "hermitbox-browser"
+
+[[durable_objects.bindings]]
+name = "BROWSERS"
+class_name = "Browser"
+
+[[durable_objects.bindings]]
+name = "GATE"
+class_name = "Gate"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Browser", "Gate"]
+
+[observability]
+enabled = true
+
+# Request URLs carry each browser's id, so requests are not logged with them.
+[observability.logs]
+invocation_logs = false
