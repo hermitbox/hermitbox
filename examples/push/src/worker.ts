@@ -9,6 +9,7 @@
  * It is not for building previews (`preview.ts`) or for the limits' counts
  * (`gate.ts`, `remote.ts`).
  */
+import { HermitboxError } from 'hermitbox'
 import { StatusCodes } from 'http-status-codes'
 import { MINUTE_S } from '../../../control/src/durations.ts'
 import { visitCopy } from './copies.ts'
@@ -75,7 +76,8 @@ function remoteHint(remote: string) {
 }
 
 /** Starts a stopped preview if fewer than `limits.live` previews run,
- * holding its place at the gate while it starts. */
+ * holding its place at the gate while it starts: `started`, `full` when
+ * every place is taken, or `gone` when its sandbox no longer exists. */
 async function startPreview(
   env: Env,
   ctx: ExecutionContext,
@@ -89,14 +91,17 @@ async function startPreview(
     .map((each) => each.id)
   const gate = env.GATE.get(env.GATE.idFromName('gate'))
   const token = await gate.placePreview(running, limits)
-  if (!token) return false
+  if (!token) return 'full' as const
   let started = false
+  let gone = false
   try {
     await (await hb.sandbox(version.sandbox, { wake: false })).start()
     await remote.previewStarted(version.n)
     started = true
-  } catch {
-    // Left stopped; the place is freed below.
+  } catch (error) {
+    // Left stopped, or deleted (its lifetime ended); the place is freed.
+    gone =
+      error instanceof HermitboxError && error.status === StatusCodes.NOT_FOUND
   }
   // Its place is held until Hermitbox lists it running.
   ctx.waitUntil(
@@ -105,6 +110,10 @@ async function startPreview(
       .catch(() => undefined),
   )
   return started
+    ? ('started' as const)
+    : gone
+      ? ('gone' as const)
+      : ('full' as const)
 }
 
 /** What a stopped preview answers while every place is taken. */
@@ -140,8 +149,9 @@ async function sharedPreview(
   const { version, extendS } = visit
   // A preview the alarm stopped starts again when a place is free.
   if (version.stopped) {
-    const started = await startPreview(env, ctx, remote, version, limits)
-    if (!started) return stoppedPage(limits.live)
+    const start = await startPreview(env, ctx, remote, version, limits)
+    if (start === 'gone') return missing(env, request, base)
+    if (start === 'full') return stoppedPage(limits.live)
   }
   if (extendS)
     ctx.waitUntil(
