@@ -2,7 +2,8 @@
 /** What a client may send a host-side listener before it proves the password: the check alone,
  * and the bridge (`bridge.ts`) closing a client that breaks it without a word to its log. */
 import { afterAll, expect, spyOn, test } from 'bun:test'
-import { connect } from 'node:net'
+import { EventEmitter } from 'node:events'
+import { connect, type Socket } from 'node:net'
 import { listen } from '../bridge.ts'
 import { MAX_STARTUP_BYTES, UNAUTHENTICATED_BYTES } from '../src/wire.ts'
 import {
@@ -10,6 +11,7 @@ import {
   GSSENC_REQUEST,
   PROTOCOL_3,
   SSL_REQUEST,
+  socketWritable,
   Unauthenticated,
 } from '../unauthenticated.ts'
 
@@ -153,4 +155,36 @@ test('a client that resets its connection ends its own, not the bridge', async (
     socket.on('error', () => resolve(-1))
   })
   expect(answered).toBe('R'.charCodeAt(0))
+})
+
+test("the gateway's writes wait for a slow client to take them", async () => {
+  // A socket whose buffer is full: it takes the write and says to wait for drain.
+  const socket = Object.assign(new EventEmitter(), {
+    destroyed: false,
+    written: 0,
+    write() {
+      this.written++
+      return false
+    },
+    end() {},
+    destroy() {},
+  })
+  const writer = socketWritable(
+    socket as unknown as Socket,
+    () => true,
+  ).getWriter()
+  let done = false
+  const first = writer.write(new Uint8Array(1)).then(() => {
+    done = true
+  })
+  await Bun.sleep(20)
+  expect(socket.written).toBe(1)
+  expect(done).toBe(false)
+  socket.emit('drain')
+  await first
+  expect(done).toBe(true)
+  // A socket that closes instead releases the write too.
+  const second = writer.write(new Uint8Array(1))
+  socket.emit('close')
+  await second
 })

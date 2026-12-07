@@ -115,6 +115,32 @@ function wellFormedStartup(message: Uint8Array) {
   return strings % 2 === 0
 }
 
+/** The gateway's writes to `socket`, while `live` says they are still its: each write waits
+ * until the socket has taken it (`drain`) or closed, so a client that reads slowly holds the
+ * gateway back rather than filling the listener's memory with answers it hasn't read. */
+export function socketWritable(socket: Socket, live: () => boolean) {
+  return new WritableStream<Uint8Array>({
+    write(chunk) {
+      if (!live() || socket.destroyed || socket.write(chunk)) return
+      return new Promise<void>((resolve) => {
+        const done = () => {
+          socket.off('drain', done)
+          socket.off('close', done)
+          resolve()
+        }
+        socket.once('drain', done)
+        socket.once('close', done)
+      })
+    },
+    close() {
+      if (live()) socket.end()
+    },
+    abort() {
+      if (live()) socket.destroy()
+    },
+  })
+}
+
 /** The gateway's connection over `socket`, which sees only what `Unauthenticated` passes until
  * the client is authenticated, and everything after. `release` stops feeding it (for a caller
  * that detaches and carries the socket itself); the socket is then paused. */
@@ -127,17 +153,7 @@ export function guarded(socket: Socket, options: PostgresConnectionOptions) {
       feed = controller
     },
   })
-  const writable = new WritableStream<Uint8Array>({
-    write(chunk) {
-      if (!released) socket.write(chunk)
-    },
-    close() {
-      if (!released) socket.end()
-    },
-    abort() {
-      if (!released) socket.destroy()
-    },
-  })
+  const writable = socketWritable(socket, () => !released)
   const connection = new PostgresConnection({ readable, writable }, options)
   const received = (chunk: Buffer) => {
     if (released) return
