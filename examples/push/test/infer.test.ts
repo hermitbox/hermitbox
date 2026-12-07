@@ -1,4 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+/**
+ * Tests that a pushed commit's files are read into a plan the way the CLI's
+ * `hermitbox template from` reads a checkout, through the few calls of Bun's
+ * file API it uses. Not for building the preview (`preview.ts`).
+ */
 import { afterAll, describe, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
