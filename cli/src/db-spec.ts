@@ -20,6 +20,7 @@
  *
  * Not for running databases (`db-serve.ts`) or managing Cloudflare ones (`db-cloud-verbs.ts`).
  */
+import { createHmac } from 'node:crypto'
 import type { MakeRequest, Sandbox } from 'hermitbox'
 import bridgeSource from '../../integrations/postgres/bridge.bundle.txt' with {
   type: 'text',
@@ -46,11 +47,17 @@ export const sandboxDatabaseUrl = (password: string) =>
   `postgres://postgres:${password}@127.0.0.1:${BRIDGE_PORT}/postgres`
 /** The secrets a Cloudflare database fills, which a spec can't set itself. */
 const FILLED = ['DATABASE_URL', 'HERMITBOX_PG_TOKEN', 'HERMITBOX_PG_PASSWORD']
-/** A fresh password for a sandbox's bridge: 32 random bytes, URL-safe. */
-export function bridgePassword() {
-  return Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString(
-    'base64url',
-  )
+/** A sandbox's bridge password: 32 bytes, URL-safe. With the create's idempotency key it is
+ * derived from that key under the database's own token, so a retried create sends the very same
+ * request and only a holder of the token can work it out; without one, it is random. */
+export function bridgePassword(token: string, name: string, key?: string) {
+  if (key === undefined)
+    return Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString(
+      'base64url',
+    )
+  return createHmac('sha256', token)
+    .update(`hermitbox db bridge password\0${name}\0${key}`)
+    .digest('base64url')
 }
 /** The process that runs the bridge, as the sandbox's spec names it. */
 export const BRIDGE_PROCESS = 'postgres-bridge'
@@ -80,6 +87,8 @@ export async function resolveSpec(
   spec: Spec,
   find: (name: string) => Promise<DatabaseView>,
   findCloud?: (name: string) => Promise<CloudDatabase>,
+  /** The create's idempotency key, when the caller named one: retries resolve the same. */
+  key?: string,
 ): Promise<Resolved> {
   const { postgres, ...request } = spec
   if (postgres === undefined) return { request }
@@ -104,7 +113,13 @@ export async function resolveSpec(
   const path = BRIDGE_FILE
   const image = request.image ?? 'the default image'
   return {
-    request: cloudRequest(request, name, database, path, bridgePassword()),
+    request: cloudRequest(
+      request,
+      name,
+      database,
+      path,
+      bridgePassword(database.token, name, key),
+    ),
     after: (sandbox) => placeBridge(sandbox, name, image, path),
   }
 }
@@ -132,6 +147,15 @@ export function cloudRequest(
   if (request.ports?.some((port) => port.port === BRIDGE_PORT))
     throw new Error(
       `postgres: ${name}'s bridge serves the database on ${BRIDGE_PORT} inside the sandbox, so the spec can't expose port ${BRIDGE_PORT}. Serve the app on another port.`,
+    )
+  // A deny rule wins over the allow the database needs, so the bridge would never reach it.
+  const denied = request.egress?.deny?.find(
+    (rule) =>
+      rule === host || (rule.startsWith('*.') && host.endsWith(rule.slice(1))),
+  )
+  if (denied)
+    throw new Error(
+      `postgres: ${name} is on Cloudflare at ${host}, and the spec's egress denies ${denied}, which wins over the allow the database needs. Take ${denied} off the deny list.`,
     )
   const allow = request.egress?.allow
   return {

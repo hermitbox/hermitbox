@@ -245,3 +245,40 @@ test('an image with no sh is refused by name, before anything is written', async
   ).rejects.toThrow('gcr.io/distroless/nodejs22 has no sh')
   expect(wrote).toEqual([])
 })
+
+test('a create retried with its idempotency key resolves to the same password; another key, another', async () => {
+  const resolve = (key?: string) =>
+    resolveSpec({ postgres: onCloudflare }, find, findCloud, key).then(
+      (resolved) => resolved.request.secrets?.HERMITBOX_PG_PASSWORD,
+    )
+  const first = await resolve('create-1')
+  expect(first).toMatch(/^[A-Za-z0-9_-]{43}$/)
+  expect(await resolve('create-1')).toBe(first)
+  expect(await resolve('create-2')).not.toBe(first)
+  // Derived under the database's own token, so the key alone doesn't give it away.
+  expect(first).not.toContain('create-1')
+  expect(await resolve()).not.toBe(await resolve())
+})
+
+test("an egress rule that denies the database's host is refused, exactly or by wildcard", async () => {
+  for (const deny of [[HOST], [`*.${HOST.split('.').slice(1).join('.')}`]])
+    await expect(
+      resolveSpec(
+        {
+          egress: { allow: ['registry.npmjs.org'], deny },
+          postgres: onCloudflare,
+        },
+        find,
+        findCloud,
+      ),
+    ).rejects.toThrow(`denies ${deny[0]}`)
+  const other = await resolveSpec(
+    {
+      egress: { allow: ['registry.npmjs.org'], deny: ['example.com'] },
+      postgres: onCloudflare,
+    },
+    find,
+    findCloud,
+  )
+  expect(other.request.egress?.allow).toContain(HOST)
+})

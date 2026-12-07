@@ -165,6 +165,8 @@ async function makeRequest(args: string[]): Promise<Resolved> {
     JSON.parse(readFileSync(spec, 'utf8')) as Spec,
     localDatabase,
     async (name) => (await import('./db-cloud-verbs.ts')).cloudDatabase(name),
+    // Only a key the caller named makes a retry: then the bridge's password is derived from it.
+    sandboxFlag.value(args, '--idempotency-key'),
   )
 }
 
