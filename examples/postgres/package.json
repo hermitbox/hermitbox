@@ -4,10 +4,10 @@
   "type": "module",
   "license": "Apache-2.0",
   "scripts": {
-    "assets": "bun ../../integrations/postgres/scripts/assets.ts",
-    "dev": "bun ../../integrations/postgres/scripts/assets.ts && wrangler dev",
-    "deploy": "bun ../../integrations/postgres/scripts/assets.ts && wrangler deploy",
-    "check": "bun ../../integrations/postgres/scripts/assets.ts && tsc -p ."
+    "assets": "bun install --cwd ../../integrations/postgres && bun ../../integrations/postgres/scripts/assets.ts",
+    "dev": "bun install --cwd ../../integrations/postgres && bun ../../integrations/postgres/scripts/assets.ts && wrangler dev",
+    "deploy": "bun install --cwd ../../integrations/postgres && bun ../../integrations/postgres/scripts/assets.ts && wrangler deploy",
+    "check": "bun install --cwd ../../integrations/postgres && bun ../../integrations/postgres/scripts/assets.ts && tsc -p ."
   },
   "dependencies": {
     "@electric-sql/pglite": "0.3.15"

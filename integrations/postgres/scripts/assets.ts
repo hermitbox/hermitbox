@@ -20,12 +20,14 @@
  * It is not a general PGlite bundler: it knows this pinned version's layout.
  */
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { bytesKey } from '../src/hash.ts'
 import { untar } from '../src/tar.ts'
 
 const root = join(import.meta.dir, '..')
-const dist = join(root, 'node_modules/@electric-sql/pglite/dist')
+// Wherever the install put PGlite: its main export is dist/index.js.
+const dist = dirname(fileURLToPath(import.meta.resolve('@electric-sql/pglite')))
 const out = join(root, 'generated')
 
 const BUFFERS = 'shared_buffers=128MB'

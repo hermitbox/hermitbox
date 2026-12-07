@@ -130,7 +130,8 @@ You need [Bun](https://bun.sh) and a Cloudflare account on the Workers Paid
 plan: the Worker is about 5.8 MB compressed, over the free plan's 3 MB.
 
 From this directory (it isn't a workspace of the repository's root, so the
-root's `bun install` leaves it out):
+root's `bun install` leaves it out). Each script below first installs
+`integrations/postgres`, whose code and PGlite the Worker is built from:
 
 ```sh
 bun install
