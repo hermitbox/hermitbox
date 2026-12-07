@@ -57,6 +57,12 @@ Every page of the Hermitbox documentation, grouped as in the sidebar. New here? 
 - [Add machines](guides/add-machines.md): machine providers that add and remove fleet hosts.
 - [Operate a fleet](guides/operate.md): nodes, placement, upgrades and the operator API.
 
+
+## Showcases
+
+- [Get your own Postgres on Cloudflare](showcases/postgres-on-cloudflare.md): a database per
+  preview, branch or AI-built app, in your own Cloudflare account, asleep when idle.
+
 ## Integrations
 
 ### Agents

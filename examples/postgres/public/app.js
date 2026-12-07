@@ -171,23 +171,24 @@ async function extensions(pattern = '*') {
     log('info', `${name} is here but not installed: CREATE EXTENSION ${name};`)
 }
 
-/** Where a bridge in a sandbox reaches the current database. */
+/** How psql, or an app, on the visitor's own machine reaches the current database: Hermitbox's
+ * bridge serves it on 127.0.0.1 and prints its DATABASE_URL. */
 async function conninfo() {
   const answer = await call('conninfo', { db })
   if (!answer.ok) return log('fail', answer.error.message)
   log(
     'info',
-    `${db} answers Postgres's wire protocol over a WebSocket. In a sandbox, with this repository's integrations/postgres there and \`bun install\` run in it:`,
+    `${db} speaks Postgres's wire over a WebSocket. From your machine:`,
   )
-  term.write(
-    `  ${C.hi}HERMITBOX_PG_TOKEN='${answer.token}' bun bridge.ts '${answer.url}' &${C.off}\r\n`,
-  )
-  term.write(
-    `  ${C.hi}psql postgres://postgres@localhost:5432/postgres${C.off}\r\n`,
-  )
+  for (const line of [
+    INSTALL,
+    `HERMITBOX_PG_TOKEN='${answer.token}' hermitbox db bridge --wire '${answer.url}'`,
+    "psql 'postgres://postgres@127.0.0.1:…/postgres'   # the DATABASE_URL it prints, or your app with it",
+  ])
+    term.write(`  ${C.hi}${line}${C.off}\r\n`)
   log(
     'info',
-    "the token is this database's and ends with it; it travels in a WebSocket header, never in a URL",
+    "the token is this database's alone and ends with it; it travels in a WebSocket header, never in a URL",
   )
 }
 
@@ -218,7 +219,7 @@ function help() {
     ['fork FROM TO', 'copy FROM into a new database TO, beside it'],
     ['sleep', 'shut Postgres down; any key wakes it'],
     ['stats', 'pages stored, awake or not'],
-    ['\\conninfo', 'how psql in a sandbox reaches this database (bridge.ts)'],
+    ['connect', 'psql or your app on your own machine, on this database'],
     ['about', 'what runs here'],
     ['hermitbox', 'the same database on your own machine'],
     ['copy', 'copy a prompt for your coding agent to do that'],
@@ -250,6 +251,9 @@ function about() {
 const INSTALL = 'curl -fsSL https://hbx.sh | sh'
 const GUIDE =
   'https://github.com/hermitbox/hermitbox/blob/main/docs/guides/databases.md'
+/** How to build this same database in your own Cloudflare account. */
+const SHOWCASE =
+  'https://github.com/hermitbox/hermitbox/blob/main/docs/showcases/postgres-on-cloudflare.md'
 /** The copy-prompt: what a visitor pastes to their coding agent. */
 const AGENT_PROMPT = [
   'Give this project a development Postgres database with Hermitbox.',
@@ -270,6 +274,17 @@ function hermitbox() {
     'hermitbox db fork dev pr-1    # a copy that goes its own way',
   ])
     term.write(`  ${C.hi}${line}${C.off}\r\n`)
+  log('info', 'This same database, in your own Cloudflare account:')
+  for (const line of [
+    'hermitbox db link cloudflare --account <id>',
+    'hermitbox db create dev --on cloudflare',
+    '{ "image": "oven/bun:1", "postgres": { "name": "dev", "on": "cloudflare" } }',
+  ])
+    term.write(`  ${C.hi}${line}${C.off}\r\n`)
+  log(
+    'info',
+    `the last line is a sandbox spec: the sandbox gets DATABASE_URL for dev; how: ${SHOWCASE}`,
+  )
   log(
     'info',
     'a development database, as your own user: one backend, sleeps when nothing is connected',
@@ -316,7 +331,7 @@ async function enter(text) {
       return log('info', `You are now connected to database "${db}"`)
     }
     if (verb === '\\dx') return extensions(args[0])
-    if (verb === '\\conninfo') return conninfo()
+    if (verb === '\\conninfo' || verb === 'connect') return conninfo()
     if (verb === 'stats') {
       const answer = await call('stats', { db })
       if (!answer.ok) return log('fail', answer.error.message)
@@ -440,6 +455,10 @@ async function begin() {
   const answer = await sql('SELECT version()', true)
   if (answer.ok) log('info', answer.results[0].rows[0][0].split(',')[0])
   log('info', 'A development database: one backend, 128 MB of memory')
+  log(
+    'info',
+    `${db} is yours: a Durable Object made for you alone, kept for you until ${new Date(expiresAt).toLocaleTimeString()}; type ${C.hi}connect${C.off} to reach it from your machine`,
+  )
 }
 
 async function start() {

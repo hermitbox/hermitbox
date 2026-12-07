@@ -71,6 +71,15 @@ const sidebar = [
     ],
   },
   {
+    label: 'Showcases',
+    items: [
+      {
+        label: 'Get your own Postgres on Cloudflare',
+        link: '/showcases/postgres-on-cloudflare/',
+      },
+    ],
+  },
+  {
     label: 'Integrations',
     items: [
       {

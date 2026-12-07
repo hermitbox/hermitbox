@@ -8,7 +8,9 @@ beside it, for a branch or a preview.
 
 It is a development database: one backend (one connection at a time) and
 128 MB of memory for Postgres and its page cache together, a Durable
-Object's whole allowance.
+Object's whole allowance. To have the same in your own Cloudflare account,
+one per preview or branch, see
+[Get your own Postgres on Cloudflare](../../docs/showcases/postgres-on-cloudflare.md).
 
 ## The idea in plain words
 
@@ -71,23 +73,23 @@ wall time for each request, and what a client one network hop away saw
 initdb is CPU: about 2.4 s of the 3 s. A fork is mostly waiting: 0.24 s of
 CPU in 1.9 s, as its 29 MiB of pages are written into the new object's SQLite.
 
-## psql in a sandbox
+## psql or your app, on your own machine
 
 Each database also answers Postgres's wire protocol over a WebSocket, so any
-Postgres client can use it. In the console, `\conninfo` prints the address
-and a token; in a sandbox with this repository's `integrations/postgres`
-directory and Bun, run the bridge there with them and connect as you would
-to a local Postgres:
+Postgres client can use it. In the console, `connect` (or `\conninfo`) prints
+the line for it: Hermitbox's bridge serves the database on 127.0.0.1 and
+prints its `DATABASE_URL`, and you connect as you would to a local Postgres:
 
 ```sh
-bun install
-HERMITBOX_PG_TOKEN='…' bun bridge.ts 'wss://…/api/wire' &
-psql postgres://postgres@localhost:5432/postgres
+curl -fsSL https://hbx.sh | sh
+HERMITBOX_PG_TOKEN='…' hermitbox db bridge --wire 'wss://…/api/wire'
+psql 'postgres://postgres@127.0.0.1:…/postgres'   # the DATABASE_URL it prints
 ```
 
-`bridge.ts` listens on 127.0.0.1 and answers startup and authentication
+The same bridge is `integrations/postgres/bridge.ts`.
+It listens on 127.0.0.1 and answers startup and authentication
 itself with [pg-gateway](https://github.com/supabase-community/pg-gateway)
-(trust: nothing outside the sandbox can reach it). Every message after that
+(trust: only this machine reaches it). Every message after that
 goes to the database over one WebSocket per connection, held until one the
 client waits on (Query, Sync, Flush), so an extended query costs one round
 trip. The token is the database's object id and a secret the object keeps,

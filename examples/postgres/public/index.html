@@ -15,6 +15,9 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css">
 <link rel="stylesheet" href="/console.css">
 <style>
+  body { grid-template-rows: auto 1fr auto; }
+  .intro { padding: 8px 10px 0; color: var(--dim); }
+  .intro b { color: var(--fg); font-weight: normal; }
   #term { height: 100%; }
   #ts { position: fixed; right: 10px; bottom: 32px; }
   #ts.shown { padding: 6px; background: var(--bg); border: 1px solid var(--line); }
@@ -24,6 +27,7 @@
 </style>
 </head>
 <body>
+<header class="intro"><b>Your own Postgres, made for you as this page opened:</b> PGlite (Postgres 17 in WebAssembly) in a Cloudflare Durable Object, its files in that object's SQLite, asleep when idle. Use it here, or from your machine through a WebSocket bridge. <a href="https://github.com/hermitbox/hermitbox/blob/main/docs/showcases/postgres-on-cloudflare.md">Build your own</a></header>
 <main class="screen"><div id="term"></div></main>
 <footer class="status">
   <span class="mark">hermitbox</span>
