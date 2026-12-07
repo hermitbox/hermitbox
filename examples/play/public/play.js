@@ -571,7 +571,7 @@ const VERBS = {
     )
     fork.line(guarantees(box.about))
     await fork.connect()
-    fork.send({ type: 'stdin', data: '\r' })
+    fork.send({ type: 'open' })
     fork.focus()
     fork.term.focus()
     event(
@@ -711,7 +711,7 @@ async function boot() {
         'try: hermitbox sleep, then any key · hermitbox fork · hermitbox help',
       ),
     )
-    placeholder.send({ type: 'stdin', data: '\r' })
+    placeholder.send({ type: 'open' })
     placeholder.term.focus()
     event(`started ${short(box.id)} in ${took(now() - clicked)}`)
     renderStatus()
@@ -737,7 +737,7 @@ async function resume(state) {
       pane.line(dim('it is asleep: press any key to wake it'))
     }
     await pane.connect()
-    if (box.state !== 'sleeping') pane.send({ type: 'stdin', data: '\r' })
+    if (box.state !== 'sleeping') pane.send({ type: 'open' })
   }
   panes[0]?.focus()
   panes[0]?.term.focus()
