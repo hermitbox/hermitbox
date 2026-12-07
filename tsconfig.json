@@ -28,6 +28,7 @@
   ],
   "exclude": [
     "node_modules",
+    "integrations/postgres/worker",
     "examples/linux/test/browser.ts"
   ]
 }

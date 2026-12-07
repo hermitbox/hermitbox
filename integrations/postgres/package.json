@@ -4,13 +4,15 @@
   "type": "module",
   "license": "Apache-2.0",
   "scripts": {
-    "assets": "bun scripts/assets.ts"
+    "assets": "bun scripts/assets.ts",
+    "check": "bun scripts/assets.ts && tsc --noEmit -p worker"
   },
   "dependencies": {
     "@electric-sql/pglite": "0.3.15",
     "pg-gateway": "0.3.0-beta.4"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "5.20261127.1",
     "@types/pg": "8.23.1",
     "pg": "8.23.1"
   }
