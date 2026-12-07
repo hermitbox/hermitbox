@@ -239,10 +239,28 @@ $('addr').onmouseup = (event) => {
 
 $('s-code').onclick = () => {
   $('get').hidden = claimed
-  $('claim').hidden = !$('claim').hidden
+  // Shown and scrolled to, unless it is already what the visitor sees.
+  const showing = !$('first').hidden && !$('how').hidden
+  $('how').hidden = false
+  $('first').hidden = showing
+  if (!showing) $('how').scrollIntoView({ behavior: 'smooth' })
 }
 paintStatus()
-$('c-life').textContent = lifetime()
+$('limits').textContent =
+  `yours for ${Math.round(l.lifetimeMs / 3600000)} h after your last visit, ${l.maxAgeDays} days at most`
+$('c-day').textContent = l.pagesPerDay
+$('copy-cli').onclick = async () => {
+  const lines = [...document.querySelectorAll('.cli code')]
+    .map((code) => code.textContent)
+    .join('\n')
+  await navigator.clipboard.writeText(lines).catch(() => undefined)
+  $('copy-cli').textContent = 'copied'
+}
+$('how-link').onclick = (event) => {
+  event.preventDefault()
+  $('how').hidden = false
+  $('how').scrollIntoView({ behavior: 'smooth' })
+}
 
 let unreachable = false
 const recall = recalled()
@@ -266,23 +284,23 @@ if (recall) {
     note('The demo could not be reached. Reload to find your browser.', true)
   }
 }
-// Until a browser is made, the claim panel comes back after a refusal, with
+// Until a browser is made, the first screen comes back after a refusal, with
 // the reason under it, so the visitor can try again without reloading.
 claimed = Boolean(id) || unreachable
 while (!claimed) {
-  $('claim').hidden = false
+  $('first').hidden = false
   $('get').hidden = false
   $('get').focus()
   await new Promise((resolve) => {
     $('get').onclick = resolve
   })
-  $('claim').hidden = true
+  $('first').hidden = true
   claimed = await create()
   if (!claimed) {
     const why = $('c-err') ?? document.createElement('p')
     why.id = 'c-err'
     why.className = 'err'
     why.textContent = $('note').textContent
-    $('claim').prepend(why)
+    $('get').after(why)
   }
 }
