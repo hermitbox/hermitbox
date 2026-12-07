@@ -1,7 +1,8 @@
 # Get your own browser
 
-A web browser for each visitor, in a Cloudflare Durable Object. Live at
-[browser.hermitbox.dev](https://browser.hermitbox.dev): click **get my browser**, type an address,
+A web browser per visitor in a Durable Object, its pages kept in SQLite.
+
+Live at [browser.hermitbox.dev](https://browser.hermitbox.dev): click **get my browser**, type an address,
 watch the page load, and come back later to find your pages.
 [The showcase](https://github.com/hermitbox/hermitbox/blob/main/docs/showcases/get-your-own-browser.md)
 rebuilds it in your own Cloudflare account.
