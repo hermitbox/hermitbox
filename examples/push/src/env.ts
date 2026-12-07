@@ -1,16 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** The Worker's bindings (wrangler.toml), its variables and its secrets. */
 import type { Gate } from './gate.ts'
-import type { Remote } from './remote.ts'
+import type { Remote, RemoteEnv } from './remote.ts'
 
-export interface Env {
+/** Artifacts and the Hermitbox API's address and key come from `RemoteEnv`. */
+export interface Env extends RemoteEnv {
   REMOTE: DurableObjectNamespace<Remote>
   GATE: DurableObjectNamespace<Gate>
-  ARTIFACTS: Artifacts
   ASSETS: Fetcher
-  /** Where Hermitbox's API answers, and a project key for it (a secret). */
-  HERMITBOX_API_URL: string
-  HERMITBOX_API_KEY: string
   /** The host pushes go to, such as `push.hermitbox.dev`; previews are
    * named under it. Without it, the host each request came to. */
   PUSH_HOST?: string
