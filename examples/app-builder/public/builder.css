@@ -79,6 +79,10 @@
   padding: 8px 10px;
   color: var(--dim);
 }
+/* A segment with nothing to say yet takes no room. */
+.status .seg:empty {
+  display: none;
+}
 .status button {
   padding: 0 10px;
   border: 0;
@@ -246,5 +250,10 @@
   }
   .one {
     font-size: 24px;
+  }
+  /* On a phone the line keeps the mark, build, the state, help and source; with the fill hidden,
+   * help and source keep to the right. */
+  #s-help {
+    margin-left: auto;
   }
 }
