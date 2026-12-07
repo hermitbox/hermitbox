@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
  * Each visitor's own copy of a preview. A browser that opens a preview link
- * gets a sandbox of its own, forked from the version's snapshot (or started
- * from the pool made ahead of it), with the app's data as the push left it.
+ * gets the shared preview at once, with a person check (Turnstile, shown
+ * only when Cloudflare asks) that then asks for a sandbox of its own, forked
+ * from the version's snapshot (or started from the pool made ahead of it),
+ * with the app's data as the push left it, and opens it. A request with no
+ * JavaScript, such as a link previewer's, never gets a copy.
  * Its pages carry a bar with two buttons: pass on this moment, which
  * snapshots the copy into a link whose every visitor gets a copy of that
  * moment, and start over. When every copy allowed is running, or the
@@ -20,19 +23,22 @@ import type { Limits } from './limits.ts'
 import { COPY_LABEL, copyFrom, originOf, type Run } from './preview.ts'
 import { forward } from './proxy.ts'
 import { client, removeSandbox, type Version } from './remote.ts'
+import { verifyTurnstile } from './turnstile.ts'
 import {
   type Bar,
   barHtml,
+  barText,
+  COPY_PATH,
   type Copy,
   choose,
   isNavigation,
   MOMENT_PATH,
   momentPage,
   newVisitor,
-  type Place,
   type Pooled,
   RESERVED,
   readVisitor,
+  type Shared,
   START_OVER_PATH,
   serves,
   visitorCookie,
@@ -268,7 +274,7 @@ export async function visitCopy(
         .then((box) => box.setTtl(seen.copyExtendS))
         .catch(() => undefined),
     )
-  let copy = serves(seen.copy, visit.wanted) ? seen.copy : undefined
+  const copy = serves(seen.copy, visit.wanted) ? seen.copy : undefined
   // A visitor who keeps using their copy keeps their cookie as long.
   let cookie =
     copy && visitor && seen.copyExtendS
@@ -283,64 +289,15 @@ export async function visitCopy(
       visitor = newVisitor()
       cookie = visitorCookie(visitor, limits.keepS)
     }
-    const hb = client(env)
-    // A copy of another version is replaced by one of this link's version,
-    // once that one is made.
-    const claim = await remote.claim(visitor, version.n, Boolean(seen.copy))
-    if (claim.kind === 'wait') return waitForCopy(visit, visitor, shared)
-    if (claim.kind === 'have') copy = claim.copy
-    else {
-      const copyable = Boolean(version.snapshot && version.run)
-      const given: { place: Place; token?: string } = copyable
-        ? await place(visit, hb, true)
-        : { place: 'ok' }
-      const choice = choose({
-        place: given.place,
-        pool: claim.pooled ? [claim.pooled] : [],
-        n: version.n,
-        copyable,
-      })
-      if (choice.kind === 'shared') {
-        await remote.made(visitor, undefined, limits)
-        if (claim.pooled && !(await remote.pooled(claim.pooled)))
-          ctx.waitUntil(removeSandbox(hb, claim.pooled.sandbox))
-        return withBar(
-          await shared(),
-          { kind: 'shared', reason: choice.reason, cap: limits.copies },
-          cookie,
-        )
-      }
-      try {
-        copy = await make(
-          hb,
-          visit,
-          {
-            snapshot: version.snapshot as string,
-            n: version.n,
-            commit: version.commit,
-            run: version.run as Run,
-          },
-          choice.kind === 'pool' ? choice.pooled : undefined,
-        )
-      } catch {
-        placed(visit, given.token)
-        await remote.made(visitor, undefined, limits)
-        return withBar(
-          await shared(),
-          { kind: 'shared', reason: 'full', cap: limits.copies },
-          cookie,
-        )
-      }
-      placed(visit, given.token)
-      if (seen.copy) await release(visit, hb, visitor)
-      await remote.made(visitor, copy, limits)
-      if (choice.kind === 'pool')
-        ctx.waitUntil(
-          refill(env, visit.name, version, limits, visit.allowed).catch(
-            () => undefined,
-          ),
-        )
-    }
+    // The shared preview at once; the page's person check then asks for
+    // the visitor's own copy (`COPY_PATH`) and opens it.
+    return withBar(
+      await shared(),
+      version.snapshot && version.run
+        ? { kind: 'pending', siteKey: env.TURNSTILE_SITE_KEY }
+        : { kind: 'shared', reason: 'none', cap: limits.copies },
+      cookie,
+    )
   } else if (!copy.running) {
     const hb = client(env)
     // A stopped copy starting again takes a place like a new one.
@@ -372,24 +329,147 @@ export async function visitCopy(
   )
 }
 
-/** A second page of a visitor whose copy another request is making: it
- * waits for that copy, then goes to it. */
-async function waitForCopy(
+/** What asking for a copy came to: made (or already there), or the
+ * shared preview and why. */
+type Outcome = { ok: true } | { ok: false; reason: Shared }
+
+/** Makes a visitor's copy from `source`: a pooled one when the source is a
+ * version's and the pool has one, else a fork. A copy the visitor already
+ * has is replaced only once the new one is made. */
+async function makeCopy(
   visit: Visit,
   visitor: string,
-  shared: (path?: string) => Promise<Response>,
-) {
-  const remote = remoteOf(visit.env, visit.name)
-  const until = Date.now() + MAKE_WAIT_MS
-  while (Date.now() < until) {
-    await scheduler.wait(MAKE_POLL_MS)
-    const state = await remote.state()
-    if (state?.copies?.[visitor]) {
-      const url = new URL(visit.request.url)
-      return redirect(url.pathname + url.search)
+  source: Source,
+  version: Version | undefined,
+  replacing: boolean,
+): Promise<Outcome> {
+  const { env, ctx, limits } = visit
+  const remote = remoteOf(env, visit.name)
+  const hb = client(env)
+  const claim = await remote.claim(
+    visitor,
+    source.moment ? -1 : source.n,
+    replacing,
+  )
+  if (claim.kind === 'have') return { ok: true }
+  if (claim.kind === 'wait') {
+    // Another request of this visitor is making it.
+    const until = Date.now() + MAKE_WAIT_MS
+    while (Date.now() < until) {
+      await scheduler.wait(MAKE_POLL_MS)
+      if ((await remote.state())?.copies?.[visitor]) return { ok: true }
+    }
+    return { ok: false, reason: 'full' }
+  }
+  const given = await place(visit, hb, true)
+  const choice = choose({
+    place: given.place,
+    pool: claim.pooled ? [claim.pooled] : [],
+    n: source.n,
+    copyable: true,
+  })
+  if (choice.kind === 'shared') {
+    await remote.made(visitor, undefined, limits)
+    if (claim.pooled && !(await remote.pooled(claim.pooled)))
+      ctx.waitUntil(removeSandbox(hb, claim.pooled.sandbox))
+    return { ok: false, reason: choice.reason }
+  }
+  let copy: Copy
+  try {
+    copy = await make(
+      hb,
+      visit,
+      source,
+      choice.kind === 'pool' ? choice.pooled : undefined,
+    )
+  } catch {
+    placed(visit, given.token)
+    await remote.made(visitor, undefined, limits)
+    return { ok: false, reason: 'full' }
+  }
+  placed(visit, given.token)
+  if (replacing) await release(visit, hb, visitor)
+  await remote.made(visitor, copy, limits)
+  if (choice.kind === 'pool' && version)
+    ctx.waitUntil(
+      refill(env, visit.name, version, limits, visit.allowed).catch(
+        () => undefined,
+      ),
+    )
+  return { ok: true }
+}
+
+/** Asks for the visitor's copy, after the page's person check: of the
+ * host's version, or of the moment the page names. */
+async function askForCopy(visit: Visit, visitor: string | undefined) {
+  const { request, env, limits } = visit
+  const answer = (body: object, status: number = StatusCodes.OK) =>
+    Response.json(body, {
+      status,
+      headers: { 'cache-control': 'private, no-store' },
+    })
+  const body = (await request.json().catch(() => ({}))) as {
+    token?: string
+    moment?: string
+  }
+  if (!visitor)
+    return answer(
+      {
+        ok: false,
+        text: 'Your browser keeps no cookies here, so this is the shared preview.',
+      },
+      StatusCodes.BAD_REQUEST,
+    )
+  if (
+    !visit.checked &&
+    !(await verifyTurnstile(env.TURNSTILE_SECRET, body.token, visit.address))
+  )
+    return answer(
+      {
+        ok: false,
+        text: 'The person check failed, so this is the shared preview.',
+      },
+      StatusCodes.FORBIDDEN,
+    )
+  const remote = remoteOf(env, visit.name)
+  const seen = await remote.visit(visit.wanted, limits, visitor)
+  let source: Source | undefined
+  let version: Version | undefined
+  if (body.moment) {
+    const moment = await remote.moment(body.moment)
+    if (moment) source = { ...moment, moment: body.moment }
+  } else if (seen?.version?.snapshot && seen.version.run) {
+    if (serves(seen.copy, visit.wanted)) return answer({ ok: true })
+    version = seen.version
+    source = {
+      snapshot: seen.version.snapshot,
+      n: seen.version.n,
+      commit: seen.version.commit,
+      run: seen.version.run,
     }
   }
-  return shared()
+  if (!source)
+    return answer({
+      ok: false,
+      text: barText({ kind: 'shared', reason: 'none', cap: limits.copies }),
+    })
+  const outcome = await makeCopy(
+    visit,
+    visitor,
+    source,
+    version,
+    Boolean(seen?.copy),
+  )
+  return outcome.ok
+    ? answer({ ok: true, to: body.moment ? '/' : undefined })
+    : answer({
+        ok: false,
+        text: barText({
+          kind: 'shared',
+          reason: outcome.reason,
+          cap: limits.copies,
+        }),
+      })
 }
 
 /** The Worker's own paths under a preview host: the bar's two buttons and
@@ -435,45 +515,18 @@ async function reserved(
   }
   const id = url.pathname.slice(MOMENT_PATH.length + 1)
   if (url.pathname.startsWith(`${MOMENT_PATH}/`) && request.method === 'GET') {
-    const moment = await remote.moment(id)
-    const state = await remote.state()
-    if (!moment) return shared('/')
+    if (!(await remote.moment(id))) return shared('/')
     const fresh = visitor ?? newVisitor()
     const cookie = visitor ? undefined : visitorCookie(fresh, limits.keepS)
-    // The visitor's copy now, kept until the moment's copy is made.
-    const had = Boolean(state?.copies?.[fresh])
-    const claim = await remote.claim(fresh, -1, had)
-    if (claim.kind !== 'make') return redirect('/', cookie)
-    const given = await place(visit, hb, true)
-    const choice = choose({
-      place: given.place,
-      pool: [],
-      n: moment.n,
-      copyable: true,
-    })
-    if (choice.kind === 'shared') {
-      await remote.made(fresh, undefined, limits)
-      return withBar(
-        await shared('/'),
-        { kind: 'shared', reason: choice.reason, cap: limits.copies },
-        cookie,
-      )
-    }
-    try {
-      const copy = await make(hb, visit, { ...moment, moment: id }, undefined)
-      placed(visit, given.token)
-      if (had) await release(visit, hb, fresh)
-      await remote.made(fresh, copy, limits)
-    } catch {
-      placed(visit, given.token)
-      await remote.made(fresh, undefined, limits)
-      return withBar(
-        await shared('/'),
-        { kind: 'shared', reason: 'full', cap: limits.copies },
-        cookie,
-      )
-    }
-    return redirect('/', cookie)
+    // The app's page from the shared preview at once; the person check then
+    // asks for a copy of the moment and opens it.
+    return withBar(
+      await shared('/'),
+      { kind: 'pending', siteKey: env.TURNSTILE_SITE_KEY, moment: id },
+      cookie,
+    )
   }
+  if (url.pathname === COPY_PATH && request.method === 'POST')
+    return askForCopy(visit, visitor)
   return new Response(null, { status: StatusCodes.NOT_FOUND })
 }

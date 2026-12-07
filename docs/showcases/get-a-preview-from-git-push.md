@@ -39,7 +39,9 @@ remote: newest   https://quiet-otter-4821.push.hermitbox.dev
 
 ## Everyone gets their own copy
 
-Open a preview link and the app you see is yours alone: a copy of that version, with its data as
+Open a preview link and the page opens on the version's shared preview while a person check runs
+(Turnstile, shown only when Cloudflare asks for a click); a few seconds later it switches to an app
+that is yours alone: a copy of that version, with its data as
 the push left it (anything the app keeps on disk, such as a SQLite file or uploads). Add rows, delete
 everything; the next person who opens the link gets a clean copy, not yours. A bar at the bottom of
 each page says so, with two buttons:

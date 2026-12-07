@@ -135,3 +135,19 @@ test('the bar says whose copy it is and why a preview is shared', () => {
 test('a moment page escapes its link', () => {
   expect(momentPage('https://x.example/"><script>')).not.toContain('<script>')
 })
+
+test('a pending bar runs the person check and asks for the copy', () => {
+  const html = barHtml({
+    kind: 'pending',
+    siteKey: '0x4AAA',
+    moment: '</script><script>alert(1)',
+  })
+  expect(html).toContain('challenges.cloudflare.com/turnstile/v0/api.js')
+  expect(html).toContain('"path":"/.hermitbox/copy"')
+  expect(html).toContain("appearance: 'interaction-only'")
+  // A moment id can't close the script it is written into.
+  expect(html).not.toContain('</script><script>alert')
+  expect(barText({ kind: 'pending', siteKey: 'k' })).toContain(
+    'while your own copy is made',
+  )
+})

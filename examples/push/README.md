@@ -10,8 +10,10 @@ own Cloudflare account, is the showcase
 Push a repository to `https://push.hermitbox.dev/<name>` and the push prints a link to the app
 running in a Hermitbox sandbox. The next push forks the last preview and gets its own link.
 
-Everyone who opens a link gets their own running copy of the app, with its data as the push left
-it. What they change stays theirs. A copy stops after a few minutes without a request, starts again
+Everyone who opens a link in a browser gets their own running copy of the app, with its data as the
+push left it: the page opens on the shared preview, a person check runs in it (Turnstile, shown only
+when Cloudflare asks for an interaction), and the page switches to the visitor's copy once it is
+made. Link previewers and crawlers, which run no JavaScript, never get one. What they change stays theirs. A copy stops after a few minutes without a request, starts again
 on the next one, and is deleted a day after its owner's last visit. "Pass on this moment" saves a
 copy as it is into a new link, and everyone who opens that link gets their own copy of that moment.
 When every copy allowed is running, a visitor gets the shared preview and a sentence saying why.
@@ -50,9 +52,10 @@ git push ──▶ Worker ──▶ Artifacts (the repository)
   app starts listening again. A visit moves the remote's end to a day later.
 - **The copies** (`src/copies.ts`, `src/visitor.ts`). After a push the Worker snapshots the new
   preview and forks a few copies of it, stopped, ahead of visitors. A browser opening a page without
-  a copy gets one of those, started, or a fresh fork, and a cookie on that preview host alone. Its
-  pages carry a bar with two buttons, which post to `/.hermitbox/moment` and
-  `/.hermitbox/start-over`; the Worker answers those paths itself. A moment's link,
+  a copy gets the shared preview, a cookie on that preview host alone, and a person check in the
+  bar; its token goes to `/.hermitbox/copy`, which starts one of those copies or forks a fresh one,
+  and the page reloads into it. A copy's pages carry a bar with two buttons, which post to
+  `/.hermitbox/moment` and `/.hermitbox/start-over`; the Worker answers those paths itself. A moment's link,
   `/.hermitbox/moment/<id>`, forks that moment's snapshot for each visitor. The remote's alarm stops
   a copy nobody used for the idle time, which frees its memory and keeps its files.
 - **The end** (`src/remote.ts`). A remote's alarm deletes its sandboxes, then its repository, then

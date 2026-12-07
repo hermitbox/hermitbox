@@ -17,6 +17,11 @@ export const COOKIE = 'hermitbox-copy'
 export const RESERVED = '/.hermitbox/'
 export const MOMENT_PATH = `${RESERVED}moment`
 export const START_OVER_PATH = `${RESERVED}start-over`
+/** Where a page's passed person check asks for the visitor's copy. */
+export const COPY_PATH = `${RESERVED}copy`
+/** Turnstile's script (developers.cloudflare.com/turnstile/get-started/). */
+const TURNSTILE_SCRIPT =
+  'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=hermitboxCopy'
 
 /** A visitor's own copy of one version of a remote, or of a moment. */
 export type Copy = {
@@ -178,11 +183,16 @@ function form(path: string, label: string) {
 export type Bar =
   | { kind: 'own'; others: number; hours: number; moment: boolean }
   | { kind: 'shared'; reason: Shared; cap: number }
+  /** The shared preview while the page passes a person check and asks for
+   * the visitor's own copy, of a moment when it names one. */
+  | { kind: 'pending'; siteKey: string; moment?: string }
 
 const SHARED =
   'this is the shared preview: what you change here, others see too.'
 
 export function barText(bar: Bar) {
+  if (bar.kind === 'pending')
+    return 'This is the shared preview for a moment, while your own copy is made.'
   if (bar.kind === 'shared') {
     if (bar.reason === 'full')
       return `All ${bar.cap} private copies are in use right now, so ${SHARED}`
@@ -209,7 +219,47 @@ export function barHtml(bar: Bar) {
       ? form(MOMENT_PATH, 'Pass on this moment') +
         form(START_OVER_PATH, 'Start over')
       : ''
-  return `<div id="hermitbox-bar" style="${STYLE}"><span style="flex:1 1 20em">${escapeHtml(barText(bar))}</span>${buttons}</div>`
+  const check = bar.kind === 'pending' ? pendingCheck(bar) : ''
+  return `<div id="hermitbox-bar" style="${STYLE}"><span id="hermitbox-say" style="flex:1 1 20em">${escapeHtml(barText(bar))}</span>${buttons}${check}</div>`
+}
+
+/** A value for an inline script: JSON with `<` escaped, so no string can
+ * close the script element. */
+const scriptValue = (value: unknown) =>
+  JSON.stringify(value).replaceAll('<', '\\u003c')
+
+/** The person check a pending bar runs: Turnstile, shown only when
+ * Cloudflare asks for an interaction; its token asks for the copy, and the
+ * page opens the copy once it is made. A page without JavaScript never gets
+ * one, which keeps link previewers and crawlers out of the copies. */
+function pendingCheck(bar: Extract<Bar, { kind: 'pending' }>) {
+  const options = scriptValue({
+    siteKey: bar.siteKey,
+    moment: bar.moment,
+    path: COPY_PATH,
+  })
+  return `<div id="hermitbox-check"></div><script>
+window.hermitboxCopy = function () {
+  var o = ${options}, say = document.getElementById('hermitbox-say')
+  turnstile.render('#hermitbox-check', {
+    sitekey: o.siteKey,
+    appearance: 'interaction-only',
+    callback: function (token) {
+      fetch(o.path, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ token: token, moment: o.moment }),
+      })
+        .then(function (r) { return r.json() })
+        .then(function (a) {
+          if (a.ok) a.to ? location.replace(a.to) : location.reload()
+          else say.textContent = a.text
+        })
+        .catch(function () { say.textContent = 'Your own copy could not be made; this is the shared preview.' })
+    },
+  })
+}
+</script><script src="${TURNSTILE_SCRIPT}" async defer></script>`
 }
 
 /** The page a "pass on this moment" answers with: the link to hand on. */
