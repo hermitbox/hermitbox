@@ -8,15 +8,23 @@ import type { Hermitbox, Process, Sandbox } from 'hermitbox'
 
 import { output } from '../../sdk/typescript/src/agent.ts'
 
+/** The local terminal's size. One that reports 0 (`script` with piped input, a pty nobody
+ * sized) has none, and the agent refuses a size of 0, so 80 by 24 stands in. */
+function size() {
+  return {
+    cols: process.stdout.columns || 80,
+    rows: process.stdout.rows || 24,
+  }
+}
+
 export async function terminal(box: Pick<Sandbox | Process, 'terminal'>) {
-  const term = await box.terminal({
-    cols: process.stdout.columns ?? 80,
-    rows: process.stdout.rows ?? 24,
-  })
+  const term = await box.terminal(size())
   const raw = process.stdin.isRaw
   const send = (data: Buffer) => term.stdin.write(data)
-  const resize = () =>
-    term.resize(process.stdout.columns ?? 80, process.stdout.rows ?? 24)
+  const resize = () => {
+    const { cols, rows } = size()
+    term.resize(cols, rows)
+  }
   const restoreMode = () => {
     if (process.stdin.isTTY) process.stdin.setRawMode(raw)
   }
@@ -49,6 +57,9 @@ export async function terminal(box: Pick<Sandbox | Process, 'terminal'>) {
           process.stdout.once('drain', resolve),
         )
     }
+    // The socket closed with no exit from the shell: the session ended under it.
+    if (status === undefined)
+      throw new Error('The terminal closed before its shell exited')
     return status
   } finally {
     process.off('SIGHUP', hangup)
