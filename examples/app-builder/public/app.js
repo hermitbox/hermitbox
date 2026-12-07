@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-/** The app builder's console. It starts an app the moment it opens and builds a first version
- * with the agent; then everything is a command typed at the prompt: anything that isn't a command
- * is a request to the agent. Each thing Hermitbox does prints one boot-log line with how long it
- * took. It talks only to serve.ts. */
+/** The app builder's console. A first visit opens on one screen with one button; the click makes
+ * the app and builds a first version with the agent, and a returning visitor goes straight back to
+ * theirs. Then everything is a command typed at the prompt: anything that isn't a command is a
+ * request to the agent. Each thing Hermitbox does prints one boot-log line with how long it took.
+ * It talks only to serve.ts. */
 const $ = (id) => document.getElementById(id)
 const json = { 'content-type': 'application/json' }
 const FIRST = [
@@ -58,7 +59,7 @@ function note(text) {
 }
 function event(text, cls) {
   $('s-event').textContent = text
-  $('s-event').className = `fill${cls ? ` ${cls}` : ''}`
+  $('s-event').className = `fill wide${cls ? ` ${cls}` : ''}`
 }
 const short = (id) => `hbx-${id.slice(0, 4)}`
 
@@ -133,7 +134,7 @@ async function token() {
     window.turnstile.reset(state.check)
     window.turnstile.execute(state.check)
   })
-  ok('Passed the person check', Math.round(performance.now() - started))
+  state.checked = Math.round(performance.now() - started)
   return value
 }
 
@@ -198,8 +199,15 @@ function preview(project, reload) {
     frame.className = 'preview'
     frame.title = 'preview'
     frame.src = src
+    frame.onload = landed
     pane.replaceWith(frame)
   } else if (reload || pane.getAttribute('src') !== src) pane.src = src
+}
+/** The preview loaded: the first time after a request, say how long it took from the sentence. */
+function landed() {
+  if (!state.asked) return
+  ok('App live in the preview', Math.round(performance.now() - state.asked))
+  state.asked = undefined
 }
 
 /** Follow the app's events: the agent's steps, versions, and the sandbox's metrics. */
@@ -315,16 +323,19 @@ async function make() {
         { ...made, status },
         `Created sandbox ${short(made.sandbox)} from vite-react with postgres on the ${status.isolation ?? '?'} tier`,
       )
-      if (made.required?.length)
-        ok(
-          `Kept off the host and private networks (${made.required.join(', ')})`,
-        )
-      else fail(`Not kept off the host: ${made.refused ?? 'refused'}`)
-      if (config.egress?.length)
-        ok(`Outbound traffic limited to ${config.egress.join(', ')}`)
-      if (config.lifetimeMinutes)
-        ok(
-          `${size() || 'sandbox'}, deleted with its snapshots in ${config.lifetimeMinutes} min`,
+      if (!made.required?.length)
+        fail(`Not kept off the host: ${made.refused ?? 'refused'}`)
+      else
+        note(
+          `  ${[
+            size(),
+            'kept off the host',
+            config.egress?.length && `reaches only ${config.egress.join(', ')}`,
+            config.lifetimeMinutes &&
+              `deleted in ${config.lifetimeMinutes} min`,
+          ]
+            .filter(Boolean)
+            .join('; ')}`,
         )
       return made
     } catch (error) {
@@ -342,16 +353,16 @@ const HELP = [
   ['<anything else>', 'ask the agent for it; each request ends in a snapshot'],
   ['versions', 'list the snapshots of this app'],
   ['back v2', 'restore v2 into a fresh sandbox'],
-  ['fork v2', 'a second app from v2, next to this one'],
-  ['apps / open hbx-…', 'your apps, and switch to one'],
+  ['fork v2', 'start a second app from v2, next to this one'],
+  ['apps / open hbx-…', 'list your apps, or open one'],
   ['sleep / wake', 'sleep the sandbox now; the preview wakes it too'],
-  ['stats', "the sandbox's cpu, memory, processes, disk"],
-  ['db', "the app's postgres tables"],
-  ['isolation', 'try the host, neighbours and metadata from inside'],
-  ['export', 'the files as a git bundle'],
+  ['stats', "show the sandbox's cpu, memory, processes and disk"],
+  ['db', "show the app's postgres tables"],
+  ['isolation', 'try to reach the host, neighbours and metadata from inside'],
+  ['export', 'download the files as a git bundle'],
   [
     'key sk-… / key clear',
-    'run claude or codex with your key, kept in this tab only',
+    'use claude or codex with your own key, kept in this tab only',
   ],
   ['new', 'start another app'],
   ['clear / about', ''],
@@ -376,11 +387,13 @@ const COMMANDS = {
     $('out').replaceChildren()
   },
   about() {
-    note('hermitbox build: an example app on the Hermitbox SDK, Apache-2.0.')
     note(
-      'the agent runs in a Hermitbox sandbox on this server; Hermitbox is AGPL-3.0.',
+      'hermitbox build is an example app on the Hermitbox SDK, under Apache-2.0.',
     )
-    note('source and how to host it yourself: the source link below.')
+    note(
+      'The agent runs in a Hermitbox sandbox on this server. Hermitbox itself is AGPL-3.0.',
+    )
+    note('The source link below has the code and how to host it yourself.')
   },
   versions() {
     const project = need()
@@ -556,6 +569,7 @@ async function request(text) {
   if (state.building) throw new Error('still building; wait for its snapshot')
   const key = sessionStorage.getItem('key')
   state.building = true
+  state.asked = performance.now()
   try {
     await call(`/api/projects/${project.id}/turns`, {
       prompt: text,
@@ -563,6 +577,7 @@ async function request(text) {
     })
   } catch (error) {
     state.building = false
+    state.asked = undefined
     throw error
   }
 }
@@ -628,17 +643,20 @@ async function typeIn(text) {
 // ---- boot --------------------------------------------------------------------
 
 async function boot() {
-  if (matchMedia('(min-width: 641px)').matches) $('cmd').focus()
+  // Listening before the first request, so a click while it loads still counts.
+  const clicked = new Promise((click) =>
+    $('go').addEventListener('click', click, { once: true }),
+  )
   try {
     const config = await call('/api/config')
     state.config = config
-    ok(`Reached ${location.host}`, config.took)
     const waits = config.turnstile ? loadCheck(config.turnstile) : undefined
     const mine = await call(
       `/api/projects?owner=${encodeURIComponent(owner())}`,
     ).catch(() => [])
     const latest = mine.at(-1)
     if (latest) {
+      enter()
       const project = await call(`/api/projects/${latest.id}`)
       await attach(
         project,
@@ -647,20 +665,56 @@ async function boot() {
       banner()
       return
     }
+    limitLine(config)
+    setState('ready')
+    event('one click builds your app')
+    await clicked
+    $('go').disabled = true
+    enter()
     await waits
     const made = await make()
     banner()
     if (made) await typeIn(FIRST[Math.floor(Math.random() * FIRST.length)])
   } catch (error) {
+    enter()
     fail(error.message)
     banner()
   }
 }
+/** Leave the first screen for the console. */
+function enter() {
+  $('door').hidden = true
+  if (matchMedia('(min-width: 641px)').matches) $('cmd').focus()
+}
+/** The first screen's limit line, from this server's own settings. */
+function limitLine(config) {
+  $('limit').textContent = [
+    'a demo',
+    config.lifetimeMinutes &&
+      `deleted ${config.lifetimeMinutes} min after you make it`,
+    config.maxProjects && `${config.maxProjects} apps at once`,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+$('copy').addEventListener('click', async () => {
+  await navigator.clipboard
+    ?.writeText(
+      [...$('cli').querySelectorAll('code')]
+        .map((line) => line.textContent)
+        .join('\n'),
+    )
+    .catch(() => undefined)
+  $('copy').textContent = 'copied'
+  setTimeout(() => {
+    $('copy').textContent = 'copy'
+  }, 1500)
+})
 function banner() {
   print('\u00a0')
   print(
     span('Hermitbox build.', 'hi'),
-    ' An agent builds your app in a sandbox; every request is a snapshot.',
+    ' An agent builds your app in a sandbox, and each request ends in a snapshot.',
   )
   print(span('Type what you want built, or help.', 'dim'))
   print('\u00a0')

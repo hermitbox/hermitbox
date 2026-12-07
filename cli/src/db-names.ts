@@ -16,18 +16,20 @@
  * Message layouts are Postgres's (Frontend/Backend Protocol, Message Formats). Not for the
  * backend's answers, which carry no statement names.
  */
-import { guard, Statements } from '../../integrations/postgres/src/wire.ts'
+import {
+  guard,
+  MAX_STARTUP_BYTES,
+  Statements,
+} from '../../integrations/postgres/src/wire.ts'
+import {
+  CANCEL_REQUEST,
+  GSSENC_REQUEST,
+  SSL_REQUEST,
+} from '../../integrations/postgres/unauthenticated.ts'
 
-/** Message codes in an untyped startup-phase message, from Postgres's protocol documentation. */
-const SSL_REQUEST = 80877103
-const GSSENC_REQUEST = 80877104
-const CANCEL_REQUEST = 80877102
 /** A typed message's header: its type byte, then its length, which counts itself. */
 const HEADER_BYTES = 5
 const LENGTH_BYTES = 4
-/** Postgres refuses a startup packet longer than this (`MAX_STARTUP_PACKET_LENGTH`, in
- * `src/include/libpq/pqcomm.h`). */
-const MAX_STARTUP_BYTES = 10000
 
 export class Names {
   readonly #statements: Statements

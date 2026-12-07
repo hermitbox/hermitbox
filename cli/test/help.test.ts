@@ -77,6 +77,7 @@ test('a command asked for help prints its page instead of running', async () => 
     'upgrade',
     'mcp',
     'templates',
+    'examples',
     'node',
     'sandbox',
     'create',
@@ -85,7 +86,7 @@ test('a command asked for help prints its page instead of running', async () => 
     const { code, out, err } = await cli(command, '--help')
     expect({ command, code, err }).toEqual({ command, code: 0, err: '' })
     expect(out).toContain(
-      `hermitbox ${command === 'templates' ? 'template' : command}`,
+      `hermitbox ${command === 'templates' ? 'template' : command === 'examples' ? 'example' : command}`,
     )
     expect(out).toContain('Docs: https://docs.hermitbox.dev')
   }
@@ -130,6 +131,7 @@ const accepted: Record<string, readonly string[]> = {
     ...BUILTIN_TEMPLATES,
     SANDBOX_AGENT_TEMPLATE,
   ],
+  example: [],
   mcp: MCP_FLAGS,
   webhook: [...WEBHOOK_VERBS, ...WEBHOOK_FLAGS],
   up: [...UP_FLAGS, ...PRESETS],

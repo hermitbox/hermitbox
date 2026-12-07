@@ -1,5 +1,7 @@
 # A Linux machine behind one MCP URL
 
+An MCP URL of your own with a Linux machine behind it, in a Durable Object.
+
 A URL of your own that you add to any agent that speaks MCP. One click on the
 demo's page makes it: a Linux machine inside one Cloudflare Durable Object, and
 a URL that reaches only that machine. Your agent can run commands, read and
@@ -80,10 +82,9 @@ What is rough:
 ## Run it yourself
 
 You need [Bun](https://bun.sh) and a Cloudflare account on the Workers paid
-plan (Durable Objects with SQLite).
+plan (Durable Objects with SQLite). From this directory:
 
 ```sh
-cd examples/mcp
 bun install
 cp .dev.vars.example .dev.vars   # Turnstile's test keys, and the local URL
 bunx wrangler kv namespace create OAUTH_KV   # put its id in wrangler.toml

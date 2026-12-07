@@ -46,12 +46,58 @@
   </head>
   <body>
     <main class="screen" id="panes" aria-label="Sandboxes"></main>
+    <div id="first" class="first" hidden>
+      <div class="door">
+        <h1 class="one">A real sandbox, on a real server.</h1>
+        <p class="two">
+          Sleep it, wake it with a keystroke, fork it in two. Every step prints
+          its time.
+        </p>
+        <button type="button" class="go" id="start">start</button>
+        <p class="or">or in your terminal, on any Linux:</p>
+        <div class="cli">
+          <code>curl -fsSL https://hbx.sh | sh</code>
+          <code>export PATH="$HOME/.local/bin:$PATH"</code>
+          <code>hermitbox run -- echo hello</code>
+          <button type="button" id="copy-cli">copy</button>
+        </div>
+        <p class="is">
+          <b>This is Hermitbox.</b> Install it on your own Linux machine and
+          each of your AI agents gets a computer like this one. It sleeps
+          between tasks, and you can copy it to try again.
+        </p>
+        <p class="small">
+          a demo · <span id="limits">yours for 15 minutes</span> ·
+          <a href="#how" id="how-link">how it works</a>
+        </p>
+      </div>
+      <section id="how" class="how" hidden>
+        <p class="hi">How it works</p>
+        <p>
+          The button starts a real Hermitbox sandbox for you on a server we
+          run, and this page attaches a terminal to it. Hermitbox's verbs are a
+          command inside it: <span class="hi">hermitbox sleep</span> stops it
+          and keeps its files, any key wakes it,
+          <span class="hi">hermitbox snapshot</span> saves it, and
+          <span class="hi">hermitbox fork</span> copies it into a second pane
+          beside the first. Add <span class="hi">--isolation gvisor</span> to a
+          fork to ask for a stronger isolation tier, and the host says which
+          tiers it has. Every step prints how long it took.
+        </p>
+        <p id="how-limits" class="dim"></p>
+        <p>
+          <a href="https://github.com/hermitbox/hermitbox/blob/main/docs/showcases/get-your-own-sandbox.md">Build this on your own server</a>
+          ·
+          <a href="https://github.com/hermitbox/hermitbox/tree/main/examples/play">source</a>
+        </p>
+      </section>
+    </div>
     <footer class="status" aria-live="polite">
       <span class="mark">hermitbox</span>
       <span class="seg">play</span>
       <span class="seg" id="windows"></span>
       <span class="seg wide" id="machine"></span>
-      <span class="fill" id="event">booting…</span>
+      <span class="fill" id="event">not yet yours</span>
       <span class="seg wide" id="left"></span>
       <span class="seg wide">type <b>hermitbox help</b></span>
       <a

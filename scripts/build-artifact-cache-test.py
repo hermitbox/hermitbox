@@ -165,6 +165,13 @@ class BuildArtifactCacheTest(unittest.TestCase):
             'agent/src/main.rs',
             'deploy/process-tools/process-tools.NOTICE',
             'deploy/vm/vm-bundle.NOTICE',
+            # What the CLI's example pack reads: cli/test/example.test.ts holds the key to all of it.
+            'examples/postgres/README.md',
+            'integrations/postgres/worker/database.ts',
+            'infra/cache/limits.json',
+            'site/public/OFL-1.1.txt',
+            'site/public/favicon.svg',
+            'site/public/design-system/fonts/DepartureMono-Regular.woff2',
         ):
             self.assertIn(required, hb_files)
         for excluded in (

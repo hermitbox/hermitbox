@@ -13,10 +13,13 @@ const MIB = 1024 * 1024
 
 export const limits = {
   /**
-   * Guest memory. 64 MiB boots, sleeps and restores beside the agents SDK
-   * and the AI SDK in one Durable Object's 128 MB isolate (README.md).
+   * Guest memory. Agents share an isolate's 128 MB, beside the agents SDK
+   * and the AI SDK, and a sleep right after a wake from a snapshot holds
+   * the guest's memory twice more: at 64 MiB, forks then reset the isolate
+   * most of the time (L-127); at 48, as in the box demo, 12 of 14 were made
+   * and the other 2 refused by name (README.md).
    */
-  memoryMiB: 64,
+  memoryMiB: 48,
   /** Disk the guest may fill, as stored 4 KiB rows. */
   diskBytes: 128 * MIB,
   /** An agent, its Linux and everything they stored are deleted this long after its last use. */
@@ -61,6 +64,8 @@ export const limits = {
   snapshotsKept: 3,
   /** How much of a snapshot's rows one copy step moves into a fork. */
   copyBytes: 4 * MIB,
+  /** How long a fork waits for a parent that has just woken from its snapshot: past `idleMs`. */
+  forkWaitMs: 8 * SECOND,
   /** Forks one agent may make over its life. */
   forksPerAgent: 3,
   /** The conversation the model is given back, as JSON; older turns are dropped. */

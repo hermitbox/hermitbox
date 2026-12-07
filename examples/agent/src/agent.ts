@@ -117,6 +117,8 @@ export class LinuxAgent extends Agent<AgentEnv> {
   #turning = false
   /** Set while a fork copies this agent's rows: no answer or second fork meanwhile. */
   #forking = false
+  /** When the Linux last woke from its snapshot in this isolate, or 0. */
+  #restoredAt = 0
   /** Set once the agent is being deleted: no use renews it after. */
   #ending = false
 
@@ -248,7 +250,9 @@ export class LinuxAgent extends Agent<AgentEnv> {
    * asleep there) and gives back what the new agent copies. Refused while
    * this agent answers or another fork copies; `forkDone` ends it.
    */
-  async forkFrom(point: string): Promise<ForkSource | { error: string }> {
+  async forkFrom(
+    point: string,
+  ): Promise<ForkSource | { error: string } | { awake: true }> {
     const status = this.status()
     if (!status) return { error: 'no such agent' }
     if (this.#turning)
@@ -259,13 +263,18 @@ export class LinuxAgent extends Agent<AgentEnv> {
     this.#forking = true
     const linux = this.#machine()
     try {
-      // An awake machine sleeps first, in a step of its own: a sleep holds
-      // the guest's memory once, like the idle sleep, and the fork's point is
-      // then copied from the sleeping machine's rows, with no memory held.
-      // Snapshotting an awake machine in the same step reset the isolate
-      // (L-122). A machine that stopped answering never finishes either: it
-      // is dropped unsaved, as before a tool call (tools.ts).
+      // An awake machine sleeps first, in a step of its own, and the point
+      // is then copied from the sleeping machine's rows (L-122). Within
+      // `limits.idleMs` of a wake from its snapshot it doesn't: the restore's
+      // copy of the guest's memory may still be held, and a sleep beside it
+      // reset the isolate (L-127). The caller asks again until then
+      // (fork.ts). A machine that stopped answering never finishes: it is
+      // dropped unsaved, as before a tool call (tools.ts).
       if (linux.state === 'awake') {
+        if (Date.now() - this.#restoredAt < limits.idleMs) {
+          this.#forking = false
+          return { awake: true }
+        }
         const slept = await within(linux.sleep(), limits.wakeMs)
         if (slept) this.#emit({ t: 'slept', bytes: slept.bytes, idle: false })
       }
@@ -333,7 +342,15 @@ export class LinuxAgent extends Agent<AgentEnv> {
   /** Puts the Linux to sleep once nothing has used it for `limits.idleMs`. */
   async idle(): Promise<void> {
     const last = Number(this.#meta('usedAt') ?? 0)
-    if (this.#turning || Date.now() - last < limits.idleMs) return
+    if (this.#turning) return
+    // A check that comes early (its delay is whole seconds) looks again when
+    // the idle time has passed, instead of leaving the Linux awake until the
+    // next use; an answer schedules its own check when it ends.
+    const left = limits.idleMs - (Date.now() - last)
+    if (left > 0) {
+      await this.schedule(Math.ceil(left / 1000), 'idle')
+      return
+    }
     const slept = await this.#machine().sleep()
     if (slept) this.#emit({ t: 'slept', bytes: slept.bytes, idle: true })
   }
@@ -384,13 +401,15 @@ export class LinuxAgent extends Agent<AgentEnv> {
     this.#emit({ t: 'you', text })
     const linux = this.#machine()
     const tools = linuxTools(linux, {
-      woke: (wake) =>
+      woke: (wake) => {
+        if (wake.how === 'restored') this.#restoredAt = Date.now()
         this.#emit({
           t: 'linux',
           how: wake.how,
           evicted: wake.evicted,
           snapshotBytes: linux.usage().snapshotBytes,
-        }),
+        })
+      },
       slept: (bytes) => this.#emit({ t: 'slept', bytes, idle: false }),
     })
     const history = this.#history()

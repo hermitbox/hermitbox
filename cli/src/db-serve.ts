@@ -17,14 +17,17 @@ import { cp, mkdir, rm } from 'node:fs/promises'
 import { connect, createServer, type Server, type Socket } from 'node:net'
 import { dirname, join } from 'node:path'
 import type { Subprocess } from 'bun'
+import { createScramSha256Data, type ScramSha256Data } from 'pg-gateway'
 import { SECOND_MS } from '../../control/src/durations.ts'
 import type { BackendAnswer, BackendMessage } from './db-backend.ts'
+import { admit, afterAuthentication } from './db-gate.ts'
 import { Names } from './db-names.ts'
 import {
   checkName,
   type Database,
   type DbPaths,
   dataDir,
+  newPassword,
   nextPort,
   readRecord,
   urlFor,
@@ -61,14 +64,16 @@ type Held = {
   lifecycle: Promise<unknown>
   /** Its clients' sockets, so removing it can close them. */
   clients: Set<Socket>
+  /** What a client proves it knows the database's password with (`db-gate.ts`), derived once. */
+  scram: Promise<ScramSha256Data>
   /** Set once `rm` or shutdown has begun: nothing may wake it again. */
   removed?: true
   connections: number
   lastUsed: number
 }
 
-/** What the verbs read about one database. */
-export type DatabaseView = Database & {
+/** What the verbs read about one database: its password is in its URL alone. */
+export type DatabaseView = Omit<Database, 'password'> & {
   url: string
   state: 'awake' | 'asleep'
   connections: number
@@ -130,8 +135,9 @@ export class Supervisor {
   }
 
   #view(held: Held): DatabaseView {
+    const { password: _password, ...database } = held.database
     return {
-      ...held.database,
+      ...database,
       url: urlFor(held.database),
       state: held.awake ? 'awake' : 'asleep',
       connections: held.connections,
@@ -213,6 +219,7 @@ export class Supervisor {
       port: await nextPort(readRecord(this.#paths), portFree),
       createdAt: new Date().toISOString(),
       forkOf,
+      password: newPassword(),
     }
   }
 
@@ -266,6 +273,7 @@ export class Supervisor {
     const held: Held = {
       database,
       listener: createServer((socket) => this.#connection(held, socket)),
+      scram: createScramSha256Data(database.password),
       connections: 0,
       lastUsed: Date.now(),
       lifecycle: Promise.resolve(),
@@ -278,9 +286,9 @@ export class Supervisor {
     this.#held.set(database.name, held)
   }
 
-  /** A client's connection: wakes the database if it sleeps, then carries the client's
-   * messages to it under the connection's own statement names (`db-names.ts`) and its answers
-   * back as they are. */
+  /** A client's connection: once the client proves the database's password (`db-gate.ts`),
+   * wakes the database if it sleeps, then carries the client's messages to it under the
+   * connection's own statement names (`db-names.ts`) and its answers back as they are. */
   #connection(held: Held, client: Socket) {
     held.connections++
     held.lastUsed = Date.now()
@@ -301,37 +309,52 @@ export class Supervisor {
     }
     client.on('close', done)
     client.on('error', done)
-    this.#wake(held).then(
-      (ready) => {
-        if (closed) return
-        awake = ready
-        const backend = connect(ready.socket)
-        backend.on('error', () => client.destroy())
-        client.on('error', () => backend.destroy())
-        backend.on('close', () => client.destroy())
-        client.on('close', () => backend.destroy())
-        client.on('data', (chunk: Buffer) => {
-          held.lastUsed = Date.now()
-          try {
-            // A backend slower than its client holds the client back, not the supervisor's memory.
-            if (!backend.write(names.push(chunk))) {
-              client.pause()
-              backend.once('drain', () => client.resume())
+    let startup: Uint8Array
+    held.scram
+      .then((scram) => admit(client, scram))
+      .then((message) => {
+        startup = message
+        return closed ? undefined : this.#wake(held)
+      })
+      .then(
+        (ready) => {
+          if (closed || !ready) return
+          awake = ready
+          const backend = connect(ready.socket)
+          backend.on('error', () => client.destroy())
+          client.on('error', () => backend.destroy())
+          backend.on('close', () => client.destroy())
+          client.on('close', () => backend.destroy())
+          client.on('data', (chunk: Buffer) => {
+            held.lastUsed = Date.now()
+            try {
+              // A backend slower than its client holds the client back, not the supervisor's memory.
+              if (!backend.write(names.push(chunk))) {
+                client.pause()
+                backend.once('drain', () => client.resume())
+              }
+            } catch {
+              client.destroy()
             }
-          } catch {
-            client.destroy()
-          }
-        })
-        backend.pipe(client)
-        client.resume()
-      },
-      (error: unknown) => {
-        console.error(
-          `db ${held.database.name}: could not wake: ${error instanceof Error ? error.message : String(error)}`,
-        )
-        client.destroy()
-      },
-    )
+          })
+          // The backend answers the client's startup as before; the gate already said it is in.
+          backend.write(names.push(startup))
+          const answer = afterAuthentication((bytes) => backend.write(bytes))
+          backend.on('data', (chunk: Buffer) => {
+            if (!client.write(answer(chunk))) {
+              backend.pause()
+              client.once('drain', () => backend.resume())
+            }
+          })
+          client.resume()
+        },
+        (error: unknown) => {
+          console.error(
+            `db ${held.database.name}: could not wake: ${error instanceof Error ? error.message : String(error)}`,
+          )
+          client.destroy()
+        },
+      )
   }
 
   /** Runs `work` once everything before it on this database's lifecycle has finished. */

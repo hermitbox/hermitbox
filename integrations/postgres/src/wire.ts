@@ -222,6 +222,15 @@ const FIELD = {
 /** SQLSTATE invalid_authorization_specification, from Postgres's Appendix A. */
 export const INVALID_AUTHORIZATION = '28000'
 
+/** Postgres refuses a startup packet longer than this (`MAX_STARTUP_PACKET_LENGTH`, in
+ * `src/include/libpq/pqcomm.h`). */
+export const MAX_STARTUP_BYTES = 10000
+/** What a client may send before it has authenticated: a startup packet at its longest, and as
+ * much again for an SSL request and the password exchange, each far smaller. A gateway holds a
+ * message until as many bytes as it declares have come, so without a bound a client that has
+ * proved nothing could fill the listener's memory. */
+export const UNAUTHENTICATED_BYTES = 2 * MAX_STARTUP_BYTES
+
 /** A FATAL ErrorResponse: the client shows it and the connection ends. */
 export function fatal(code: string, text: string): Uint8Array {
   const encode = (value: string) => new TextEncoder().encode(`${value}\0`)

@@ -89,7 +89,7 @@ try {
   const first = await open(browser, base)
   const { page } = first
   const started = Date.now()
-  await waitFor(page, 'type help', 0, BOOT_MS)
+  await waitFor(page, 'help to sleep', 0, BOOT_MS)
   await waitFor(page, 'hermitbox:~#')
   console.log(`booted in ${Date.now() - started} ms`)
   await screen(page, '1-booted')
@@ -154,11 +154,11 @@ try {
 
   const missing = await open(browser, `${base}/m/aaaaaaaaaaaaaaaaaaaaaaaaaa`)
   await waitFor(missing.page, 'expired', 0, BOOT_MS)
-  await waitFor(missing.page, 'type help', 0, BOOT_MS)
+  await waitFor(missing.page, 'help to sleep', 0, BOOT_MS)
   console.log('an unknown link boots a fresh machine and says why')
 
   const phone = await open(browser, base, { width: 390, height: 760 })
-  await waitFor(phone.page, 'type help', 0, BOOT_MS)
+  await waitFor(phone.page, 'help to sleep', 0, BOOT_MS)
   await run(phone.page, 'fork', 'Forked m1 into m2')
   await waitFor(phone.page, 'From here', 1)
   const wide = await phone.page.evaluate(

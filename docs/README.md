@@ -67,6 +67,8 @@ Every page of the Hermitbox documentation, grouped as in the sidebar. New here? 
   per user with a Linux of its own that sleeps between turns.
 - [Get your own MCP URL with a Linux behind it on Cloudflare](showcases/get-your-own-mcp-url.md):
   an MCP URL per user, backed by a Linux machine their own agent drives.
+- [Get your own sandbox on a real server](showcases/get-your-own-sandbox.md): a real Hermitbox
+  sandbox per visitor on a server you run, with a terminal in the browser.
 - [Get your own Postgres on Cloudflare](showcases/get-your-own-postgres.md): a database per
   preview, branch or AI-built app, in your own Cloudflare account, asleep when idle.
 

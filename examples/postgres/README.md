@@ -1,5 +1,7 @@
 # Postgres in a Durable Object
 
+Your own Postgres in a Durable Object, reachable with psql.
+
 Live at [postgres.hermitbox.dev](https://postgres.hermitbox.dev).
 
 A real Postgres, one per Cloudflare Durable Object, reached from a console in
@@ -34,8 +36,13 @@ about as long as it takes to read its pages.
 
 ## The console
 
-The page opens straight into a database called `dev`, after an invisible
-Turnstile check. Each step prints a `[  OK  ]` line with how long it took,
+The page opens on one screen: what you get, a **get my database** button,
+and the three terminal lines that make the same database on your own Linux
+(`curl -fsSL https://hbx.sh | sh`, `export PATH="$HOME/.local/bin:$PATH"`,
+then `hermitbox db create dev`). Nothing is made until you click. The click runs an invisible
+Turnstile check and opens a console on your database, called `dev`. What
+this page runs on, and how to build it in your own account, is under _how
+it works_. Each step prints a `[  OK  ]` line with how long it took,
 measured in the page (a Worker's clock stands still while it computes):
 
 ```
@@ -85,13 +92,15 @@ prints its `DATABASE_URL`, and you connect as you would to a local Postgres:
 ```sh
 curl -fsSL https://hbx.sh | sh
 HERMITBOX_PG_TOKEN='…' hermitbox db bridge --wire 'wss://…/api/wire'
-psql 'postgres://postgres@127.0.0.1:…/postgres'   # the DATABASE_URL it prints
+psql 'postgres://postgres:…@127.0.0.1:…/postgres' # the DATABASE_URL it prints
 ```
 
 The same bridge is `integrations/postgres/bridge.ts`.
 It listens on 127.0.0.1 and answers startup and authentication
-itself with [pg-gateway](https://github.com/supabase-community/pg-gateway)
-(trust: only this machine reaches it). Every message after that
+itself with [pg-gateway](https://github.com/supabase-community/pg-gateway),
+asking for a password made from the database's token (SCRAM-SHA-256), since
+another account on the same machine reaches 127.0.0.1 too; the
+`DATABASE_URL` it prints holds it. Every message after that
 goes to the database over one WebSocket per connection, held until one the
 client waits on (Query, Sync, Flush), so an extended query costs one round
 trip. The token is the database's object id and a secret the object keeps,
@@ -152,7 +161,7 @@ root's `bun install` leaves it out). Each script below first installs
 bun install
 cp .dev.vars.example .dev.vars   # Turnstile's test keys
 bun run dev                      # prepares PGlite's files, then wrangler dev
-bun run check                    # types; the tests run from the root (integrations/postgres/test)
+bun run check                    # types
 ```
 
 To deploy, put your own host in `routes` in `wrangler.toml` in place of
