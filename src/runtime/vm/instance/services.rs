@@ -25,6 +25,7 @@ pub(super) fn specification(request: Request, binary: PathBuf) -> ContainerSpec 
             public_origin: None,
             spare_ports: Vec::new(),
             keep_alive: true,
+            processes: Vec::new(),
         }),
         env: Vec::new(),
         labels: BTreeMap::new(),

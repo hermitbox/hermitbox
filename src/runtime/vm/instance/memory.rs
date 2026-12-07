@@ -612,6 +612,7 @@ fn probe_specification(data: &Path) -> Result<ContainerSpec, RuntimeError> {
             agent_port: hermitbox_agent::contract::AGENT_PORT,
             spare_ports: Vec::new(),
             keep_alive: true,
+            processes: Vec::new(),
         }),
         name: sandbox,
         cgroup_parent: None,

@@ -87,6 +87,7 @@ pub(super) fn boot(
     if boot_agent.keep_alive {
         agent_args.push("--keep-alive".into());
     }
+    agent_args.extend(boot_agent.bootstrap_processes());
     let original = spec.entrypoint.clone().unwrap_or_else(|| {
         config
             .into_iter()

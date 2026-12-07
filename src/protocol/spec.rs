@@ -121,6 +121,21 @@ pub struct WorkloadSpec {
     pub(crate) spare_ports: Option<u16>,
     #[serde(default)]
     pub(crate) network: super::agent::NetworkMode,
+    /// Commands the sandbox runs beside its entrypoint, started on every boot and again when
+    /// one ends. Sent only after the serving tier announces processes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) processes: Vec<ProcessSpec>,
+}
+
+/// One of a spec's `processes`: the same JSON the agent's bootstrap takes
+/// (`hermitbox_agent::spec_processes::SpecProcess`).
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct ProcessSpec {
+    /// Lowercase letters, digits and dashes; unique within the spec.
+    pub(crate) name: String,
+    pub(crate) command: Vec<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -300,6 +315,7 @@ impl WorkloadSpec {
             agent: self.agent.clone(),
             spare_ports: self.spare_ports,
             network: self.network,
+            processes: self.processes.clone(),
         }
     }
 }
@@ -347,6 +363,8 @@ pub struct SpecRecord {
     pub(crate) stop: StopSpec,
     pub(crate) restart: RestartSpec,
     pub(crate) labels: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) processes: Vec<ProcessSpec>,
 }
 
 impl SpecRecord {
@@ -389,6 +407,7 @@ impl SpecRecord {
             agent: self.agent.clone(),
             spare_ports: self.spare_ports,
             network: self.network,
+            processes: self.processes.clone(),
         })
     }
 

@@ -32,6 +32,9 @@ impl Manager {
                     problem: "the host has no trusted agent executable".into(),
                 }]));
             }
+            if !spec.processes.is_empty() {
+                own.require_spec_processes(runtime.as_ref()).await?;
+            }
             if runtime.is_process() && spec.require_browser_sandbox == Some(true) {
                 let binary = own.agent_binary(runtime.as_ref()).ok_or_else(|| {
                     NodeError::Invalid(vec![FieldError {

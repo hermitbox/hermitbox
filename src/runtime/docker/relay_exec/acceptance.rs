@@ -84,6 +84,7 @@ async fn engine_private_exec_ingress() {
         agent_port: 8090,
         spare_ports: Vec::new(),
         keep_alive: false,
+        processes: Vec::new(),
         public_origin: None,
     });
     spec.labels.insert(

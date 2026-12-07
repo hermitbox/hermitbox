@@ -77,7 +77,10 @@ pub const TIER_SCOPED_FEATURES: &[&str] = &[
     hermitbox_agent::contract::FUSE_FEATURE,
     "agent",
     "wasm-packages",
+    PROCESSES_FEATURE,
 ];
+/// A spec's `processes`, started and kept running by the tier's agent at every boot.
+pub const PROCESSES_FEATURE: &str = "processes";
 /// A ready tier names the engine serving it as `tier-<tier>:engine-<engine>`.
 pub(crate) const ENGINE_FEATURE_PREFIX: &str = "engine-";
 /// A ready tier says whether its engine runs rootless (`tier-<tier>:rootless`) or rootful.

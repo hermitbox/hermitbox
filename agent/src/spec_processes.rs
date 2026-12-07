@@ -20,6 +20,9 @@ pub const ARGUMENT: &str = "processes";
 /// The most a spec names, and the longest a name is; the node refuses more before it boots.
 pub const MAX_PROCESSES: usize = 8;
 pub const MAX_NAME_BYTES: usize = 32;
+/// The refusal when a tier's agent predates `VERSION`.
+pub const UNSUPPORTED: &str =
+    "processes: this tier's hermitbox agent predates spec processes; update hermitbox on this host";
 /// A process that ends is started again after this, doubling to `MAX_BACKOFF` while it keeps
 /// ending quickly; one that ran `STEADY` or longer starts again at `FIRST_BACKOFF`.
 const FIRST_BACKOFF: Duration = Duration::from_secs(1);

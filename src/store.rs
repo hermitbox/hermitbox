@@ -608,6 +608,7 @@ pub(crate) mod tests {
                 packages: Vec::new(),
                 agent: None,
                 spare_ports: None,
+                processes: Vec::new(),
                 network: Default::default(),
                 image: "alpine:3.22".into(),
                 entrypoint: None,

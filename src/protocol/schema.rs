@@ -100,6 +100,11 @@ fn document(title: &str, contract: Contract, add: impl FnOnce(&mut SchemaGenerat
             "maxHttpFrameBytes":agentos_sidecar_client::wire::DEFAULT_MAX_FRAME_BYTES, "packageNamePattern": crate::protocol::PACKAGE_NAME_PATTERN},
         "x-hermitbox-process": {"imageProblem": crate::protocol::PROCESS_IMAGE_PROBLEM,
             "namespaceHelper": hermitbox_agent::process_namespaces::HELPER},
+        "x-hermitbox-processes": {"feature": crate::protocol::PROCESSES_FEATURE,
+            "maxProcesses": hermitbox_agent::spec_processes::MAX_PROCESSES,
+            "maxNameBytes": hermitbox_agent::spec_processes::MAX_NAME_BYTES,
+            "maxCommandArguments": crate::protocol::validate::MAX_ENTRYPOINT_ARGS,
+            "maxBytes": crate::protocol::validate::MAX_PROCESSES_JSON},
         "x-hermitbox-snapshots": {"localForksFeature": crate::protocol::LOCAL_FORKS_FEATURE},
         "x-hermitbox-agent": {
             "fileTokenLifetimeSeconds": hermitbox_agent::auth::FILE_TOKEN_LIFETIME_SECONDS,

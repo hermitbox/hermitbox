@@ -30,8 +30,11 @@ pub(crate) struct SpecPolicy {
 const MAX_ENV: usize = 256;
 const MAX_ENV_VALUE: usize = 64 * 1024;
 const MAX_ENV_TOTAL: usize = 512 * 1024;
-const MAX_ENTRYPOINT_ARGS: usize = 64;
+pub(crate) const MAX_ENTRYPOINT_ARGS: usize = 64;
 const MAX_ARG: usize = 64 * 1024;
+/// A spec's processes travel to the agent as one bootstrap argument, so all of them together
+/// stay within one argument's bound, well under the kernel's limit for a single argument.
+pub(crate) const MAX_PROCESSES_JSON: usize = MAX_ARG;
 /// A request's own ports; a sandbox with an agent also has the agent's and its spares.
 pub(crate) const MAX_PORTS: usize = 8;
 const MAX_LABELS: usize = 32;
@@ -185,6 +188,7 @@ impl WorkloadSpec {
         let mut problems = Problems::default();
         self.check_image(policy, &mut problems);
         self.check_entrypoint(&mut problems);
+        self.check_processes(policy, &mut problems);
         if self.user.is_some() && (policy.process || policy.wasm) {
             problems.add("user", "user selection requires the container tier");
         }
@@ -330,6 +334,57 @@ impl WorkloadSpec {
             problems.add(
                 "entrypoint",
                 format!("arguments must be at most {MAX_ARG} bytes, without NUL"),
+            );
+        }
+    }
+
+    /// Named, bounded commands, as the agent's bootstrap takes them; none on the wasm tier,
+    /// which runs no commands of its own.
+    fn check_processes(&self, policy: &SpecPolicy, problems: &mut Problems) {
+        use hermitbox_agent::spec_processes::{MAX_NAME_BYTES, MAX_PROCESSES};
+        if self.processes.is_empty() {
+            return;
+        }
+        if policy.wasm {
+            problems.add(
+                "processes",
+                "processes require a tier that runs commands; wasm runs none",
+            );
+        }
+        if self.processes.len() > MAX_PROCESSES {
+            problems.add("processes", format!("at most {MAX_PROCESSES} processes"));
+        }
+        let mut names = std::collections::BTreeSet::new();
+        for process in &self.processes {
+            let named = !process.name.is_empty()
+                && process.name.len() <= MAX_NAME_BYTES
+                && process
+                    .name
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+            if !named || !names.insert(process.name.as_str()) {
+                problems.add(
+                    "processes",
+                    format!(
+                        "names are unique, 1 to {MAX_NAME_BYTES} lowercase letters, digits or dashes"
+                    ),
+                );
+            }
+            if process.command.is_empty()
+                || process.command.len() > MAX_ENTRYPOINT_ARGS
+                || process.command.iter().any(|a| !no_nul(a))
+            {
+                problems.add(
+                    "processes",
+                    format!("a command holds 1 to {MAX_ENTRYPOINT_ARGS} arguments, without NUL"),
+                );
+            }
+        }
+        let size = serde_json::to_vec(&self.processes).map_or(usize::MAX, |json| json.len());
+        if size > MAX_PROCESSES_JSON {
+            problems.add(
+                "processes",
+                format!("all processes together are at most {MAX_PROCESSES_JSON} bytes"),
             );
         }
     }
@@ -605,6 +660,58 @@ mod tests {
         assert!(s.validate(&policy()).is_ok());
         assert_eq!(s.ports[0].protocol, Proto::Tcp, "tcp is the default");
         assert_eq!(s.restart, RestartSpec::default());
+    }
+
+    /// Named, bounded processes are taken; each bound, a repeated name and the wasm tier are
+    /// refused on `processes`.
+    #[test]
+    fn processes_are_named_bounded_and_refused_on_wasm() {
+        use hermitbox_agent::spec_processes::{MAX_NAME_BYTES, MAX_PROCESSES};
+        let refused = |processes: serde_json::Value, p: &SpecPolicy| {
+            let mut v = example_spec();
+            if p.wasm {
+                v["image"] = "".into();
+            }
+            v["processes"] = processes;
+            spec(v)
+                .validate(p)
+                .err()
+                .unwrap_or_default()
+                .iter()
+                .any(|e| e.field == "processes")
+        };
+        let one = |name: &str, command: serde_json::Value| serde_json::json!([{"name": name, "command": command}]);
+        assert!(!refused(
+            one("bridge", serde_json::json!(["bun", "/data/bridge.mjs"])),
+            &policy()
+        ));
+        let mut wasm = policy();
+        wasm.wasm = true;
+        assert!(refused(one("bridge", serde_json::json!(["bun"])), &wasm));
+        for (name, command) in [
+            ("", serde_json::json!(["bun"])),
+            ("Bridge", serde_json::json!(["bun"])),
+            (&*"a".repeat(MAX_NAME_BYTES + 1), serde_json::json!(["bun"])),
+            ("bridge", serde_json::json!([])),
+            ("bridge", serde_json::json!(["b\u{0}un"])),
+        ] {
+            assert!(
+                refused(one(name, command.clone()), &policy()),
+                "{name:?} {command}"
+            );
+        }
+        let twice = serde_json::json!([
+            {"name": "a", "command": ["x"]},
+            {"name": "a", "command": ["y"]},
+        ]);
+        assert!(refused(twice, &policy()));
+        let many: Vec<_> = (0..=MAX_PROCESSES)
+            .map(|i| serde_json::json!({"name": format!("p{i}"), "command": ["x"]}))
+            .collect();
+        assert!(refused(many.into(), &policy()));
+        let large =
+            serde_json::json!([{"name": "a", "command": ["x".repeat(MAX_ARG), "y".repeat(16)]}]);
+        assert!(refused(large, &policy()));
     }
 
     #[test]

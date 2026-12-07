@@ -67,6 +67,11 @@ impl Manager {
                     "wasm-packages",
                     isolation == crate::protocol::Isolation::Wasm,
                 ),
+                (
+                    crate::protocol::PROCESSES_FEATURE,
+                    isolation != crate::protocol::Isolation::Wasm
+                        && self.agent_binary(runtime.as_ref()).is_some(),
+                ),
             ] {
                 if available {
                     features.push(format!("tier-{tier}:{feature}"));

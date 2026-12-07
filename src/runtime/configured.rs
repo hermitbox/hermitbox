@@ -586,12 +586,44 @@ listen = "127.0.0.1:0"
                     .iter()
                     .any(|feature| feature == "default-tier-process")
             );
-            for feature in ["tier-process", "tier-process:agent"] {
+            for feature in [
+                "tier-process",
+                "tier-process:agent",
+                "tier-process:processes",
+            ] {
                 assert_eq!(
                     health.features.iter().any(|entry| entry == feature),
                     advertised,
                     "{feature}"
                 );
+            }
+        }
+        // A spec's processes are refused by name until the agent announces them.
+        for (metadata, taken) in [
+            (legacy.to_string(), false),
+            (
+                serde_json::json!({
+                    "processesVersion": hermitbox_agent::spec_processes::VERSION
+                })
+                .to_string(),
+                true,
+            ),
+        ] {
+            fs::write(&metadata_path, metadata).unwrap();
+            let outcome = manager
+                .require_spec_processes(manager.runtime.as_ref())
+                .await;
+            match outcome {
+                Ok(()) => assert!(taken),
+                Err(crate::manager::NodeError::Invalid(problems)) => {
+                    assert!(!taken);
+                    assert_eq!(problems[0].field, "processes");
+                    assert_eq!(
+                        problems[0].problem,
+                        hermitbox_agent::spec_processes::UNSUPPORTED
+                    );
+                }
+                Err(other) => panic!("{other:?}"),
             }
         }
     }
