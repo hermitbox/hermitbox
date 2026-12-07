@@ -67,8 +67,10 @@ const START_MS = 3 * MINUTE_MS
 const HTTPS_PORT = 443
 
 /** The label every preview sandbox carries, so the live ones can be
- * counted, and the one naming its remote. */
+ * counted, the one each visitor's copy carries, and the one naming its
+ * remote. */
 export const PREVIEW_LABEL = { 'push.demo': 'preview' }
+export const COPY_LABEL = { 'push.demo': 'copy' }
 const REMOTE_LABEL = 'push.remote'
 
 export type Built = {
@@ -92,21 +94,34 @@ function shellWord(word: string) {
   return `'${word.replaceAll("'", "'\\''")}'`
 }
 
+/** What a sandbox of a version needs from its plan to run: the port it
+ * answers on and its environment. A version keeps it, so a copy can be made
+ * without inferring the commit again. */
+export type Run = Pick<Plan, 'port' | 'environment'>
+
 /** What every preview sandbox is made with, first or fork. */
 function made(
   remote: string,
   build: string,
-  plan: Plan,
+  plan: Run,
   limits: Limits,
   allowedHosts: string,
 ) {
   return {
+    ...running(build, plan, allowedHosts),
     labels: { ...PREVIEW_LABEL, [REMOTE_LABEL]: remote },
-    entrypoint: ENTRYPOINT,
-    workdir: DATA,
     units: limits.units,
     idle: limits.idleS,
     ttl: limits.keepS,
+  }
+}
+
+/** What a preview and a visitor's copy share: the app, its port, its
+ * environment and the registries it may reach. */
+function running(build: string, plan: Run, allowedHosts: string) {
+  return {
+    entrypoint: ENTRYPOINT,
+    workdir: DATA,
     egress: { allow: REGISTRIES },
     ports: [
       {
@@ -207,7 +222,7 @@ async function finish(
 
 /** The sandbox's public address at the edge, for its one port: plain HTTP
  * on 80, TLS on 443, as the edge says it listens. */
-async function originOf(box: Sandbox) {
+export async function originOf(box: Sandbox) {
   const [web] = await box.endpoints()
   if (!web?.hostname) throw new Error('The sandbox has no public address')
   const url = new URL(`http://${web.hostname}`)
@@ -320,4 +335,35 @@ export async function nextPreview(
     await box.delete().catch(() => undefined)
     throw error
   }
+}
+
+/** A saved copy of a version's data directory, which every visitor's copy of
+ * it is made from. A running preview restarts for it. */
+export async function snapshotOf(hb: Hermitbox, sandbox: string) {
+  const source = await hb.sandbox(sandbox, { wake: false })
+  return (await source.snapshot()).id
+}
+
+/** A visitor's own copy of a version: a fork of its snapshot (or of a
+ * moment's), the same app on the same port. It has no idle sleep, which
+ * would keep its memory: the remote's alarm stops it instead. Made stopped,
+ * it waits in the pool and costs only its files. */
+export async function copyFrom(
+  hb: Hermitbox,
+  snapshot: string,
+  remote: string,
+  build: string,
+  run: Run,
+  limits: Limits,
+  allowedHosts: string,
+  start: boolean,
+) {
+  return hb.sandbox({
+    snapshot,
+    ...running(build, run, allowedHosts),
+    labels: { ...COPY_LABEL, [REMOTE_LABEL]: remote },
+    units: limits.copyUnits,
+    ttl: limits.keepS,
+    start,
+  })
 }

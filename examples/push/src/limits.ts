@@ -33,6 +33,17 @@ export type Limits = {
   confirmS: number
   /** Seconds a remote lives at most from its first push, however used. */
   maxAgeS: number
+  /** Visitors' own copies running at once, every remote together; past it a
+   * visitor gets the shared preview. */
+  copies: number
+  /** Copies of a remote's newest version kept made and stopped, so a new
+   * visitor waits for a start, not a fork. */
+  copyPool: number
+  /** Sandbox units per visitor's copy. */
+  copyUnits: number
+  /** Seconds without a request before a visitor's copy is stopped, which
+   * frees its memory and keeps its files. */
+  copyIdleS: number
 }
 
 /** The ceilings no variable raises: a preview lives a day after its last
@@ -51,6 +62,10 @@ export const DEFAULT_LIMITS: Limits = {
   keepS: DAY_S,
   confirmS: 3 * MINUTE_S,
   maxAgeS: MAX_AGE_S,
+  copies: 2,
+  copyPool: 1,
+  copyUnits: 1,
+  copyIdleS: 5 * MINUTE_S,
 }
 
 /** The window `perAddress` counts in. */
@@ -68,6 +83,10 @@ export const VARS: Record<keyof Limits, string> = {
   keepS: 'PUSH_KEEP_S',
   confirmS: 'PUSH_CONFIRM_S',
   maxAgeS: 'PUSH_MAX_AGE_S',
+  copies: 'PUSH_COPIES',
+  copyPool: 'PUSH_COPY_POOL',
+  copyUnits: 'PUSH_COPY_UNITS',
+  copyIdleS: 'PUSH_COPY_IDLE_S',
 }
 
 /** The limits from the Worker's variables, each a default where it is absent
