@@ -36,11 +36,9 @@ processes), and then each goes on by itself (`src/fork.ts`). The parent is left
 asleep at that instant, as after a snapshot. `DELETE /api/agents/<id>` deletes an
 agent and its Linux now rather than at its deadline.
 
-The forks page, `/showcase.html` on the demo, shows it: an agent writes a small project whose
-test fails, it is forked three times, each fork tries a different fix,
-and the fork whose test passes is kept while the other two are deleted, each
-step with its time. The fixes run one after another, each fork asleep before
-the next wakes (see what is rough, below).
+A fork's first command wakes its copy of the Linux, which can get stuck when
+other machines are awake in the same isolate (see what is rough, below), so
+run forks' work one after another, each fork asleep before the next wakes.
 
 ## Isolation
 
@@ -77,8 +75,9 @@ What is rough:
   several in one isolate, sharing its 128 MB. Two awake 64 MB machines, or one
   awake while another wakes, can go over it, and the isolate is reset: the
   agent's next call boots or restores its Linux again. So a Linux sleeps 5
-  seconds after the agent's last tool call, and the forks page runs one fork
-  at a time.
+  seconds after the agent's last tool call. Even so, in 6 of 8 measured runs
+  of one agent forked three times, one fork's first wake got stuck, so the
+  demo has no page that runs forks for you.
 
 - No JIT: Workers don't compile WebAssembly at run time, so guest programs
   run on unkernel's interpreter. A shell is quick; CPU-heavy programs are slow.
