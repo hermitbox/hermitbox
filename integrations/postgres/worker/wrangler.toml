@@ -1,0 +1,29 @@
+# hermitbox-db, for local runs and tests: `wrangler dev` from this directory after
+# `bun ../scripts/assets.ts`. `hermitbox db link cloudflare` uploads the same Worker to the
+# user's own account through Cloudflare's API; it does not read this file.
+name = "hermitbox-db"
+main = "index.ts"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[[rules]]
+type = "CompiledWasm"
+globs = ["**/*.wasm"]
+fallthrough = false
+
+[[rules]]
+type = "Data"
+globs = ["**/*.data"]
+fallthrough = false
+
+[[durable_objects.bindings]]
+name = "DATABASE"
+class_name = "Database"
+
+[[durable_objects.bindings]]
+name = "CATALOG"
+class_name = "Catalog"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Database", "Catalog"]
