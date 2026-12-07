@@ -478,6 +478,8 @@ async function resume() {
     )
     return false
   }
+  // Kept in both places, so the address shown finds them and this browser does next time.
+  remember(visitor)
   databases = found.databases
   expiresAt = found.expiresAt
   log('ok', `Found your databases: ${databases.join(', ')}`, took(t))
