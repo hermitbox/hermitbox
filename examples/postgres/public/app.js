@@ -31,7 +31,9 @@ let line = ''
 let buffer = ''
 let busy = false
 let asleep = false
-let fillText = 'starting'
+/** Whether the visitor has a database yet: until they click, the status line says so. */
+let have = false
+let fillText = ''
 const history = []
 /** Whether a fork has already pointed at `hermitbox`, which it does once. */
 let pointed = false
@@ -363,6 +365,7 @@ async function enter(text) {
 }
 
 function paint() {
+  if (!have) return
   $('s-db').textContent = db
   $('s-state').textContent = busy ? 'running' : asleep ? 'asleep' : 'awake'
   $('s-pages').textContent = pages ? `${pages} pages` : 'pages -'
@@ -489,25 +492,40 @@ async function resume() {
     )
   // Kept in both places, so the address shown finds them and this browser does next time.
   remember(visitor)
+  have = true
   databases = found.databases
   expiresAt = found.expiresAt
   log('ok', `Found your databases: ${databases.join(', ')}`, took(t))
   return true
 }
 
-/** Shows what the visitor gets, and makes it on their click: nothing is made on page load. */
+/** The page's real limits, in a few words, for the first screen's last line. */
+function limitsLine() {
+  const hours = Math.round(config.limits.lifetimeMs / 3600000)
+  const days = Math.round(config.limits.maxAgeMs / 86400000)
+  return `yours for ${hours} h after your last query, ${days} day${days === 1 ? '' : 's'} at most`
+}
+
+/** The first screen: what the visitor gets, the button that makes it, and the same in their own
+ * terminal. Nothing is made on page load; the click makes it. */
 function offer() {
-  const minutes = Math.round(config.limits.lifetimeMs / 60000)
-  $('c-life').textContent =
-    minutes % 60 === 0 && minutes >= 60
-      ? `${minutes / 60} hour${minutes === 60 ? '' : 's'}`
-      : `${minutes} minute${minutes === 1 ? '' : 's'}`
-  $('claim').hidden = false
-  $('get').focus()
+  $('limits').textContent = limitsLine()
+  $('first').hidden = false
+  $('copy-cli').onclick = async () => {
+    const lines = [...document.querySelectorAll('.cli code')]
+      .map((code) => code.textContent)
+      .join('\n')
+    await navigator.clipboard.writeText(lines).catch(() => undefined)
+    $('copy-cli').textContent = 'copied'
+  }
+  $('how-link').onclick = (event) => {
+    event.preventDefault()
+    $('how').hidden = false
+    $('how').scrollIntoView({ behavior: 'smooth' })
+  }
   return new Promise((resolve, reject) => {
     $('get').onclick = () => {
-      $('get').hidden = true
-      $('claim').hidden = true
+      $('first').hidden = true
       term.focus()
       claim().then(resolve, reject)
     }
@@ -515,27 +533,24 @@ function offer() {
 }
 
 async function claim() {
-  let t = now()
+  const clicked = now()
+  have = true
+  fillText = 'making your database'
+  busy = true
+  paint()
+  // Turnstile runs on the click, invisible unless Cloudflare asks for a check.
   const token = await turnstileToken()
-  log('ok', 'Checked you are a person (Turnstile)', took(t))
-  t = now()
   const started = await call('start', { token })
   if (!started.ok) throw new Error(started.error.message)
   remember(started.visitor)
   databases = started.databases
   expiresAt = started.expiresAt
-  log(
-    'ok',
-    `Made a Durable Object for database ${db}, with SQLite storage`,
-    took(t),
-  )
   const answer = await sql('SELECT version()', true)
-  if (answer.ok) log('info', answer.results[0].rows[0][0].split(',')[0])
-  log('info', 'A development database: one backend, 128 MB of memory')
-  log(
-    'info',
-    `${db} is yours: a Durable Object made for you alone, kept for you at this address until ${span(config.limits.lifetimeMs)} after you last use it, for at most ${span(config.limits.maxAgeMs)}; type ${C.hi}connect${C.off} to reach it from your machine`,
-  )
+  const version = answer.ok
+    ? answer.results[0].rows[0][0].split(' on ')[0]
+    : 'Postgres'
+  fillText = ''
+  log('ok', `${db} is yours: ${version}`, took(clicked))
 }
 
 async function begin() {
@@ -594,16 +609,13 @@ async function start() {
   term.onData((data) => {
     keys = keys.then(() => key(data))
   })
-  const asked = now()
   config = await (await fetch('/api/config')).json()
-  log(
-    'info',
-    `Times are measured in this page and include the network: a round trip to the Worker took ${took(asked)}`,
-  )
   busy = true
   keys = begin().then(() => {
     busy = false
-    term.write(`${C.dim}Type SQL ending with ;, or help.${C.off}\r\n`)
+    term.write(
+      `${C.dim}Type SQL ending with ;, ${C.off}connect${C.dim} for psql on your laptop, or help.${C.off}\r\n`,
+    )
     redraw()
   })
   await keys
