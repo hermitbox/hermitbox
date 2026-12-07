@@ -1,4 +1,9 @@
 # Git hooks, installed with `npx lefthook@2.1.15 install` (CONTRIBUTING.md).
+pre-commit:
+  commands:
+    biome:
+      glob: "*.{ts,tsx,js,mjs,cjs,json,jsonc,css}"
+      run: bunx biome check --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
 commit-msg:
   commands:
     subject:
