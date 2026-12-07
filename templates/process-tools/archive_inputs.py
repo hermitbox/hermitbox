@@ -5,12 +5,15 @@ These operations are independent of runtime assembly and execute no package hook
 acquisition has its own protected worker and does not import these build-time routines.
 Retrieval waits out an archive's brief outage and tries the archive's mirrors (`mirrors.json`)
 under the templates' one retry policy (`../archive_retry.py`), after the input mirror's copy of
-the pinned digest; the pinned digest alone decides whether the bytes are accepted.
+the pinned digest; the pinned digest alone decides whether the bytes are accepted. A Debian pin is
+an address in snapshot.debian.org's permanent archive (`debian_snapshot.py`), and while its
+version is still current the same file in Debian's archive and its mirrors comes after it.
 """
 import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sys
 import tarfile
@@ -21,6 +24,9 @@ sys.path.insert(0, str(ROOT.parent))
 import archive_retry
 
 MIRRORS = json.loads((ROOT / "mirrors.json").read_text())["archives"]
+# A snapshot archive's address of a file: its base, any moment the file was in the archive, then
+# the file's path in the archive (snapshot.debian.org's own documentation, "URLs").
+SNAPSHOT_TIME = re.compile(r"[0-9]{8}T[0-9]{6}Z/")
 
 # GNU libc's runtime sonames belong to the host, including the ELF interpreter.
 GLIBC_SONAMES = frozenset({
@@ -35,7 +41,16 @@ def digest(path):
 
 
 def addresses(url):
-    """The pinned address, then the same path on each mirror of the archive it starts with."""
+    """The pinned address, then the same path on each mirror of the archive it starts with.
+
+    A snapshot address is followed by the same file in Debian's current archive and its mirrors,
+    which keep it until a newer version replaces it.
+    """
+    for archive in MIRRORS:
+        snapshot = archive.get("snapshot")
+        if snapshot and url.startswith(snapshot):
+            if moment := SNAPSHOT_TIME.match(url, len(snapshot)):
+                return [url, *addresses(archive["prefix"] + url[moment.end():])]
     for archive in MIRRORS:
         if url.startswith(archive["prefix"]):
             path = url.removeprefix(archive["prefix"])
