@@ -297,6 +297,47 @@ test('a stopped background installation recovers from refused unit activation on
   expect(fixture.installation().bundle).toBe(previous.bundle)
 })
 
+/** Record the stopped installation as release `version`, and lay out a second staged release
+ * for the next `up` to take. */
+function recordedAs(version: string) {
+  const previous = fixture.installation()
+  writeFileSync(
+    join(previous.bundle, 'bundle.json'),
+    JSON.stringify({ version, postgres: { major: '17', version: '17' } }),
+  )
+  createPrivateFile(
+    join(previous.paths.config, 'installation.json'),
+    `${JSON.stringify({ ...previous, version })}\n`,
+    true,
+  )
+  const unpacked = join(previous.paths.home, 'stage/unpacked/bin')
+  mkdirSync(unpacked, { recursive: true })
+  writeFileSync(join(unpacked, 'hermitboxd'), '')
+  return previous
+}
+
+test('up from a newer CLI installs its release over an older installation', async () => {
+  await fixture.stoppedBackground()
+  const previous = recordedAs('0.0.1')
+  await fixture.up()
+  fixture.expectBackground()
+  const upgraded = fixture.installation()
+  expect(upgraded.version).toBe(HERMITBOX_VERSION)
+  expect(upgraded.bundle).not.toBe(previous.bundle)
+  expect(upgraded.apiUrl).toBe(previous.apiUrl)
+  expect(existsSync(previous.bundle)).toBe(true)
+  expect(readFileSync(previous.paths.cli, 'utf8')).toContain(upgraded.bundle)
+})
+
+test('up from an older CLI keeps a newer installation', async () => {
+  await fixture.stoppedBackground()
+  const previous = recordedAs('999.0.0')
+  await fixture.up()
+  fixture.expectBackground()
+  expect(fixture.installation().version).toBe('999.0.0')
+  expect(fixture.installation().bundle).toBe(previous.bundle)
+})
+
 test('only the latest overlapping activation may recover the same background installation', async () => {
   await fixture.stoppedBackground()
   const older = await fixture.gatedUp('older')

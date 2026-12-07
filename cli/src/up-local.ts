@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { HTTP_FRONT_PORT } from '../../control/src/edge-headers.ts'
-import { selectedRelease } from './bundle-download.ts'
+import { newerRelease, selectedRelease } from './bundle-download.ts'
 import {
   type BundleMetadata,
   retainBundle,
@@ -147,7 +147,16 @@ export async function upLocal(
     if (upgrading && !previous)
       throw new Error('No managed installation; run hermitbox up first')
     if (previous) supersedePendingUserUnit(previous)
-    if (previous && !upgrading) {
+    const source = flag.value(args, '--from-dir')
+    // A CLI newer than the recorded release, such as the bootstrap the installer just put in
+    // place, installs its own release: rerunning the install command upgrades.
+    const offered =
+      previous && !upgrading ? await selectedRelease(false, source) : undefined
+    if (
+      previous &&
+      offered &&
+      !newerRelease(offered.version, previous.version)
+    ) {
       const engineSocket =
         previous.engineSocket ??
         (previous.runtime === 'auto' ? initial.engineSocket : undefined)
@@ -170,8 +179,7 @@ export async function upLocal(
       }
     } else {
       localDirectories(paths)
-      const source = flag.value(args, '--from-dir')
-      const selected = await selectedRelease(upgrading, source)
+      const selected = offered ?? (await selectedRelease(upgrading, source))
       const staged = await stageBundle(paths, { source, ...selected })
       const installing = streamProgress().step(
         'Installing Hermitbox',
