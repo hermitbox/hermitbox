@@ -102,6 +102,13 @@ impl Manager {
                     .into(),
                 );
                 let probe = self.host_probe.lock().unwrap();
+                features.push(
+                    crate::runtime::process::unix_sockets::UnixSockets::here(
+                        probe.on(crate::runtime::process::NAMESPACES),
+                    )
+                    .feature()
+                    .into(),
+                );
                 for (capability, feature) in [
                     (
                         hermitbox_agent::process_tool_policy::DESKTOP_CAPABILITY,
@@ -219,6 +226,7 @@ impl Manager {
                 crate::runtime::process::NAMESPACES.into(),
                 namespace_capability(binary.as_deref(), namespaces),
             );
+            crate::runtime::process::unix_sockets::insert(&mut report);
             let desktop = match &binary {
                 Some(binary) => runtime
                     .native_desktop(binary)

@@ -80,6 +80,7 @@ fn probe(helper: &Path, agent: &Path, owner: (u32, u32)) -> Result<(), String> {
     let mut command = Command::new(helper);
     command
         .args(arguments(
+            &hermitbox_agent::process_namespaces::HostView::here(),
             Path::new("/"),
             true,
             tmp_bytes(1, 0),
@@ -251,7 +252,14 @@ mod tests {
     fn a_launch_takes_every_namespace_and_a_private_tmp_and_only_network_none_its_own_network() {
         let data = Path::new("/state/data/sandbox");
         let agent = Path::new("/tmp/install/hermitbox-agent");
-        let shared = arguments(data, false, tmp_bytes(256, 64 << 20), &[(agent, false)]);
+        let view = hermitbox_agent::process_namespaces::HostView::default();
+        let shared = arguments(
+            &view,
+            data,
+            false,
+            tmp_bytes(256, 64 << 20),
+            &[(agent, false)],
+        );
         let text = |arguments: &[OsString]| {
             arguments
                 .iter()
@@ -314,7 +322,7 @@ mod tests {
                 "/tmp/install/hermitbox-agent",
                 "/tmp/install/hermitbox-agent"
             ]));
-        let private = text(&arguments(data, true, tmp_bytes(0, 0), &[]));
+        let private = text(&arguments(&view, data, true, tmp_bytes(0, 0), &[]));
         assert!(
             private
                 .windows(2)

@@ -234,6 +234,7 @@ async fn native_tools_for_config(report: &mut Report, config: &crate::config::Co
         report
             .capabilities
             .insert(crate::runtime::process::NAMESPACES.into(), capability);
+        crate::runtime::process::unix_sockets::insert(report);
     }
     let desktop = ready.as_ref().map(|_| ()).map_err(Clone::clone);
     let ssh = ready.unwrap_or(false);

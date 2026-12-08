@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 pub const SSH_AUTH_DIRECTORY: &str = "/tmp/hermitbox-ssh/auth";
+/// The SSH worker's own directory in its helper's private /tmp, holding its server socket.
+pub const SSH_PRIVATE_DIRECTORY: &str = "/tmp/hermitbox-ssh";
 pub const SSH_BOOTSTRAP_ENV: &str = "HERMITBOX_SSH_BOOTSTRAP";
 
 pub const VERSION: u16 = 1;

@@ -19,7 +19,7 @@ use std::{
 
 const MAX_BOOTSTRAP_BYTES: usize = 32 * 1024;
 
-pub const PRIVATE_DIRECTORY: &str = "/tmp/hermitbox-ssh";
+pub const PRIVATE_DIRECTORY: &str = crate::process_tool_policy::SSH_PRIVATE_DIRECTORY;
 pub const PRIVATE_SOCKET: &str = "/tmp/hermitbox-ssh/server.sock";
 #[derive(Clone, Deserialize, Serialize)]
 pub struct Launch {
