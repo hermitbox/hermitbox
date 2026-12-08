@@ -313,7 +313,7 @@ async function pushed(
         `Hermitbox can't tell how to run this repository: ${(error as Error).message}`,
       )
       say(
-        'The push is kept. Add a package.json, a requirements.txt or a go.mod and push again.',
+        'The push is kept. Add a package.json, a wrangler.toml, a requirements.txt or a go.mod and push again.',
       )
       return answer.frames
     }

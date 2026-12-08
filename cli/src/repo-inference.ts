@@ -10,6 +10,11 @@ const MAX_MANIFEST_BYTES = 2 * 1024 * 1024
 const WEB_PORT = 3000
 const VITE_PORT = 5173
 const PYTHON_PORT = 8000
+const WRANGLER_PORT = 8787
+const WRANGLER_VERSION = '4.169.0'
+const WRANGLER_BIN = '/data/.hermitbox/wrangler/node_modules/.bin/wrangler'
+const WRANGLER_CA_FILE = '/data/.hermitbox/ssl/cert.pem'
+const WRANGLER_CA_SETUP = `node -e 'const fs=require("node:fs"),tls=require("node:tls");if(!fs.existsSync("${WRANGLER_CA_FILE}")){fs.mkdirSync("/data/.hermitbox/ssl",{recursive:true});fs.writeFileSync("${WRANGLER_CA_FILE}",tls.rootCertificates.join("\\n")+"\\n")}'`
 
 type Overrides = {
   image?: string
@@ -23,8 +28,58 @@ type Package = {
   dependencies?: Record<string, string>
   devDependencies?: Record<string, string>
 }
+type PackageStart = {
+  name: string
+  vitePort?: number
+  wrangler?: true
+  wranglerPort?: number
+  wranglerIp?: string
+  hasPort?: boolean
+  hasIp?: boolean
+  wranglerSetup?: string[]
+  wranglerEnv?: string[]
+  wranglerArgs?: string[]
+  wranglerRewritable?: boolean
+}
 
-function packageStart(scripts: Package['scripts']) {
+function shellWord(word: string) {
+  return `'${word.replaceAll("'", "'\\''")}'`
+}
+
+function wranglerFlags(args: string[]) {
+  let wranglerPort: number | undefined
+  let wranglerIp: string | undefined
+  let hasPort = false
+  let hasIp = false
+  const keptArgs: string[] = []
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i] ?? ''
+    if (arg === '--port' || arg === '-p') {
+      hasPort = true
+      const port = Number(args[i + 1])
+      if (Number.isInteger(port) && port >= 1 && port <= 65535)
+        wranglerPort = port
+      i++
+    } else if (arg.startsWith('--port=') || arg.startsWith('-p=')) {
+      hasPort = true
+      const port = Number(arg.slice(arg.indexOf('=') + 1))
+      if (Number.isInteger(port) && port >= 1 && port <= 65535)
+        wranglerPort = port
+    } else if (arg === '--ip') {
+      hasIp = true
+      wranglerIp = args[i + 1]
+      i++
+    } else if (arg.startsWith('--ip=')) {
+      hasIp = true
+      wranglerIp = arg.slice('--ip='.length)
+    } else {
+      keptArgs.push(arg)
+    }
+  }
+  return { wranglerPort, wranglerIp, hasPort, hasIp, wranglerArgs: keptArgs }
+}
+
+function packageStart(scripts: Package['scripts']): PackageStart | undefined {
   for (const name of ['dev', 'start']) {
     const command = scripts?.[name]?.trim()
     if (!command) continue
@@ -35,23 +90,41 @@ function packageStart(scripts: Package['scripts']) {
       (chain.length > 1 && /['"\\`$()#]/.test(command))
     )
       return { name }
-    const invocation = chain[chain.length - 1]
-      .trim()
-      .replace(/^(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)+/, '')
-      .replace(
-        /^(?:npx(?:\s+--no-install)?|npm\s+exec\s+--|(?:pnpm|yarn)\s+exec|bunx)\s+/,
-        '',
-      )
-    const [program, ...args] = invocation.split(/\s+/)
-    if (!/^(?:(?:\.\/)?node_modules\/\.bin\/)?vite$/.test(program))
-      return { name }
-    if (
-      args[0] === 'build' ||
-      args[0] === 'optimize' ||
-      args.some((arg) => ['--help', '-h', '--version', '-v'].includes(arg))
+    const last = chain[chain.length - 1].trim()
+    const envMatch = /^((?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)+)/.exec(last)
+    const wranglerEnv = envMatch ? envMatch[1].trim().split(/\s+/) : []
+    const invocation = (
+      envMatch ? last.slice(envMatch[0].length) : last
+    ).replace(
+      /^(?:npx(?:\s+--no-install)?|npm\s+exec\s+--|(?:pnpm|yarn)\s+exec|bunx)\s+/,
+      '',
     )
-      continue
-    return { name, vitePort: args[0] === 'preview' ? 4173 : VITE_PORT }
+    const [program, ...args] = invocation.split(/\s+/)
+    if (/^(?:(?:\.\/)?node_modules\/\.bin\/)?vite$/.test(program)) {
+      if (
+        args[0] === 'build' ||
+        args[0] === 'optimize' ||
+        args.some((arg) => ['--help', '-h', '--version', '-v'].includes(arg))
+      )
+        continue
+      return { name, vitePort: args[0] === 'preview' ? 4173 : VITE_PORT }
+    }
+    if (
+      /^(?:(?:\.\/)?node_modules\/\.bin\/)?wrangler$/.test(program) &&
+      args[0] === 'dev' &&
+      !args.some((arg) => ['--help', '-h', '--version', '-v'].includes(arg))
+    ) {
+      const rewritable = !/['"\\`$()#]/.test(command)
+      return {
+        name,
+        wrangler: true,
+        wranglerSetup: chain.slice(0, -1).map((part) => part.trim()),
+        wranglerEnv,
+        wranglerRewritable: rewritable,
+        ...wranglerFlags(args.slice(1)),
+      }
+    }
+    return { name }
   }
 }
 
@@ -83,18 +156,51 @@ function pinnedImage(image: string | undefined, fallback: string) {
   )
 }
 
+function wranglerConfigPort(
+  wranglerJsonc: string | undefined,
+  wranglerJson: string | undefined,
+  wranglerToml: string | undefined,
+) {
+  const text = wranglerJsonc ?? wranglerJson ?? wranglerToml
+  if (text === undefined) return undefined
+  const parsed = (
+    wranglerJsonc !== undefined || wranglerJson !== undefined
+      ? Bun.JSONC.parse(text)
+      : Bun.TOML.parse(text)
+  ) as { dev?: { port?: unknown } } | null
+  const candidate = parsed?.dev?.port
+  return typeof candidate === 'number' &&
+    Number.isInteger(candidate) &&
+    candidate >= 1 &&
+    candidate <= 65535
+    ? candidate
+    : undefined
+}
+
 export async function inferRepository(root: string, overrides: Overrides = {}) {
-  const [pkgText, pyText, requirements, devText, rootDev, docker] =
-    await Promise.all(
-      [
-        'package.json',
-        'pyproject.toml',
-        'requirements.txt',
-        '.devcontainer/devcontainer.json',
-        '.devcontainer.json',
-        'Dockerfile',
-      ].map((name) => manifest(root, name)),
-    )
+  const [
+    pkgText,
+    pyText,
+    requirements,
+    devText,
+    rootDev,
+    docker,
+    wranglerJsonc,
+    wranglerJson,
+    wranglerToml,
+  ] = await Promise.all(
+    [
+      'package.json',
+      'pyproject.toml',
+      'requirements.txt',
+      '.devcontainer/devcontainer.json',
+      '.devcontainer.json',
+      'Dockerfile',
+      'wrangler.jsonc',
+      'wrangler.json',
+      'wrangler.toml',
+    ].map((name) => manifest(root, name)),
+  )
   type DevContainer = {
     image?: string
     forwardPorts?: (number | string)[]
@@ -114,16 +220,33 @@ export async function inferRepository(root: string, overrides: Overrides = {}) {
     )
   const lock = await Bun.file(join(root, 'package-lock.json')).exists()
   const pkg: Package | undefined = pkgText ? JSON.parse(pkgText) : undefined
-  const python = !pkg && (pyText !== undefined || requirements !== undefined)
+  const hasWranglerConfig =
+    wranglerJsonc !== undefined ||
+    wranglerJson !== undefined ||
+    wranglerToml !== undefined
+  const python =
+    !pkg &&
+    !hasWranglerConfig &&
+    (pyText !== undefined || requirements !== undefined)
   const native =
-    pkg || python
+    pkg || python || hasWranglerConfig
       ? undefined
       : await nativeRepository(root, (name) => manifest(root, name))
-  if (!pkg && !python && !native && !docker && !dev.image && !overrides.image)
+  if (
+    !pkg &&
+    !hasWranglerConfig &&
+    !python &&
+    !native &&
+    !docker &&
+    !dev.image &&
+    !overrides.image
+  )
     throw new Error(
       'Could not infer a runtime. Provide --image, --port and --start',
     )
   const deps = { ...pkg?.dependencies, ...pkg?.devDependencies }
+  const script = packageStart(pkg?.scripts)
+  const isWrangler = Boolean(script?.wrangler || (hasWranglerConfig && !script))
   const pythonDeps = pyText
     ? (Bun.TOML.parse(pyText) as { project?: { dependencies?: string[] } })
     : {}
@@ -133,22 +256,29 @@ export async function inferRepository(root: string, overrides: Overrides = {}) {
   ]
     .join('\n')
     .toLowerCase()
-  const stack = pkg
-    ? (['next', 'vue', 'react', 'fastify', 'express', 'hono', 'vite'].find(
-        (name) => name in deps,
-      ) ?? 'node')
-    : python
-      ? (['fastapi', 'django', 'flask'].find((name) =>
-          new RegExp(`(?:^|\\n)${name}\\b`).test(depText),
-        ) ?? 'python')
-      : (native?.stack ?? 'container')
-  const script = packageStart(pkg?.scripts)
+  const stack = isWrangler
+    ? 'wrangler'
+    : pkg
+      ? (['next', 'vue', 'react', 'fastify', 'express', 'hono', 'vite'].find(
+          (name) => name in deps,
+        ) ?? 'node')
+      : python
+        ? (['fastapi', 'django', 'flask'].find((name) =>
+            new RegExp(`(?:^|\\n)${name}\\b`).test(depText),
+          ) ?? 'python')
+        : (native?.stack ?? 'container')
+  const wranglerDefaultPort = isWrangler
+    ? (script?.wranglerPort ??
+      wranglerConfigPort(wranglerJsonc, wranglerJson, wranglerToml) ??
+      WRANGLER_PORT)
+    : undefined
   const port =
     overrides.port ??
     Number(
       dev.forwardPorts?.find((value) => typeof value === 'number') ??
         stage?.port ??
         script?.vitePort ??
+        wranglerDefaultPort ??
         (python ? PYTHON_PORT : WEB_PORT),
     )
   if (!Number.isInteger(port) || port < 1 || port > 65535)
@@ -192,14 +322,77 @@ export async function inferRepository(root: string, overrides: Overrides = {}) {
     const pip = requirements !== undefined ? '-r requirements.txt' : '.'
     install = `python -m pip install ${pip}`
   }
+  if (isWrangler && overrides.install === undefined) {
+    const setup = [WRANGLER_CA_SETUP]
+    if (!('wrangler' in deps))
+      setup.push(
+        `{ test -x ${WRANGLER_BIN} || npm install --no-audit --no-fund --prefix /data/.hermitbox/wrangler wrangler@${WRANGLER_VERSION}; }`,
+      )
+    install = [install, ...setup].filter(Boolean).join(' && ')
+  }
   if (!overrides.install && dev.postCreateCommand !== undefined) {
     if (typeof dev.postCreateCommand !== 'string')
       throw new Error('Set --install for a structured postCreateCommand')
     install = [install, dev.postCreateCommand].filter(Boolean).join(' && ')
   }
   let start = overrides.start ?? stage?.start
-  if (!start && script)
-    start = `npm run ${script.name}${script.vitePort ? ` -- --host 0.0.0.0 --port ${port} --strictPort` : ''}`
+  if (!start && script) {
+    if (script.vitePort) {
+      start = `npm run ${script.name} -- --host 0.0.0.0 --port ${port} --strictPort`
+    } else if (script.wrangler) {
+      const conflictingIp = script.hasIp && script.wranglerIp !== '0.0.0.0'
+      const conflictingPort = script.hasPort && script.wranglerPort !== port
+      if ('wrangler' in deps && !conflictingIp && !conflictingPort) {
+        const extra = [
+          ...(script.hasIp ? [] : ['--ip', '0.0.0.0']),
+          ...(script.hasPort ? [] : ['--port', String(port)]),
+        ]
+        start = extra.length
+          ? `npm run ${script.name} -- ${extra.join(' ')}`
+          : `npm run ${script.name}`
+      } else {
+        if (!script.wranglerRewritable)
+          throw new Error(
+            'Set --start to the repository command that serves its preview',
+          )
+        const wranglerBin =
+          'wrangler' in deps ? './node_modules/.bin/wrangler' : WRANGLER_BIN
+        const wranglerCmd = [
+          wranglerBin,
+          'dev',
+          ...(script.wranglerArgs ?? []),
+          '--ip',
+          '0.0.0.0',
+          '--port',
+          String(port),
+        ].join(' ')
+        const setup = script.wranglerSetup ?? []
+        const envVars = script.wranglerEnv ?? []
+        if (setup.length || envVars.length) {
+          const envPrefix = envVars.length ? `env ${envVars.join(' ')} ` : ''
+          const pathPrefix =
+            setup.length && 'wrangler' in deps
+              ? ['export PATH="./node_modules/.bin:$PATH"']
+              : []
+          const chain = [
+            ...pathPrefix,
+            ...setup,
+            `exec ${envPrefix}${wranglerCmd}`,
+          ].join(' && ')
+          start = `sh -c ${shellWord(chain)}`
+        } else {
+          start = wranglerCmd
+        }
+      }
+    } else {
+      start = `npm run ${script.name}`
+    }
+  }
+  if (!start && isWrangler) {
+    const wranglerBin =
+      'wrangler' in deps ? './node_modules/.bin/wrangler' : WRANGLER_BIN
+    start = `${wranglerBin} dev --ip 0.0.0.0 --port ${port}`
+  }
   if (
     !start &&
     stack === 'django' &&
@@ -231,10 +424,22 @@ export async function inferRepository(root: string, overrides: Overrides = {}) {
     python,
     shellProbe:
       !pkg &&
+      !isWrangler &&
       !python &&
       from !== NODE_PROJECT_IMAGE &&
       from !== PYTHON_PROJECT_IMAGE,
-    environment: (native?.env ?? {}) as Record<string, string>,
+    environment: {
+      ...(native?.env ?? {}),
+      ...(isWrangler
+        ? {
+            WRANGLER_SEND_METRICS: 'false',
+            XDG_CONFIG_HOME: '/data/.hermitbox/config',
+            ...(overrides.install === undefined
+              ? { SSL_CERT_FILE: WRANGLER_CA_FILE }
+              : {}),
+          }
+        : {}),
+    } as Record<string, string>,
     workdir: !overrides.start && stage?.start ? stage.workdir : undefined,
   }
 }

@@ -315,3 +315,151 @@ test('Python repository readiness reaches the local application with a proxy con
     await rm(path, { recursive: true, force: true })
   }
 }, 10000)
+
+test('Wrangler inference supports toml, json, jsonc, bare repos, Vite precedence and flag overrides', async () => {
+  const path = await mkdtemp(join(tmpdir(), 'hermitbox-wrangler-plan-'))
+  try {
+    await writeFile(
+      join(path, 'wrangler.toml'),
+      'name = "counter"\nmain = "src/index.ts"\ncompatibility_date = "2026-11-01"\n',
+    )
+    const bare = await templates.inferRepository(path)
+    expect(bare).toMatchObject({
+      stack: 'wrangler',
+      port: 8787,
+      start:
+        '/data/.hermitbox/wrangler/node_modules/.bin/wrangler dev --ip 0.0.0.0 --port 8787',
+      environment: {
+        WRANGLER_SEND_METRICS: 'false',
+        XDG_CONFIG_HOME: '/data/.hermitbox/config',
+        SSL_CERT_FILE: '/data/.hermitbox/ssl/cert.pem',
+      },
+    })
+    expect(bare.install).toContain('/data/.hermitbox/ssl/cert.pem')
+    expect(bare.install).toContain('--prefix /data/.hermitbox/wrangler')
+
+    await writeFile(
+      join(path, 'package.json'),
+      JSON.stringify({
+        name: 'counter',
+        scripts: { dev: 'wrangler dev' },
+        devDependencies: { wrangler: '4.169.0' },
+      }),
+    )
+    const pkgPlan = await templates.inferRepository(path)
+    expect(pkgPlan).toMatchObject({
+      stack: 'wrangler',
+      port: 8787,
+      start: 'npm run dev -- --ip 0.0.0.0 --port 8787',
+    })
+    expect(pkgPlan.install).toContain('npm install --no-audit --no-fund')
+    expect(pkgPlan.install).toContain('/data/.hermitbox/ssl/cert.pem')
+    expect(await templates.inferRepository(path, { port: 9900 })).toMatchObject(
+      {
+        port: 9900,
+        start: 'npm run dev -- --ip 0.0.0.0 --port 9900',
+      },
+    )
+
+    await writeFile(
+      join(path, 'package.json'),
+      JSON.stringify({
+        name: 'counter',
+        scripts: { dev: 'wrangler dev --port 9000' },
+        devDependencies: { wrangler: '4.169.0' },
+      }),
+    )
+    expect(await templates.inferRepository(path)).toMatchObject({
+      port: 9000,
+      start: 'npm run dev -- --ip 0.0.0.0',
+    })
+
+    await writeFile(
+      join(path, 'package.json'),
+      JSON.stringify({
+        name: 'counter',
+        scripts: { dev: 'wrangler dev --ip 127.0.0.1' },
+        devDependencies: { wrangler: '4.169.0' },
+      }),
+    )
+    expect(await templates.inferRepository(path)).toMatchObject({
+      port: 8787,
+      start: './node_modules/.bin/wrangler dev --ip 0.0.0.0 --port 8787',
+    })
+
+    await writeFile(
+      join(path, 'package.json'),
+      JSON.stringify({
+        name: 'counter',
+        scripts: {
+          dev: 'node generate.js && FOO=bar npx wrangler dev --remote --ip 127.0.0.1 --port 8799',
+        },
+        devDependencies: { wrangler: '4.169.0' },
+      }),
+    )
+    expect(await templates.inferRepository(path)).toMatchObject({
+      port: 8799,
+      start:
+        'sh -c \'export PATH="./node_modules/.bin:$PATH" && node generate.js && exec env FOO=bar ./node_modules/.bin/wrangler dev --remote --ip 0.0.0.0 --port 8799\'',
+    })
+
+    await writeFile(
+      join(path, 'package.json'),
+      JSON.stringify({
+        name: 'counter',
+        scripts: { dev: 'wrangler dev --var "A:b" --ip 127.0.0.1' },
+        devDependencies: { wrangler: '4.169.0' },
+      }),
+    )
+    await expect(templates.inferRepository(path)).rejects.toThrow(
+      'Set --start to the repository command that serves its preview',
+    )
+
+    await rm(join(path, 'wrangler.toml'))
+    await writeFile(
+      join(path, 'wrangler.jsonc'),
+      '{\n  // Custom local dev port\n  "name": "worker",\n  "dev": { "port": 9123 },\n}\n',
+    )
+    await writeFile(
+      join(path, 'package.json'),
+      JSON.stringify({
+        name: 'worker',
+        scripts: { start: 'npx wrangler dev' },
+        devDependencies: { wrangler: '4.169.0' },
+      }),
+    )
+    expect(await templates.inferRepository(path)).toMatchObject({
+      stack: 'wrangler',
+      port: 9123,
+      start: 'npm run start -- --ip 0.0.0.0 --port 9123',
+    })
+
+    await rm(join(path, 'wrangler.jsonc'))
+    await writeFile(join(path, 'wrangler.json'), '{"name":"json-worker"}')
+    expect(await templates.inferRepository(path)).toMatchObject({
+      stack: 'wrangler',
+      port: 8787,
+      start: 'npm run start -- --ip 0.0.0.0 --port 8787',
+    })
+
+    await writeFile(
+      join(path, 'wrangler.jsonc'),
+      '{"name":"vite-worker","dev":{"port":9123}}',
+    )
+    await writeFile(
+      join(path, 'package.json'),
+      JSON.stringify({
+        name: 'vite-worker',
+        scripts: { dev: 'vite' },
+        devDependencies: { vite: '8.3.8', wrangler: '4.169.0' },
+      }),
+    )
+    expect(await templates.inferRepository(path)).toMatchObject({
+      stack: 'vite',
+      port: 5173,
+      start: 'npm run dev -- --host 0.0.0.0 --port 5173 --strictPort',
+    })
+  } finally {
+    await rm(path, { recursive: true, force: true })
+  }
+})
