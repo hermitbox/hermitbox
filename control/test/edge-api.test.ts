@@ -8,6 +8,7 @@ import { StatusCodes } from 'http-status-codes'
 import { SECOND_MS } from '../src/durations.ts'
 import { edgeApi } from '../src/edge-api.ts'
 import { EdgeService } from '../src/edge-service.ts'
+import { createKey } from '../src/keys.ts'
 import { one } from '../src/sql.ts'
 import { hasDatabase } from './nodes.ts'
 import { publicContext } from './public-context.ts'
@@ -120,5 +121,78 @@ describe.skipIf(!hasDatabase)('edge control', () => {
     })
     expect(bad.status).toBe(StatusCodes.UNPROCESSABLE_ENTITY)
     await ctx.boxes.delete(second.id)
+  })
+  test("a public hostname answers for one sandbox, and a TLS port stays in the edge's range", async () => {
+    const other = await createKey(ctx.db, 'other', 'test')
+    const make = (ports: unknown[], key = ctx.credential.key) =>
+      ctx.app.request('http://control.test/v1/sandboxes', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${key}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ image: 'alpine:3.22', ports }),
+      })
+    const shop = (await (
+      await make([
+        { name: 'web', port: 8080, audience: 'public', alias: 'shop' },
+      ])
+    ).json()) as { id: string }
+    // Another project can't take the same name on the TLS front, its own id or its port hosts.
+    for (const ports of [
+      [
+        {
+          name: 'web',
+          port: 443,
+          audience: 'public',
+          front: 'tls',
+          alias: 'shop',
+        },
+      ],
+      [{ name: 'web', port: 8080, audience: 'public', alias: shop.id }],
+      [
+        {
+          name: 'web',
+          port: 8080,
+          audience: 'public',
+          alias: `${shop.id}-8080`,
+        },
+      ],
+    ]) {
+      const refused = await make(ports, other.key)
+      expect(refused.status).toBe(StatusCodes.UNPROCESSABLE_ENTITY)
+    }
+    // A sandbox still serves one name on both of its own fronts.
+    const both = (await (
+      await make([
+        { name: 'web', port: 8080, audience: 'public', alias: 'both' },
+        {
+          name: 'tls',
+          port: 8443,
+          audience: 'public',
+          front: 'tls',
+          alias: 'both',
+        },
+      ])
+    ).json()) as { id: string; endpoints: Array<{ hostname?: string }> }
+    expect(both.endpoints.map((e) => e.hostname)).toEqual([
+      'both.sandboxes.test',
+      'both.sandboxes.test',
+    ])
+    // A TLS port of its own is published only inside the operator's range.
+    const outside = await make(
+      [{ name: 'ssh', port: 22, audience: 'public', tls: true }],
+      other.key,
+    )
+    expect(outside.status).toBe(StatusCodes.UNPROCESSABLE_ENTITY)
+    const inside = (await (
+      await make(
+        [{ name: 'tls', port: 20050, audience: 'public', tls: true }],
+        other.key,
+      )
+    ).json()) as { id: string; endpoints: Array<{ publicPort?: number }> }
+    expect(inside.endpoints[0]?.publicPort).toBe(20050)
+    for (const id of [shop.id, both.id]) await ctx.boxes.delete(id)
+    await ctx.boxes.delete(inside.id)
   })
 })
