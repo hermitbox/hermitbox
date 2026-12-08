@@ -325,6 +325,7 @@ type PendingCreate = {
 
 type StorePendingState = {
   inFlight: Map<string, PendingCreate>
+  reservedNames: Set<string>
   epoch: number
 }
 
@@ -333,7 +334,7 @@ const storePendingCreates = new WeakMap<object, StorePendingState>()
 function getStorePendingState(store: object): StorePendingState {
   let state = storePendingCreates.get(store)
   if (!state) {
-    state = { inFlight: new Map(), epoch: 0 }
+    state = { inFlight: new Map(), reservedNames: new Set(), epoch: 0 }
     storePendingCreates.set(store, state)
   }
   return state
@@ -542,8 +543,44 @@ async function executeCreateSandbox(
   origin: string,
   options: ControlHttpOptions,
 ): Promise<CreateOutcome> {
-  const { store, backend, edgeDomain } = options
   assertSupportedMakeRequest(body)
+  const pendingState = getStorePendingState(options.store)
+  const nameKey = body.name ? `${project}:${body.name}` : undefined
+  if (nameKey) {
+    if (pendingState.reservedNames.has(nameKey)) {
+      return {
+        status: StatusCodes.CONFLICT,
+        body: {
+          error: {
+            code: 'name_conflict',
+            message: `Sandbox name "${body.name}" is already in use`,
+          },
+        },
+      }
+    }
+    pendingState.reservedNames.add(nameKey)
+  }
+  try {
+    return await performCreateSandbox(
+      project,
+      body,
+      idempotency,
+      origin,
+      options,
+    )
+  } finally {
+    if (nameKey) pendingState.reservedNames.delete(nameKey)
+  }
+}
+
+async function performCreateSandbox(
+  project: string,
+  body: ExtendedMakeRequest,
+  idempotency: { key: string; fingerprint: string } | undefined,
+  origin: string,
+  options: ControlHttpOptions,
+): Promise<CreateOutcome> {
+  const { store, backend, edgeDomain } = options
 
   const secretKeys = Object.keys(body.secrets ?? {})
 
@@ -704,6 +741,28 @@ async function requireOwnedSandbox(
   return record
 }
 
+async function reconcileRuntimeState(
+  record: StoredSandbox,
+  store: ControlStore,
+  backend: CloudflareContainerBackend,
+): Promise<StoredSandbox> {
+  const live = await backend.inspect(record.id).catch(() => null)
+  if (
+    !live ||
+    live.generation !== record.generation ||
+    live.state === record.state
+  ) {
+    return record
+  }
+  const updated: StoredSandbox = {
+    ...record,
+    state: live.state,
+    updatedAt: new Date().toISOString(),
+  }
+  await store.putSandbox(updated)
+  return updated
+}
+
 export async function handleControlRequest(
   request: Request,
   options: ControlHttpOptions,
@@ -786,10 +845,14 @@ export async function handleControlRequest(
         }
       }
       if (reaped) await store.syncExpirationAlarm?.()
-      const list = active
+      const candidates = active
         .filter((item) => !nameFilter || item.name === nameFilter)
-        .filter((item) => !stateFilter || item.state === stateFilter)
         .filter((item) => labelsMatch(item.labels, parsedLabels))
+      const refreshed = await Promise.all(
+        candidates.map((item) => reconcileRuntimeState(item, store, backend)),
+      )
+      const list = refreshed
+        .filter((item) => !stateFilter || item.state === stateFilter)
         .map((item) => toView(item, origin, edgeDomain))
       return Response.json({ sandboxes: list })
     }
@@ -821,6 +884,7 @@ export async function handleControlRequest(
     let record = await requireOwnedSandbox(store, backend, id, project)
 
     if (method === 'GET' && !action && !deleteSnapId && !dataOp) {
+      record = await reconcileRuntimeState(record, store, backend)
       return Response.json(toView(record, origin, edgeDomain))
     }
 

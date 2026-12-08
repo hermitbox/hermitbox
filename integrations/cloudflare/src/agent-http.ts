@@ -328,6 +328,9 @@ type ProcessStartBody = {
   env?: Record<string, string>
   timeout?: number | null
   stdin?: boolean
+  pty?: boolean
+  rows?: number | null
+  cols?: number | null
 }
 
 async function processFingerprint(body: ProcessStartBody): Promise<string> {
@@ -340,6 +343,9 @@ async function processFingerprint(body: ProcessStartBody): Promise<string> {
     env: sortedEnv,
     timeout: body.timeout ?? null,
     stdin: Boolean(body.stdin),
+    pty: Boolean(body.pty),
+    rows: body.rows ?? null,
+    cols: body.cols ?? null,
   }
   const digest = await crypto.subtle.digest(
     'SHA-256',
@@ -413,6 +419,15 @@ export async function handleAgentRequest(
         }
       }
 
+      if (body.pty || body.rows != null || body.cols != null) {
+        throw new ContainerBackendError(
+          'unsupported_capability',
+          'Interactive PTY terminals are not supported on the Cloudflare container backend',
+          'pty',
+          'Run commands with piped stdin/stdout via box.run() or box.spawn({ stdin: true }), or use a Hermitbox Linux host for interactive PTY sessions.',
+        )
+      }
+
       if (body.stdin && !runtime.spawn) {
         throw new ContainerBackendError(
           'unsupported_capability',
@@ -463,6 +478,19 @@ export async function handleAgentRequest(
       }
       const started = await spawnTask
       return Response.json(started.view, { status: StatusCodes.OK })
+    }
+
+    if (
+      method === 'GET' &&
+      (path === '/_hermitbox/terminal' ||
+        /^\/_hermitbox\/processes\/[^/]+\/terminal$/.test(path))
+    ) {
+      throw new ContainerBackendError(
+        'unsupported_capability',
+        'Interactive PTY terminals are not supported on the Cloudflare container backend',
+        'pty',
+        'Run commands with piped stdin/stdout via box.run() or box.spawn({ stdin: true }), or use a Hermitbox Linux host for interactive PTY sessions.',
+      )
     }
 
     if (method === 'GET' && path === '/_hermitbox/processes') {

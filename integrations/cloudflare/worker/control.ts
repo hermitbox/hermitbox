@@ -50,6 +50,8 @@ export class HermitboxControl extends DurableObject<
         updated_at TEXT NOT NULL,
         data TEXT NOT NULL
       );
+      CREATE UNIQUE INDEX IF NOT EXISTS sandboxes_project_name_uniq
+        ON sandboxes (project, name) WHERE name IS NOT NULL;
       CREATE TABLE IF NOT EXISTS snapshots (
         id TEXT PRIMARY KEY,
         sandbox TEXT NOT NULL,

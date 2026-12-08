@@ -98,7 +98,7 @@ export const CLOUDFLARE_CAPABILITIES: ContainerBackendCapabilities = {
   egress: 'hostname-proxy',
   snapshots: 'directory-backup',
   exec: true,
-  pty: true,
+  pty: false,
   tcpPorts: true,
   inactivitySleep: true,
 }

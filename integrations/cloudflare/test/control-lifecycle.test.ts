@@ -14,6 +14,7 @@ import type { ContainerInspection } from 'hermitbox/backend'
 import { StatusCodes } from 'http-status-codes'
 import { SDK_DEFAULTS } from '../../../sdk/typescript/src/generated/defaults.ts'
 import {
+  CLOUDFLARE_CAPABILITIES,
   CloudflareContainerBackend,
   type CloudflareContainerHost,
   type CloudflareInstanceTypeName,
@@ -624,5 +625,177 @@ describe('Cloudflare control and agent edge cases', () => {
       expect(err.error.code).toBe(item.code)
     }
     expect(harness.bootStartCount()).toBe(0)
+  })
+
+  test('refuses PTY requests and advertises pty: false', async () => {
+    expect(CLOUDFLARE_CAPABILITIES.pty).toBe(false)
+
+    let execCalled = false
+    let spawnCalled = false
+    const runtime = {
+      exec: async () => {
+        execCalled = true
+        return {
+          code: 0,
+          stdout: '',
+          stderr: '',
+          timedOut: false,
+          killed: false,
+          durationMs: 1,
+        }
+      },
+      spawn: async () => {
+        spawnCalled = true
+        return {
+          pid: 1,
+          promise: Promise.resolve({
+            code: 0,
+            stdout: '',
+            stderr: '',
+            timedOut: false,
+            killed: false,
+            durationMs: 1,
+          }),
+          signal: async () => undefined,
+        }
+      },
+      files: noopFiles,
+    }
+
+    for (const body of [
+      { command: ['sh'], pty: true },
+      { command: ['sh'], rows: 24, cols: 80 },
+    ]) {
+      const res = await handleAgentRequest(
+        new Request('https://cf.example/_hermitbox/processes', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        }),
+        runtime,
+        new ProcessRegistry(),
+      )
+      expect(res.status).toBe(StatusCodes.UNPROCESSABLE_ENTITY)
+      const err = (await res.json()) as {
+        error: { code: string; message: string }
+      }
+      expect(err.error.code).toBe('unsupported_capability')
+      expect(err.error.message).toMatch(/PTY/)
+    }
+    expect(execCalled).toBe(false)
+    expect(spawnCalled).toBe(false)
+
+    for (const termPath of [
+      '/_hermitbox/terminal',
+      '/_hermitbox/processes/p1/terminal',
+    ]) {
+      const res = await handleAgentRequest(
+        new Request(`https://cf.example${termPath}`),
+        runtime,
+        new ProcessRegistry(),
+      )
+      expect(res.status).toBe(StatusCodes.UNPROCESSABLE_ENTITY)
+      const err = (await res.json()) as {
+        error: { code: string; message: string }
+      }
+      expect(err.error.code).toBe('unsupported_capability')
+      expect(err.error.message).toMatch(/PTY/)
+    }
+  })
+
+  test('reserves sandbox names before startup and releases on failure', async () => {
+    let delayStart = true
+    let markEntered: () => void = () => undefined
+    const enteredBoot = new Promise<void>((resolve) => {
+      markEntered = resolve
+    })
+    let releaseBoot: () => void = () => undefined
+    const bootGate = new Promise<void>((resolve) => {
+      releaseBoot = resolve
+    })
+    const harness = createMinimalControlHarness({
+      onStart: async () => {
+        if (!delayStart) return
+        markEntered()
+        await bootGate
+      },
+    })
+
+    const reqA = harness.request(
+      '/v1/sandboxes',
+      { image: 'node', name: 'unique-box' },
+      'key-a',
+    )
+    await enteredBoot
+    const reqB = harness.request(
+      '/v1/sandboxes',
+      { image: 'node', name: 'unique-box' },
+      'key-b',
+    )
+    releaseBoot()
+    delayStart = false
+
+    const [resA, resB] = await Promise.all([reqA, reqB])
+    expect(resA.status).toBe(StatusCodes.CREATED)
+    expect(resB.status).toBe(StatusCodes.CONFLICT)
+    expect(
+      ((await resB.json()) as { error: { code: string } }).error.code,
+    ).toBe('name_conflict')
+    expect(harness.bootStartCount()).toBe(1)
+    expect(harness.sandboxes.size).toBe(1)
+
+    let failPort = true
+    const releaseHarness = createMinimalControlHarness({
+      onWaitForPorts: async () => {
+        if (failPort) throw new Error('port failed')
+      },
+    })
+    const failed = await releaseHarness.request('/v1/sandboxes', {
+      image: 'node',
+      name: 'reusable-name',
+      ports: [{ name: 'web', port: 8080, audience: 'public' }],
+    })
+    expect(failed.status).toBe(StatusCodes.INTERNAL_SERVER_ERROR)
+
+    failPort = false
+    const succeeded = await releaseHarness.request('/v1/sandboxes', {
+      image: 'node',
+      name: 'reusable-name',
+      ports: [{ name: 'web', port: 8080, audience: 'public' }],
+    })
+    expect(succeeded.status).toBe(StatusCodes.CREATED)
+    expect(releaseHarness.sandboxes.size).toBe(1)
+  })
+
+  test('reconciles runtime state on GET and list requests after container exit', async () => {
+    const harness = createMinimalControlHarness()
+    const created = await harness.request('/v1/sandboxes', { image: 'node' })
+    expect(created.status).toBe(StatusCodes.CREATED)
+    const { id } = (await created.json()) as { id: string }
+
+    const inspection = harness.inspections.get(id)
+    expect(inspection).toBeDefined()
+    if (inspection) {
+      harness.inspections.set(id, { ...inspection, state: 'stopped' })
+    }
+
+    const gotRes = await harness.get(`/v1/sandboxes/${id}`)
+    expect(gotRes.status).toBe(StatusCodes.OK)
+    expect(((await gotRes.json()) as { state: string }).state).toBe('stopped')
+    expect(harness.sandboxes.get(id)?.state).toBe('stopped')
+
+    const stoppedList = await harness.get('/v1/sandboxes?state=stopped')
+    expect(stoppedList.status).toBe(StatusCodes.OK)
+    expect(
+      ((await stoppedList.json()) as { sandboxes: Array<{ id: string }> })
+        .sandboxes,
+    ).toHaveLength(1)
+
+    const runningList = await harness.get('/v1/sandboxes?state=running')
+    expect(runningList.status).toBe(StatusCodes.OK)
+    expect(
+      ((await runningList.json()) as { sandboxes: Array<{ id: string }> })
+        .sandboxes,
+    ).toHaveLength(0)
   })
 })
