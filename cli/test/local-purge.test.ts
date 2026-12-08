@@ -1,19 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** The user preset's files stay in its XDG directories, the lifecycle lock among them, and a
- * purge removes every one of them. */
+ * purge removes every one of them, and reports a shell profile it only took its PATH block out of
+ * as edited, not removed. */
 import { afterEach, expect, spyOn, test } from 'bun:test'
 import {
   existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
+  writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { HERMITBOX_VERSION } from '../../control/src/generated/release.ts'
 import { down } from '../src/down.ts'
 import { acquireLifecycle } from '../src/up-local-lock.ts'
+import { installProfiles } from '../src/up-local-profile.ts'
 import { writeInstallation } from '../src/up-local-record.ts'
 import * as locations from '../src/up-paths.ts'
 
@@ -46,7 +50,10 @@ for (const runtime of [undefined, '.cache'])
     try {
       for (const path of [paths.config, paths.data, paths.state, paths.runtime])
         mkdirSync(path, { recursive: true, mode: 0o700 })
+      const profile = join(home, '.profile')
+      writeFileSync(profile, 'export EDITOR=vi\n')
       writeInstallation({
+        profiles: installProfiles(paths, [], '/bin/sh'),
         version: HERMITBOX_VERSION,
         digest: 'a'.repeat(64),
         bundle: join(paths.data, 'releases/fixture'),
@@ -63,7 +70,11 @@ for (const runtime of [undefined, '.cache'])
       expect(existsSync(paths.operation)).toBe(true)
       const result = (await down(['--preset', 'user', '--purge'])) as {
         removed: string[]
+        edited?: string[]
       }
+      expect(result.removed).not.toContain(profile)
+      expect(result.edited).toEqual([profile])
+      expect(readFileSync(profile, 'utf8')).toBe('export EDITOR=vi\n')
       expect(result.removed).toContain(paths.operation)
       expect(result.removed).toContain(paths.runtime)
       for (const path of [paths.operation, paths.runtime, paths.config])
