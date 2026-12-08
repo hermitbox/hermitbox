@@ -43,7 +43,7 @@ $('c-life').textContent = `yours for ${lifetime}`
 $('limits').textContent =
   `Each URL gets one machine (${l.memoryMiB} MiB of memory, ${l.diskBytes / 1048576} MiB of disk, one CPU, no network) and may fork it into ${l.machinesPerSignIn - 1} more. ` +
   `A machine keeps ${l.snapshots} snapshots, runs its kernel at most ${minutes(l.awakeMs)} in all and sleeps after ${Math.round(l.idleMs / 1000)} seconds unused. ` +
-  `Everything is kept ${lifetime}, then deleted. Getting one takes a Turnstile check; the demo makes ${l.signInsPerHour} an hour, ${l.perAddress} per address.`
+  `Everything is kept ${lifetime}, then deleted. Getting one takes a check that you are a person; the demo makes ${l.signInsPerHour} an hour, ${l.perAddress} per address.`
 
 function kept() {
   try {
@@ -84,7 +84,7 @@ function show(mine) {
     `cursor://anysphere.cursor-deeplink/mcp/install?name=hermitbox&config=${btoa(JSON.stringify({ url }))}`
   $('vscode').href =
     `vscode:mcp/install?${encodeURIComponent(JSON.stringify({ name: 'hermitbox', type: 'http', url }))}`
-  $('s-fill').textContent = `${mine.name} · kept ${hours(l.lifetimeMs)} after its last use`
+  $('s-fill').textContent = mine.name
 }
 
 /** The widget of the last attempt: removed before the next, so a retry gets a fresh token. */
@@ -99,7 +99,7 @@ function turnstileToken() {
         sitekey: config.siteKey,
         appearance: 'interaction-only',
         callback: resolve,
-        'error-callback': () => reject(new Error('the Turnstile check failed')),
+        'error-callback': () => reject(new Error('the check that you are a person failed')),
       })
     }
     const wait = () => (window.turnstile ? go() : setTimeout(wait, 30))

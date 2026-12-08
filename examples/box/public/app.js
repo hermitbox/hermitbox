@@ -26,8 +26,8 @@ let ws
 let boxId = ''
 let last = {}
 let lastAt = 0
-let state = 'starting'
-let fillText = 'starting'
+let state = ''
+let fillText = ''
 let lastLine = ''
 let col0 = true
 let holding = true
@@ -151,9 +151,8 @@ function redraw() {
 function banner() {
   const until = last.expiresAt ? clock(last.expiresAt) : 'it is deleted'
   const lines = [
-    `${C.hi}Hermitbox box.${C.off} Linux 7.3.4 inside one Durable Object; its disk is SQLite rows.`,
-    `Stop typing for ${span(last.idleMs ?? 20000)} and it sleeps into SQLite. Your next key wakes it.`,
-    `Close the tab and come back: same machine until ${until}. Type ${C.hi}hbx help${C.off}.`,
+    `${C.hi}Your Linux computer.${C.off} Stop typing for ${span(last.idleMs ?? 20000)} and it sleeps; your next key wakes it.`,
+    `Close the tab and come back: the same machine is here until ${until}. Type ${C.hi}hbx help${C.off}.`,
   ]
   term.write(`\r\n${lines.map((l) => wrap(l)).join('\r\n')}\r\n\r\n`)
   col0 = true
@@ -208,10 +207,10 @@ function turnstileToken() {
         sitekey: config.siteKey,
         appearance: 'interaction-only',
         callback: resolve,
-        'error-callback': () => reject(new Error('the Turnstile check failed')),
+        'error-callback': () => reject(new Error('the check that you are a person failed')),
         'before-interactive-callback': () => {
           box.classList.add('shown')
-          log('info', 'Cloudflare asks for a check: bottom right')
+          log('info', 'One check that you are a person: bottom right')
         },
         'after-interactive-callback': () => {
           box.classList.remove('shown')
@@ -231,7 +230,6 @@ async function create() {
     log('fail', `${error.message}. Reload to try again.`)
     return setState('gone')
   }
-  log('ok', 'Passed Turnstile, invisibly', took(t))
   t = now()
   const answer = await fetch('/api/boxes', {
     method: 'POST',
@@ -246,7 +244,7 @@ async function create() {
   const l = config.limits
   log(
     'ok',
-    `Created Durable Object ${body.name}: 1 cpu, ${l.memoryMiB} MiB, ${mib(l.diskBytes)} of SQLite disk; kept ${lifetime()}`,
+    `Made your computer ${body.name}: 1 CPU, ${l.memoryMiB} MiB of memory, ${mib(l.diskBytes)} of disk; kept ${lifetime()}`,
     took(t),
   )
   remember(body.id)
@@ -255,7 +253,8 @@ async function create() {
 
 function connect(id) {
   boxId = id
-  $('s-name').textContent = `${nameOf(id)} · yours`
+  $('s-help').hidden = false
+  $('s-name').textContent = nameOf(id)
   const t = now()
   // A new machine boots as soon as the object takes the socket: time it from here.
   since = t
@@ -264,7 +263,7 @@ function connect(id) {
   ws.binaryType = 'arraybuffer'
   ws.onopen = () => {
     if (!reconnecting) {
-      log('ok', `Opened a hibernatable WebSocket to ${nameOf(id)}`, took(t))
+      log('ok', `Connected to ${nameOf(id)}`, took(t))
     }
     sendSize()
   }
@@ -299,7 +298,7 @@ function connect(id) {
 function expired() {
   log(
     'fail',
-    `${nameOf(boxId)} has ended (machines are kept ${lifetime()}); it and its SQLite rows are deleted. Reload for a new one.`,
+    `${nameOf(boxId)} has ended (machines are kept ${lifetime()}); it and its files are deleted. Reload for a new one.`,
   )
   remember('')
   setState('gone')
@@ -336,14 +335,14 @@ function onMessage(m) {
   if (m.state === 'awake' && m.how) {
     const t = took(since)
     if (m.how === 'booted') {
-      log('ok', `Booted Linux 7.3.4 in the object, ${m.memoryMiB} MiB`, t)
+      log('ok', `Booted Linux 7.3.4, ${m.memoryMiB} MiB`, t)
     } else {
       const where = m.evicted
-        ? 'the object had left memory and was started again'
-        : 'the object was still in memory'
+        ? "it had left the server's memory and was started again"
+        : "it was still in the server's memory"
       log(
         'ok',
-        `Woke on your key: restored ${mib(m.snapshotBytes)} from SQLite; ${where}`,
+        `Woke on your key: restored ${mib(m.snapshotBytes)} of memory from disk; ${where}`,
         t,
       )
       ws.send(JSON.stringify({ t: 'timing', ms: Math.round(now() - since) }))
@@ -361,7 +360,7 @@ function onMessage(m) {
   if (m.state === 'asleep' && m.slept) {
     log(
       'ok',
-      `Slept: ${mib(m.snapshotBytes)} of memory into SQLite, kernel stopped; nothing runs now`,
+      `Slept: saved ${mib(m.snapshotBytes)} of memory to disk; nothing runs now`,
       sleepSince ? took(sleepSince) : '',
     )
     redraw()
@@ -390,6 +389,7 @@ const TONE = {
 function setState(next) {
   state = next
   const el = $('s-state')
+  el.hidden = false
   el.textContent = next
   el.className = `seg ${TONE[next] ?? ''}`
   paint()
@@ -403,10 +403,12 @@ function paint() {
     last.awakeMs - last.awakeLeftMs + (state === 'awake' ? t - lastAt : 0)
   $('s-awake').textContent =
     `awake ${span(Math.min(used, last.awakeMs))}/${span(last.awakeMs)}`
+  $('s-awake').hidden = false
+  $('s-mem').hidden = false
   $('s-mem').textContent = `${last.memoryMiB}M`
-  $('s-snap').textContent = last.snapshotBytes
-    ? `snap ${short(last.snapshotBytes)}`
-    : 'snap -'
+  // A snapshot shows once there is one.
+  $('s-snap').hidden = !last.snapshotBytes
+  $('s-snap').textContent = `snap ${short(last.snapshotBytes ?? 0)}`
   $('s-name').title = last.expiresAt
     ? `deleted at ${clock(last.expiresAt)}`
     : ''
@@ -421,7 +423,7 @@ function paint() {
 }
 
 function help() {
-  log('info', 'a terminal on a Linux machine that lives in one Durable Object')
+  if (!col0) term.write('\r\n')
   term.write(
     `  ${C.hi}hbx help${C.off}    the machine's own verbs: sleep, stats, about\r\n` +
       `  ${C.hi}any key${C.off}     wakes it when it sleeps; its [  OK  ] line says how long that took\r\n` +

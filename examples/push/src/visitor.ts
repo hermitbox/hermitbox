@@ -186,14 +186,13 @@ const STYLE = [
   'gap:8px',
   'align-items:center',
   'padding:8px 12px',
-  'border-radius:8px',
+  'border:1px solid #333',
   'background:#111',
   'color:#eee',
   'font:13px/1.4 system-ui,sans-serif',
-  'box-shadow:0 2px 12px rgba(0,0,0,.3)',
 ].join(';')
 const BUTTON =
-  'font:inherit;padding:4px 10px;border:1px solid #555;border-radius:6px;background:#222;color:#eee;cursor:pointer'
+  'font:inherit;padding:4px 10px;border:1px solid #555;border-radius:0;background:#222;color:#eee;cursor:pointer'
 
 function form(path: string, label: string) {
   return `<form method="post" action="${path}" style="margin:0"><button style="${BUTTON}">${label}</button></form>`
@@ -217,7 +216,7 @@ export function barText(bar: Bar) {
     if (bar.reason === 'full')
       return `All ${bar.cap} private copies are in use right now, so ${SHARED}`
     if (bar.reason === 'address')
-      return `Your address has made its copies for this hour, so ${SHARED}`
+      return `You have made your copies for this hour, so ${SHARED}`
     return `This version has no private copies, so ${SHARED}`
   }
   const others =

@@ -83,7 +83,7 @@ export async function askConsent(
     `<p class="hi">Hermitbox: a Linux machine for your agent.</p>
 <p><span class="hi">${name}</span>${domain} asks to use one. The sign-in goes back to <span class="hi">${html(what.redirectHost)}</span>.</p>
 ${loopback}
-<p>Approving makes a Linux machine in one Cloudflare Durable Object: ${limits.memoryMiB} MiB of memory, ${limits.diskBytes / 1048576} MiB of disk, no network. The client can run commands, read and write files, snapshot, rewind and fork it. It sleeps when unused and is deleted, with everything on it, ${limits.lifetimeMs / 3_600_000} hours after the client last uses it, and ${bounds(env).maxAgeDays} days after you approve at the latest.</p>
+<p>Approving makes a Linux machine for it: ${limits.memoryMiB} MiB of memory, ${limits.diskBytes / 1048576} MiB of disk, no network. The client can run commands, read and write files, snapshot, rewind and fork it. It sleeps when unused and is deleted, with everything on it, ${limits.lifetimeMs / 3_600_000} hours after the client last uses it, and ${bounds(env).maxAgeDays} days after you approve at the latest.</p>
 <form method="post" action="/authorize">
 <input type="hidden" name="handle" value="${html(handle)}">
 <div class="cf-turnstile" data-sitekey="${html(env.TURNSTILE_SITE_KEY)}" data-appearance="interaction-only" data-callback="ready"></div>

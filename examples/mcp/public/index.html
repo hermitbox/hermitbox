@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>hermitbox · mcp</title>
-<meta name="description" content="One MCP URL that gives your agent a Linux machine in a Cloudflare Durable Object: run, read, write, snapshot, rewind and fork. It sleeps when unused and wakes on the next tool call.">
+<meta name="description" content="One MCP URL that gives your AI agent its own Linux computer: run, read, write, snapshot, rewind and fork. It sleeps when unused and wakes on the next tool call.">
 <meta name="theme-color" content="#0a0a0a">
 <link rel="stylesheet" href="/console.css">
 <style>
@@ -93,9 +93,9 @@
 
 <section id="how" hidden>
 <h2>How it works</h2>
-<p>This page runs on Cloudflare. Your URL leads to a Durable Object, a small server with its own database, made for you alone, with a Linux computer inside it. Your agent drives that computer through MCP: it runs commands, reads and writes files, and can snapshot it, rewind it or fork it. When no tool has used it for 20 seconds, the computer saves its memory into the database and stops; the next call wakes it with its files and running programs as they were. This page runs no model; your agent brings its own.</p>
+<p>Your URL leads to a Linux computer made for you alone, running on Cloudflare in a Durable Object. Your agent drives it through MCP: it runs commands, reads and writes files, and can snapshot it, rewind it or fork it. When no tool has used it for 20 seconds, the computer saves its memory to disk and stops; the next call wakes it with its files and running programs as they were. This page runs no model; your agent brings its own.</p>
 <h2>The tools</h2>
-<p>The Hermitbox SDK's sandbox tools: <span class="hi">sandbox_run</span>, <span class="hi">sandbox_read</span>, <span class="hi">sandbox_write</span>, <span class="hi">sandbox_snapshot</span>, <span class="hi">sandbox_rewind</span>, <span class="hi">sandbox_fork</span>, <span class="hi">sandbox_sleep</span>, <span class="hi">sandbox_wake</span> and <span class="hi">sandbox_list</span>.</p>
+<p>Your agent sees these tools: <span class="hi">sandbox_run</span>, <span class="hi">sandbox_read</span>, <span class="hi">sandbox_write</span>, <span class="hi">sandbox_snapshot</span>, <span class="hi">sandbox_rewind</span>, <span class="hi">sandbox_fork</span>, <span class="hi">sandbox_sleep</span>, <span class="hi">sandbox_wake</span> and <span class="hi">sandbox_list</span>.</p>
 
 <h2>The same on a machine you own</h2>
 <p class="dim">With Hermitbox on a Linux machine you own, your agent gets sandboxes with real isolation over the same kind of MCP connection:</p>
@@ -115,7 +115,7 @@ claude mcp add hermitbox -- "$(command -v hermitbox)" mcp</pre>
 <footer class="status">
   <span class="mark">hermitbox</span>
   <span class="seg">mcp</span>
-  <span class="fill" id="s-fill">a Linux machine for your agent</span>
+  <span class="fill" id="s-fill"></span>
   <button type="button" id="s-how">how it works</button>
   <a class="seg" href="https://github.com/hermitbox/hermitbox/tree/main/examples/mcp" style="border-right:0">source</a>
 </footer>

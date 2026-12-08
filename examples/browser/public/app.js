@@ -56,14 +56,18 @@ function note(text, error = false) {
   $('note').className = error ? 'note err' : 'note'
 }
 
+/** The status line says only what is true of a browser that exists; the
+ * day's page budget shows once it is running low. */
 function paintStatus() {
-  if (state) {
-    $('s-name').textContent = `${state.name} · yours`
-    $('s-kept').textContent = `${state.visits.length} pages kept`
-    $('s-fill').textContent =
-      `${state.pagesLeftThisHour} pages left this hour · deleted ${span(l.lifetimeMs)} after your last use`
-  }
-  $('s-day').textContent = `${config.pagesLeftToday} of ${l.pagesPerDay} left today`
+  if (!state) return
+  $('s-name').textContent = state.name
+  $('s-kept').hidden = false
+  $('s-kept').textContent = `${state.visits.length} pages kept`
+  $('s-fill').textContent =
+    `${state.pagesLeftThisHour} pages left this hour · deleted ${span(l.lifetimeMs)} after your last use`
+  const low = config.pagesLeftToday < l.pagesPerDay / 5
+  $('s-day').hidden = !low
+  $('s-day').textContent = `${config.pagesLeftToday} pages left today`
 }
 
 function show(visit) {
@@ -141,7 +145,7 @@ $('go-form').onsubmit = async (event) => {
   const tick = setInterval(
     () =>
       note(
-        `loading ${typed} in the engine · ${seconds(performance.now() - started)}`,
+        `loading ${typed} · ${seconds(performance.now() - started)}`,
       ),
     100,
   )
@@ -177,7 +181,7 @@ function turnstileToken() {
         sitekey: config.siteKey,
         appearance: 'interaction-only',
         callback: resolve,
-        'error-callback': () => reject(new Error('the Turnstile check failed')),
+        'error-callback': () => reject(new Error('the check that you are a person failed')),
         'before-interactive-callback': () => box.classList.add('shown'),
         'after-interactive-callback': () => box.classList.remove('shown'),
       })
@@ -189,7 +193,7 @@ function turnstileToken() {
 
 /** Makes the visitor's browser; false, with the reason shown, when it can't. */
 async function create() {
-  note('checking that you are a person (Turnstile)')
+  note('checking that you are a person')
   let token
   try {
     token = await turnstileToken()
@@ -219,7 +223,7 @@ async function create() {
   remember(id)
   await refresh()
   note(
-    `Created Durable Object ${body.name} in ${Math.round(performance.now() - t)} ms; kept ${lifetime()}. Type an address above.`,
+    `Your browser ${body.name} is ready, made in ${Math.round(performance.now() - t)} ms. It is kept ${lifetime()}.`,
   )
   ready()
   return true
@@ -270,7 +274,7 @@ if (recall) {
   if (found === true) {
     remember(id)
     note(
-      `Found your browser ${state.name}: made ${span(Date.now() - state.createdAt)} ago, ${state.visits.length} pages kept. Type an address above.`,
+      `Your browser ${state.name}, made ${span(Date.now() - state.createdAt)} ago, with ${state.visits.length} pages kept.`,
     )
     if (state.visits[0]) show(state.visits[0])
     ready()

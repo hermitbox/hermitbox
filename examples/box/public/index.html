@@ -4,17 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>hermitbox · box</title>
-<meta name="description" content="A Linux machine inside one Cloudflare Durable Object. Its disk is SQLite rows; it sleeps when you stop typing, wakes on your next key, and is still there when you come back.">
+<meta name="description" content="Your own Linux computer in a browser tab. It sleeps when you stop typing, wakes on your next key, and is still there when you come back.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="hermitbox · box">
-<meta property="og:description" content="Linux in a Durable Object: sleeps into SQLite when you stop typing, wakes on your next key, still there when you come back.">
+<meta property="og:description" content="Your own Linux computer in a browser tab. It sleeps when you stop typing, wakes on your next key, and is still there when you come back.">
 <meta property="og:url" content="https://box.hermitbox.dev/">
 <meta property="og:image" content="https://box.hermitbox.dev/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="hermitbox · box">
-<meta name="twitter:description" content="Linux in a Durable Object: sleeps into SQLite when you stop typing, wakes on your next key.">
+<meta name="twitter:description" content="Your own Linux computer in a browser tab. It sleeps when you stop typing and wakes on your next key.">
 <meta name="twitter:image" content="https://box.hermitbox.dev/og.png">
 <meta name="theme-color" content="#0a0a0a">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css">
@@ -60,6 +60,7 @@
   #ts { position: fixed; right: 10px; bottom: 32px; }
   #ts.shown { padding: 6px; background: var(--bg); border: 1px solid var(--line); }
   .status button { all: unset; cursor: pointer; padding: 0 10px; color: var(--dim); }
+  .status [hidden] { display: none; }
   .status button:hover, .status a:hover { color: var(--hi); }
 </style>
 </head>
@@ -82,8 +83,8 @@
   </div>
   <section id="how" hidden>
     <p class="hi">How it works</p>
-    <p>This page runs on Cloudflare. Your computer is a Durable Object, a small server with its own database, made for you alone. Inside it runs Linux built for WebAssembly, with <span id="c-mem">48</span> MiB of memory and its disk stored as rows in that database.</p>
-    <p>Twenty seconds after your last key, the computer saves its memory into the database and stops, and Cloudflare can take the object out of memory. Your next key starts it again from what it saved: the same shell, the same variables, the same files. Inside, <span class="hi">hbx</span> answers for the object: <span class="hi">hbx stats</span> shows its wakes, and <span class="hi">hbx browse</span> reads a web page through a second Worker that runs a browser engine.</p>
+    <p>Your computer is Linux compiled to WebAssembly, with <span id="c-mem">48</span> MiB of memory, running on Cloudflare in a Durable Object made for you alone. Its disk is stored in that object's database.</p>
+    <p>Twenty seconds after your last key, it saves its memory to that database and stops. Your next key starts it again from what it saved: the same shell, the same variables, the same files. Inside, <span class="hi">hbx stats</span> shows how often it woke and how long each wake took, and <span class="hi">hbx browse</span> reads a web page.</p>
     <p class="dim">The same with Hermitbox's TypeScript SDK, on a Linux machine you own:</p>
 <pre>import { Hermitbox } from 'hermitbox'
 
@@ -97,13 +98,13 @@ await box.run('cat note')  // the next command wakes it</pre>
 <footer class="status">
   <span class="mark">hermitbox</span>
   <span class="seg" id="s-name">box</span>
-  <span class="seg" id="s-state">starting</span>
-  <span class="seg" id="s-mem">48M</span>
-  <span class="seg wide" id="s-awake">awake 0s/180s</span>
-  <span class="seg wide" id="s-snap">snap -</span>
-  <span class="fill" id="s-fill">connecting</span>
+  <span class="seg" id="s-state" hidden></span>
+  <span class="seg" id="s-mem" hidden></span>
+  <span class="seg wide" id="s-awake" hidden></span>
+  <span class="seg wide" id="s-snap" hidden></span>
+  <span class="fill" id="s-fill"></span>
   <button type="button" id="s-code">how it works</button>
-  <button type="button" id="s-help">help</button>
+  <button type="button" id="s-help" hidden>help</button>
   <a class="seg" href="https://github.com/hermitbox/hermitbox/tree/main/examples/box" style="border-right:0">source</a>
 </footer>
 <div id="ts"></div>
