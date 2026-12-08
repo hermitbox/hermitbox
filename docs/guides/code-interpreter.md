@@ -178,8 +178,9 @@ kernel rather than letting its code carry on silently.
 The default timeout is 30 seconds, or the token's lower ceiling when a project sets one. The SDKs
 send a timeout only when you name one, so otherwise the agent's default applies.
 
-MCP tools `run_python` and `run_javascript` use these same contexts. They return image output as
-MCP image content, alongside the text events.
+The `run_python` and `run_javascript` tools of a sandbox's own
+[MCP endpoint](../reference/mcp.md#per-sandbox-mcp-endpoint) use these same contexts. They return
+image output as MCP image content, alongside the text events. `hermitbox mcp` doesn't offer them.
 
 ### Private channels
 

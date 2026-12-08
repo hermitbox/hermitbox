@@ -79,7 +79,7 @@ and the page says so.
    `vite-react` template needs, and previews on your own domain:
 
    ```sh
-   curl -fsSL https://hbx.sh | HERMITBOX_DOMAIN=<your domain> sh
+   curl -fsSL https://hbx.sh | sudo HERMITBOX_DOMAIN=<your domain> sh
    hermitbox doctor
    ```
 
