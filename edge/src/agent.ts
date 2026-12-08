@@ -4,6 +4,7 @@
 /** Compose route polling, TCP fronts and activity reporting. Only TLS, HTTP headers and raw bytes reach this service. */
 
 import { readFile } from 'node:fs/promises'
+import { setTimeout as pause } from 'node:timers/promises'
 import { StatusCodes } from 'http-status-codes'
 import { MINUTE_MS, SECOND_MS } from '../../control/src/durations.ts'
 import {
@@ -198,9 +199,9 @@ export async function startEdge(config: EdgeConfig = edgeConfig()) {
       return true
     },
   )
-  const pollOnce = async () => {
+  const pollOnce = async (waitMs = 0) => {
     try {
-      if (await poll.sync()) await poll.sync()
+      if (await poll.sync(waitMs)) await poll.sync(waitMs)
       metrics.version = poll.version
     } catch {
       metrics.count('poll_failures_total')
@@ -209,21 +210,24 @@ export async function startEdge(config: EdgeConfig = edgeConfig()) {
       metrics.count('refusals_total', key.split(' ')[0], count)
   }
   await pollOnce()
-  let polling = false
-  const timer = setInterval(() => {
-    if (polling) return
-    polling = true
-    void pollOnce()
-      .catch((error) =>
-        console.error(
-          'Edge poll loop failed',
-          error instanceof Error ? error.name : 'error',
-        ),
-      )
-      .finally(() => {
-        polling = false
-      })
-  }, SECOND_MS)
+  // A control plane that holds an ask until the list changes answers within a second, so the
+  // next ask goes at once and a change reaches the edge as it happens. Any other answer, a
+  // failure included, keeps asks a second apart, as an older control plane needs.
+  const asking = (async () => {
+    while (!abort.signal.aborted) {
+      const asked = Date.now()
+      await pollOnce(SECOND_MS)
+      if (!poll.waited)
+        await pause(Math.max(0, asked + SECOND_MS - Date.now()), undefined, {
+          signal: abort.signal,
+        }).catch(() => undefined)
+    }
+  })().catch((error) =>
+    console.error(
+      'Edge poll loop failed',
+      error instanceof Error ? error.name : 'error',
+    ),
+  )
   const refresh = setInterval(() => {
     for (const [id, route] of sessions) report(id, route, 'connect')
   }, MINUTE_MS / 2)
@@ -248,9 +252,9 @@ export async function startEdge(config: EdgeConfig = edgeConfig()) {
     listeners,
     status,
     stop: async () => {
-      clearInterval(timer)
       clearInterval(refresh)
       abort.abort()
+      await asking
       status.stop(true)
       agents.close()
       for (const c of table.connections) c.close()

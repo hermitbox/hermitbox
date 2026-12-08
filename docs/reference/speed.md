@@ -1,8 +1,32 @@
 # Interpreter and tool measurements
 
-How long a sandbox's tools take to answer: Python and JavaScript kernels, a browser, a desktop
-and SSH, each measured end to end. Every cohort here has 30 validated samples, and percentiles are
+How long a sandbox takes to start, wake, fork and restore, and how long its tools take to answer:
+Python and JavaScript kernels, a browser, a desktop and SSH, each measured end to end. Every cohort here has 30 validated samples, and percentiles are
 nearest-rank. Latency, memory and capacity for each tier as a whole are in [tiers.md](tiers.md).
+
+## Waiting for a sandbox
+
+Each row runs from a request through the TypeScript SDK and the public API to its first command's
+answer, as a person's code waits for it. One local installation under the user preset, `process`
+tier, on one x86_64 host with 4 vCPUs shared with other work and the node's state on a RAM-backed
+file system. Each row has n=30. Every sample checks its command's output and starts at a random
+point within a second, so the loop never falls into step with a timer.
+
+| Path | p50 ms | p95 ms |
+| --- | ---: | ---: |
+| Create to first command | 134.2 | 152.9 |
+| Wake through the API to first command | 91.2 | 108.5 |
+| Wake by a connection to an exposed port, to its answer | 37.4 | 51.8 |
+| The same, connecting the moment the sleep is answered | 55.2 | 62.8 |
+| Snapshot, fork, and the fork's first command | 231.7 | 268.0 |
+| Restore a snapshot to first command | 140.6 | 158.2 |
+
+Of a create, control and the node take about 70 ms and the first command 15 to 25 ms. The rest
+is the edge picking up the new route: the API answers once every edge can reach the sandbox, so
+the first connection never meets a stale route. Control holds the edge's route ask until a
+sandbox changes ([edge.md](edge.md)). Releases up to 0.3.4 had the edge ask once a second
+instead, which added 0 to 1,000 ms to every row: on the same host, 0.3.4 took 434.2 / 1,024.5 ms
+from create to first command and 433.3 / 1,050.6 ms from a wake to first command.
 
 ## Interpreter execution
 

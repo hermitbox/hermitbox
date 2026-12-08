@@ -19,6 +19,13 @@ full. A running sandbox shows as starting until every counted edge holds the fir
 names it running. Liveness rules leave out quiet or lagging edges and cap that wait at 15 seconds;
 they never fence a node or authorize failover. Route epochs fence edge connections separately.
 
+The edge asks control for its routes and offers to wait up to a second. Control holds an ask whose
+list the edge already has, and answers as soon as a sandbox in that control instance changes state.
+The edge then asks again at once, so a create, wake or fork reads as running as soon as the edge
+holds its route, not at the next whole second. A change made by another control instance reaches
+the edge when the held ask ends, within that second. An edge or control from before this keeps
+asking once a second.
+
 ## Measurements
 
 Measured on Linux against a TCP listener that accepts but never writes, with each client's

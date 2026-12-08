@@ -46,9 +46,10 @@ A sandbox reports one of these in `box.state`:
 
 ## Sleep and wake
 
-Sleep lets a sandbox wait without holding CPU, then carry on where it left off. In the
-[paired budget checks](../reference/tiers.md#paired-budget-checks), a suspended wake measured
-27.56 ms at p50 (n=30). A `vm` sandbox with one vCPU and 256 MiB woke with its memory in
+Sleep lets a sandbox wait without holding CPU, then carry on where it left off. On one local
+installation, a `process` sandbox woke through the public API and answered its first command in
+91.2 ms at p50 (n=30), and a connection to its exposed port woke it and had its answer in 37.4 ms
+([Waiting for a sandbox](../reference/speed.md#waiting-for-a-sandbox)). A `vm` sandbox with one vCPU and 256 MiB woke with its memory in
 220.05 ms at p50, its process still running
 ([Memory sleep and wake](../reference/tiers.md#memory-sleep-and-wake)).
 

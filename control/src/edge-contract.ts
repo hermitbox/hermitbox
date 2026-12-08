@@ -6,7 +6,7 @@
 import { StatusCodes } from 'http-status-codes'
 
 import { z } from 'zod'
-import { EDGE_FEATURES_HEADER } from './edge-headers.ts'
+import { EDGE_FEATURES_HEADER, ROUTES_WAIT_HEADER } from './edge-headers.ts'
 import {
   EdgeRoute,
   EdgeRoutes,
@@ -62,6 +62,13 @@ export function edgeContract() {
                     in: 'header',
                     name: 'x-routes-held',
                     schema: { type: 'string' },
+                  },
+                  {
+                    in: 'header',
+                    name: ROUTES_WAIT_HEADER,
+                    schema: { type: 'string' },
+                    description:
+                      'Milliseconds the control plane may hold an ask for an unchanged list; it answers once the list changes and says back the wait it kept, at most one second.',
                   },
                   {
                     in: 'header',
