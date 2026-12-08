@@ -355,26 +355,49 @@ describe.skipIf(!hasDatabase)('fleet archive encryption', () => {
       requireArchiveEncryption: true,
       log: () => undefined,
     })
+    const fakeView = (
+      key: string,
+      epoch: number,
+      state: 'running' | 'stopped',
+    ) =>
+      ({
+        id: key,
+        epoch,
+        generation: 1,
+        supersededBy: null,
+        state,
+        changedAt: new Date().toISOString(),
+        ports: [],
+      }) as unknown as WorkloadView
     const mockApi = {
-      view: async () =>
-        ({ state: 'running', ports: [] }) as unknown as WorkloadView,
-      put: async () =>
+      view: async (_node: { id: string }, key: string) =>
+        fakeView(key, 1, 'running'),
+      put: async (
+        _node: { id: string },
+        key: string,
+        _spec: RuntimeSpec,
+        epoch: number,
+      ) =>
         ({
           outcome: 'created',
           restarted: false,
-          workload: { ports: [] },
+          workload: fakeView(key, epoch, 'stopped'),
         }) as unknown as EnsureResponse,
       power: async (
         node: { id: string },
-        _key: string,
-        _epoch: number,
+        key: string,
+        epoch: number,
         action: string,
       ) => {
         if (action === 'stop') stopCalls.push(node.id)
         return {
           changed: true,
           forced: false,
-          workload: { ports: [] } as unknown as EnsureResponse['workload'],
+          workload: fakeView(
+            key,
+            epoch,
+            action === 'stop' ? 'stopped' : 'running',
+          ) as unknown as EnsureResponse['workload'],
         }
       },
       restore: async (
@@ -394,10 +417,14 @@ describe.skipIf(!hasDatabase)('fleet archive encryption', () => {
           unpackedBytes: 1,
         }
       },
-      fence: async () => ({
+      fence: async (_node: { id: string }, key: string, epoch: number) => ({
         changed: true,
         stopped: true,
-        workload: { ports: [] } as unknown as EnsureResponse['workload'],
+        workload: fakeView(
+          key,
+          epoch,
+          'stopped',
+        ) as unknown as EnsureResponse['workload'],
       }),
       deleteWithData: async () => ({
         data: 'absent' as const,
