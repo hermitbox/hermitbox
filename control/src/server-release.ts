@@ -2,6 +2,7 @@
 /** Server release asset names and the exact bytes signed separately for each version and machine. */
 import { RELEASE_MACHINES, releaseAsset } from './bundle-release.ts'
 import { BOOTSTRAP_SIGNATURE_ASSET } from './join-bootstrap.ts'
+import { isReleaseVersion } from './release-version.ts'
 
 /** The process tier's namespace helper, unpacked beside hermitbox-agent (deploy/namespace-archive.sh). */
 export const NAMESPACE_HELPER_ASSET = 'hermitbox-namespaces.tar.gz'
@@ -36,10 +37,7 @@ export function serverManifest(
   arch: string,
   hashes: ReadonlyMap<string, string>,
 ) {
-  if (
-    !/^\d+\.\d+\.\d+$/.test(version) ||
-    !Object.hasOwn(RELEASE_MACHINES, arch)
-  )
+  if (!isReleaseVersion(version) || !Object.hasOwn(RELEASE_MACHINES, arch))
     throw new Error('Invalid server asset release version or architecture')
   const required = RELEASE_FILES.map((name) => releaseAsset(name, arch))
   const optional = OPTIONAL_RELEASE_FILES.map((name) =>

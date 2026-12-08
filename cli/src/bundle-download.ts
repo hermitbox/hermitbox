@@ -25,11 +25,20 @@ import { HOST_BUNDLE } from '../../control/src/bundle-release.ts'
 import { MINUTE_MS, SECOND_MS } from '../../control/src/durations.ts'
 import { HERMITBOX_VERSION } from '../../control/src/generated/release.ts'
 import {
+  compareReleaseVersion,
+  isNightlyVersion,
+  isReleaseVersion,
+  newerRelease,
+  type ReleaseChannel,
+} from '../../control/src/release-version.ts'
+import {
   formatBytes,
   formatDuration,
   type Progress,
   streamProgress,
 } from './progress.ts'
+
+export { newerRelease, type ReleaseChannel }
 
 // A staging budget, not an expected artifact size. Signed release contents determine extraction.
 export const MAX_RELEASE_ASSET_BYTES = 1024 ** 3
@@ -37,27 +46,58 @@ export const MAX_MANIFEST_BYTES = 64 * 1024
 export const releaseBase = () =>
   process.env.HERMITBOX_RELEASE_BASE_URL ??
   `https://github.com/hermitbox/hermitbox/releases/download/v${HERMITBOX_VERSION}`
-/** Whether release `candidate` comes after release `current`; both are `major.minor.patch`. */
-export function newerRelease(candidate: string, current: string) {
-  const [next, now] = [candidate, current].map((version) =>
-    version.split('.').map(Number),
-  )
-  for (const [index, part] of (next ?? []).entries()) {
-    const other = now?.[index] ?? 0
-    if (part !== other) return part > other
-  }
-  return false
-}
-export async function selectedRelease(upgrading: boolean, source?: string) {
+export async function selectedRelease(
+  upgrading: boolean,
+  source?: string,
+  channel: ReleaseChannel = 'stable',
+) {
   if (source || !upgrading || process.env.HERMITBOX_RELEASE_BASE_URL) {
     const file = source && join(source, 'VERSION')
     const version =
       file && existsSync(file)
         ? readFileSync(file, 'utf8').trim()
         : HERMITBOX_VERSION
-    if (!/^\d+\.\d+\.\d+$/.test(version))
-      throw new Error('Invalid release version')
+    if (!isReleaseVersion(version)) throw new Error('Invalid release version')
     return { version, base: releaseBase() }
+  }
+  if (channel === 'nightly') {
+    const response = await fetch(
+      'https://api.github.com/repos/hermitbox/hermitbox/releases?per_page=30',
+      {
+        headers: { accept: 'application/vnd.github+json' },
+        signal: AbortSignal.timeout(MINUTE_MS),
+      },
+    )
+    if (!response.ok)
+      throw new Error(
+        'The latest nightly release could not be resolved; current state was kept',
+      )
+    const releases = (await response.json()) as Array<{
+      tag_name?: string
+      prerelease?: boolean
+      draft?: boolean
+    }>
+    const nightlies = releases
+      .filter((entry) => !entry.draft && entry.prerelease)
+      .map((entry) => /^v(.+)$/.exec(entry.tag_name ?? '')?.[1])
+      .filter((version): version is string =>
+        Boolean(version && isNightlyVersion(version)),
+      )
+    if (nightlies.length === 0)
+      throw new Error(
+        'No nightly release is published yet; current state was kept',
+      )
+    const stables = releases
+      .filter((entry) => !entry.draft && !entry.prerelease)
+      .map((entry) => /^v(\d+\.\d+\.\d+)$/.exec(entry.tag_name ?? '')?.[1])
+      .filter((version): version is string => Boolean(version))
+    const version = [...nightlies, ...stables].sort((a, b) =>
+      compareReleaseVersion(b, a),
+    )[0] as string
+    return {
+      version,
+      base: `https://github.com/hermitbox/hermitbox/releases/download/v${version}`,
+    }
   }
   const response = await fetch(
     'https://api.github.com/repos/hermitbox/hermitbox/releases/latest',

@@ -13,6 +13,7 @@
     "@modelcontextprotocol/sdk": "1.32.2",
     "hermitbox": "workspace:*",
     "pg-gateway": "0.3.0-beta.4",
+    "semver": "7.8.6",
     "ws": "8.23.1",
     "zod": "4.6.7",
     "zod-to-json-schema": "3.25.2"

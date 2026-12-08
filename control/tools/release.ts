@@ -4,6 +4,7 @@
 /** Build the CLI/control/edge binaries and deterministic runtime assets for the same Cargo release. */
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { expectedPythonVersion } from '../src/release-version.ts'
 import { lockfileDrift } from './release-lockfiles.ts'
 
 const root = new URL('../../', import.meta.url).pathname
@@ -22,7 +23,7 @@ const rustSdkVersion = /^version = "([^"]+)"/m.exec(
 )?.[1]
 if (
   sdkVersion !== version ||
-  pythonVersion !== version ||
+  pythonVersion !== expectedPythonVersion(version) ||
   rustSdkVersion !== version
 )
   throw new Error('SDK versions must match Cargo.toml')

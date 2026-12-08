@@ -25,6 +25,7 @@ import { sql } from 'drizzle-orm'
 import { StatusCodes } from 'http-status-codes'
 import type { Queryable } from '../database.ts'
 import { MINUTE_S } from '../durations.ts'
+import { compareReleaseVersion, isReleaseVersion } from '../release-version.ts'
 import { event, exec, lock, one, rows } from '../sql.ts'
 import type { HeartbeatRequest, UpgradeOffer } from '../wire.ts'
 import { type NodeRow, Refused } from './node.ts'
@@ -32,23 +33,14 @@ import { type NodeRow, Refused } from './node.ts'
 /** How long an offered node has to download, restart, and beat healthy on the new version. */
 export const UPGRADE_TIMEOUT_SECONDS = 900
 
-type Version = [number, number, number]
-
-function parse(version: string | null | undefined): Version | null {
-  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(version ?? '')
-  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null
-}
-
-/** Whether `version` is older than `than`. A version that isn't `x.y.z` is never older. */
+/** Whether `version` is older than `than`. A version that isn't a valid release is never older. */
 export function isOlder(
   version: string | null | undefined,
   than: string,
 ): boolean {
-  const [a, b] = [parse(version), parse(than)]
-  if (a === null || b === null) return false
-  for (let i = 0; i < 3; i++)
-    if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) < (b[i] ?? 0)
-  return false
+  if (!version || !isReleaseVersion(version) || !isReleaseVersion(than))
+    return false
+  return compareReleaseVersion(version, than) < 0
 }
 
 /** The feature a node lists when it upgrades itself on an offer; one without is upgraded by hand. */

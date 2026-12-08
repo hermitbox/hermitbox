@@ -3,6 +3,7 @@
  * attempt ends on a stall, not on the transfer's length, and the next resumes with a Range
  * request. Also the progress lines. Not for signature or archive checks (bundle.test.ts). */
 import { expect, test } from 'bun:test'
+import { generateKeyPairSync } from 'node:crypto'
 import {
   existsSync,
   mkdtempSync,
@@ -14,14 +15,35 @@ import { createServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { getReasonPhrase, StatusCodes } from 'http-status-codes'
+import { bundleStatement } from '../../control/src/bundle-release.ts'
 import { SECOND_MS } from '../../control/src/durations.ts'
+import { HERMITBOX_VERSION } from '../../control/src/generated/release.ts'
+import { bootstrapStatement } from '../../control/src/join-bootstrap.ts'
+import {
+  RELEASE_KEY_TYPE,
+  signRelease,
+} from '../../control/src/release-signature.ts'
+import {
+  compareReleaseVersion,
+  expectedPythonVersion,
+  isNightlyVersion,
+  isReleaseVersion,
+} from '../../control/src/release-version.ts'
+import {
+  RELEASE_FILES,
+  serverManifest,
+} from '../../control/src/server-release.ts'
 import {
   DOWNLOAD_ATTEMPTS,
   type DownloadOptions,
   downloadReleaseAsset,
   newerRelease,
+  selectedRelease,
 } from '../src/bundle-download.ts'
+import { verifyBootstrapOffer } from '../src/join-trust.ts'
 import { quietProgress, streamProgress } from '../src/progress.ts'
+import { shouldSwitchFromNightly } from '../src/up-local.ts'
+import { upgrade } from '../src/upgrade.ts'
 
 const BODY = 'the whole release asset, in a number of pieces'
 /** A stall limit short enough for a test and long against loopback's latency. */
@@ -442,4 +464,202 @@ test('a release is newer by its first differing part, compared as numbers', () =
   expect(newerRelease('0.3.2', '0.3.2')).toBe(false)
   expect(newerRelease('0.3.2', '0.3.3')).toBe(false)
   expect(newerRelease('0.9.9', '0.10.0')).toBe(false)
+})
+
+test('SemVer prereleases sort nightlies strictly before their matching stable version', () => {
+  expect(isReleaseVersion('0.3.5-nightly.20261208.1')).toBe(true)
+  expect(isNightlyVersion('0.3.5-nightly.20261208.1')).toBe(true)
+  expect(isNightlyVersion('0.3.5')).toBe(false)
+  expect(isNightlyVersion('0.3.5-rc.1')).toBe(false)
+  for (const bad of [
+    '0.3.5-',
+    '0.3.5-01',
+    '0.3.5+1',
+    '03.5.0',
+    'v0.3.5',
+    ' 0.3.5',
+    'dev',
+  ]) {
+    expect(isReleaseVersion(bad)).toBe(false)
+  }
+  const ordered = [
+    '0.3.4',
+    '0.3.5-nightly.20261208.1',
+    '0.3.5-nightly.20261208.2',
+    '0.3.5',
+    '0.4.0-alpha.1',
+    '0.4.0-alpha.beta',
+    '0.4.0-rc.1',
+    '0.4.0',
+    '0.10.0',
+  ]
+  for (let i = 0; i < ordered.length - 1; i++) {
+    const older = ordered[i] as string
+    const newer = ordered[i + 1] as string
+    expect(newerRelease(newer, older)).toBe(true)
+    expect(newerRelease(older, newer)).toBe(false)
+    expect(compareReleaseVersion(older, older)).toBe(0)
+  }
+  expect(expectedPythonVersion('0.3.4')).toBe('0.3.4')
+  expect(expectedPythonVersion('0.3.5-nightly.20261208.1')).toBe(
+    '0.3.5.dev20261208000001',
+  )
+  expect(expectedPythonVersion('0.3.5-nightly.20261208.42')).toBe(
+    '0.3.5.dev20261208000042',
+  )
+})
+
+test('signed bundle, server, and bootstrap statements accept nightly SemVer versions', () => {
+  const nightly = '0.3.5-nightly.20261208.1'
+  const digest = 'ab'.repeat(32)
+  expect(bundleStatement(nightly, digest)).toBe(
+    `hermitbox host bundle\n${nightly}\n${digest}\n`,
+  )
+  const hashes = new Map(RELEASE_FILES.map((name) => [name, digest]))
+  expect(serverManifest(nightly, 'x64', hashes)).toContain(
+    `hermitbox server assets\n${nightly}\nx64\n`,
+  )
+  const statement = bootstrapStatement(nightly, digest)
+  expect(statement).toBe(`hermitbox join bootstrap\n${nightly}\n${digest}\n`)
+  const { privateKey, publicKey } = generateKeyPairSync(RELEASE_KEY_TYPE)
+  const [maj, min, pat] = HERMITBOX_VERSION.split('.').map(Number)
+  const newerNightly = `${maj}.${min}.${(pat ?? 0) + 1}-nightly.20261208.1`
+  const signature = signRelease(
+    privateKey,
+    Buffer.from(bootstrapStatement(newerNightly, digest)),
+  ).toString('hex')
+  const verified = verifyBootstrapOffer(
+    { version: newerNightly, sha256: digest, signature },
+    publicKey.export({ type: 'spki', format: 'pem' }).toString(),
+  )
+  expect(verified.version).toBe(newerNightly)
+})
+
+test('selectedRelease resolves nightly and stable channels against GitHub releases', async () => {
+  const realFetch = globalThis.fetch
+  const realBase = process.env.HERMITBOX_RELEASE_BASE_URL
+  delete process.env.HERMITBOX_RELEASE_BASE_URL
+  try {
+    let seenUrl = ''
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      seenUrl = typeof input === 'string' ? input : input.toString()
+      return new Response(
+        JSON.stringify([
+          {
+            tag_name: 'v0.3.6-nightly.20261208.1',
+            prerelease: true,
+            draft: true,
+          },
+          {
+            tag_name: 'v0.3.5-nightly.20261208.2',
+            prerelease: true,
+            draft: false,
+          },
+          {
+            tag_name: 'v0.3.5-nightly.20261208.1',
+            prerelease: true,
+            draft: false,
+          },
+          { tag_name: 'v0.3.4', prerelease: false, draft: false },
+        ]),
+        { status: StatusCodes.OK },
+      )
+    }) as unknown as typeof fetch
+    const picked = await selectedRelease(true, undefined, 'nightly')
+    expect(seenUrl).toBe(
+      'https://api.github.com/repos/hermitbox/hermitbox/releases?per_page=30',
+    )
+    expect(picked).toEqual({
+      version: '0.3.5-nightly.20261208.2',
+      base: 'https://github.com/hermitbox/hermitbox/releases/download/v0.3.5-nightly.20261208.2',
+    })
+
+    // A newer stable release supersedes older nightlies when on the nightly channel.
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify([
+          {
+            tag_name: 'v0.3.5-nightly.20261208.2',
+            prerelease: true,
+            draft: false,
+          },
+          { tag_name: 'v0.3.5', prerelease: false, draft: false },
+        ]),
+        { status: StatusCodes.OK },
+      )) as unknown as typeof fetch
+    const superseded = await selectedRelease(true, undefined, 'nightly')
+    expect(superseded.version).toBe('0.3.5')
+
+    // Missing nightly releases fail instead of falling back in silence.
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify([
+          { tag_name: 'v0.3.4', prerelease: false, draft: false },
+        ]),
+        { status: StatusCodes.OK },
+      )) as unknown as typeof fetch
+    await expect(selectedRelease(true, undefined, 'nightly')).rejects.toThrow(
+      'No nightly release is published yet',
+    )
+
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      seenUrl = typeof input === 'string' ? input : input.toString()
+      return new Response(JSON.stringify({ tag_name: 'v0.3.4' }), {
+        status: StatusCodes.OK,
+      })
+    }) as unknown as typeof fetch
+    const stable = await selectedRelease(true, undefined, 'stable')
+    expect(seenUrl).toBe(
+      'https://api.github.com/repos/hermitbox/hermitbox/releases/latest',
+    )
+    expect(stable.version).toBe('0.3.4')
+  } finally {
+    globalThis.fetch = realFetch
+    if (realBase !== undefined)
+      process.env.HERMITBOX_RELEASE_BASE_URL = realBase
+  }
+})
+
+test('upgrade validates --channel choices', async () => {
+  await expect(
+    upgrade(['--preset', 'user', '--channel', 'beta']),
+  ).rejects.toThrow('--channel must be stable or nightly')
+})
+
+test('shouldSwitchFromNightly preserves superseding stable enrollment on ordinary up', () => {
+  expect(
+    shouldSwitchFromNightly(
+      { version: '0.3.5', channel: 'nightly' },
+      '0.3.5',
+      undefined,
+    ),
+  ).toBe(false)
+  expect(
+    shouldSwitchFromNightly(
+      { version: '0.3.5', channel: 'nightly' },
+      '0.3.5',
+      'stable',
+    ),
+  ).toBe(true)
+  expect(
+    shouldSwitchFromNightly(
+      { version: '0.3.5-nightly.20261208.1', channel: 'nightly' },
+      '0.3.4',
+      undefined,
+    ),
+  ).toBe(true)
+  expect(
+    shouldSwitchFromNightly(
+      { version: '0.3.5', channel: 'nightly' },
+      '0.3.6',
+      undefined,
+    ),
+  ).toBe(true)
+  expect(
+    shouldSwitchFromNightly(
+      { version: '0.3.5-nightly.20261208.1', channel: 'nightly' },
+      '0.3.5-nightly.20261208.2',
+      undefined,
+    ),
+  ).toBe(false)
 })

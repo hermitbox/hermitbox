@@ -44,7 +44,12 @@ const checkout = (step: Step) => step.uses?.startsWith('actions/checkout@')
 const version = jobs.version
 const proof = version.steps.slice(0, version.steps.findIndex(checkout)).find((step) => step.id === 'proof')
 
-function check(event: 'workflow_dispatch' | 'workflow_run', runs: (typeof green)[], ref = 'refs/heads/main') {
+function check(
+  event: 'workflow_dispatch' | 'workflow_run',
+  runs: Array<Record<string, unknown>>,
+  ref = 'refs/heads/main',
+  channelInput = '',
+) {
   const dir = mkdtempSync(join(tmpdir(), 'hermitbox-release-check-'))
   try {
     const output = join(dir, 'output')
@@ -69,6 +74,7 @@ function check(event: 'workflow_dispatch' | 'workflow_run', runs: (typeof green)
         GITHUB_SHA: event === 'workflow_dispatch' ? selected : previous,
         GITHUB_REPOSITORY: repository.full_name,
         GITHUB_OUTPUT: output,
+        CHANNEL_INPUT: channelInput,
       },
     })
     return {
@@ -111,17 +117,21 @@ test('manual release refuses absent, stale or ineligible CI evidence', () => {
 test('manual release selects the exact commit with successful main push CI', () => {
   const result = check('workflow_dispatch', [green])
   expect(result.status).toBe(0)
-  expect(result.output).toBe(`sha=${selected}`)
+  expect(result.output).toBe(`sha=${selected}\nchannel=release`)
   expect(result.args).toContain(`repos/${repository.full_name}/actions/workflows/ci.yml/runs`)
   for (const filter of ['branch=main', 'event=push', `head_sha=${selected}`])
     expect(result.args).toContain(filter)
 })
 
 test('automatic release selects the successful triggering CI commit', () => {
-  expect(workflow.on.workflow_run).toEqual({ workflows: ['CI'], branches: ['main'], types: ['completed'] })
+  expect(workflow.on.workflow_run).toEqual({
+    workflows: ['CI', 'Nightly'],
+    branches: ['main'],
+    types: ['completed'],
+  })
   const result = check('workflow_run', [green])
   expect(result.status).toBe(0)
-  expect(result.output).toBe(`sha=${selected}`)
+  expect(result.output).toBe(`sha=${selected}\nchannel=release`)
   expect(result.args).toEqual([])
   for (const wrong of [
     { conclusion: 'failure' },
@@ -254,12 +264,25 @@ function versionStep(commits: string[], released = false) {
 test('only a commit that raises the version over its parent is a release', () => {
   expect(versionStep(['0.1.0'])).toContain('new=false')
   expect(versionStep(['0.1.0', '0.1.0'])).toContain('new=false')
-  expect(versionStep(['0.1.0', '0.2.0'])).toEqual(['version=0.2.0', 'new=true'])
+  expect(versionStep(['0.1.0', '0.2.0'])).toEqual([
+    'version=0.2.0',
+    'python_version=0.2.0',
+    'new=true',
+  ])
 })
 
 test('a dispatch publishes a published release to the registries alone', () => {
-  expect(versionStep(['0.1.0', '0.2.0'], true)).toEqual(['version=0.2.0', 'new=false', 'published=true'])
-  expect(versionStep(['0.1.0', '0.1.0'], true)).toEqual(['version=0.1.0', 'new=false'])
+  expect(versionStep(['0.1.0', '0.2.0'], true)).toEqual([
+    'version=0.2.0',
+    'python_version=0.2.0',
+    'new=false',
+    'published=true',
+  ])
+  expect(versionStep(['0.1.0', '0.1.0'], true)).toEqual([
+    'version=0.1.0',
+    'python_version=0.1.0',
+    'new=false',
+  ])
   const registries = jobs.registries
   expect(registries.if).toContain("needs.release.result == 'success'")
   expect(registries.if).toContain("github.event_name == 'workflow_dispatch' && needs.version.outputs.published == 'true'")
@@ -330,7 +353,12 @@ test('arm64 and x64 build in parallel, verify attested R2 build cache, and requi
   expect(releaseRuns).toContain('scripts/build-artifact-cache.py verify-binding')
 })
 
-function runNightlyCheck(event: 'workflow_dispatch' | 'workflow_run', urgentInput: string, checkExitCode: number) {
+function runNightlyCheck(
+  event: 'workflow_dispatch' | 'workflow_run',
+  urgentInput: string,
+  checkExitCode: number,
+  channel = '',
+) {
   const dir = mkdtempSync(join(tmpdir(), 'hermitbox-release-nightly-'))
   try {
     const output = join(dir, 'output')
@@ -353,6 +381,7 @@ function runNightlyCheck(event: 'workflow_dispatch' | 'workflow_run', urgentInpu
         CHECK_EXIT_CODE: String(checkExitCode),
         GITHUB_EVENT_NAME: event,
         URGENT_INPUT: urgentInput,
+        CHANNEL: channel,
         SHA: selected,
         GITHUB_OUTPUT: output,
         GITHUB_STEP_SUMMARY: summary,
@@ -369,7 +398,12 @@ function runNightlyCheck(event: 'workflow_dispatch' | 'workflow_run', urgentInpu
   }
 }
 
-function runPublish(event: 'workflow_dispatch' | 'workflow_run', nightlySkipped: string, urgentInput: string) {
+function runPublish(
+  event: 'workflow_dispatch' | 'workflow_run',
+  nightlySkipped: string,
+  urgentInput: string,
+  channel = '',
+) {
   const dir = mkdtempSync(join(tmpdir(), 'hermitbox-release-publish-'))
   try {
     const summary = join(dir, 'summary')
@@ -388,11 +422,12 @@ function runPublish(event: 'workflow_dispatch' | 'workflow_run', nightlySkipped:
         GITHUB_EVENT_NAME: event,
         NIGHTLY_SKIPPED: nightlySkipped,
         URGENT_INPUT: urgentInput,
+        CHANNEL: channel,
         GITHUB_REPOSITORY: repository.full_name,
         GITHUB_STEP_SUMMARY: summary,
         IMAGE: 'ghcr.io/hermitbox/hermitboxd',
         SHA: selected,
-        version: '0.2.12',
+        version: channel === 'nightly' ? '0.3.5-nightly.20261208.1' : '0.2.12',
         digest: `sha256:${'c'.repeat(64)}`,
       },
     })
@@ -497,5 +532,72 @@ test('urgent workflow_dispatch input is the only way around the Nightly check an
     const refused = runPublish(event, skipped, urgentValue)
     expect(refused.status, `${event}/${skipped}/${urgentValue}`).not.toBe(0)
     expect(refused.calls, `${event}/${skipped}/${urgentValue}`).toEqual([])
+  }
+})
+
+test('nightly workflow_run and dispatch select channel=nightly, skip crates.io, and keep production defaults', () => {
+  const nightlyRun = {
+    ...green,
+    path: '.github/workflows/nightly.yml',
+    event: 'schedule',
+  }
+  const autoSchedule = check('workflow_run', [nightlyRun])
+  expect(autoSchedule.status).toBe(0)
+  expect(autoSchedule.output).toBe(`sha=${selected}\nchannel=nightly`)
+
+  const autoDispatch = check('workflow_run', [{ ...nightlyRun, event: 'workflow_dispatch' }])
+  expect(autoDispatch.status).toBe(0)
+  expect(autoDispatch.output).toBe(`sha=${selected}\nchannel=nightly`)
+
+  for (const wrong of [
+    { event: 'push' },
+    { event: 'pull_request' },
+    { conclusion: 'failure' },
+    { head_branch: 'preview' },
+    { head_repository: { full_name: 'another/project' } },
+  ]) {
+    const rejected = check('workflow_run', [{ ...nightlyRun, ...wrong }])
+    expect(rejected.status, JSON.stringify(wrong)).not.toBe(0)
+    expect(rejected.output).toBe('')
+  }
+
+  const manual = check('workflow_dispatch', [nightlyRun], 'refs/heads/main', 'nightly')
+  expect(manual.status).toBe(0)
+  expect(manual.output).toBe(`sha=${selected}\nchannel=nightly`)
+  expect(manual.args).toContain(`repos/${repository.full_name}/actions/workflows/nightly.yml/runs`)
+
+  const invalidChannel = check('workflow_dispatch', [nightlyRun], 'refs/heads/main', 'beta')
+  expect(invalidChannel.status).not.toBe(0)
+  expect(invalidChannel.output).toBe('')
+
+  const nightlyGate = runNightlyCheck('workflow_run', '', 1, 'nightly')
+  expect(nightlyGate.status).toBe(0)
+  expect(nightlyGate.calls).toEqual([])
+  expect(nightlyGate.output).toBe('skipped=false')
+
+  const pre = runPublish('workflow_run', 'false', '', 'nightly')
+  expect(pre.status).toBe(0)
+  expect(pre.calls).toContain('--prerelease')
+  expect(pre.calls).toContain('--latest=false')
+  expect(pre.calls).not.toContain('--latest')
+
+  const relRuns = jobs.release.steps.map((s) => s.run ?? '').join('\n')
+  expect(relRuns).toContain('docker buildx imagetools create -t "$name:nightly"')
+  expect(relRuns).toContain('scripts/nightly-version.py stamp "$version"')
+
+  const tplRuns = jobs.templates.steps.map((s) => s.run ?? '').join('\n')
+  expect(tplRuns).toContain('local output=$1 name=$2')
+  expect(tplRuns).toContain('docker tag "$image" "$REGISTRY/$name:nightly"')
+
+  const docsRuns = jobs.docs.steps.map((s) => s.run ?? '').join('\n')
+  expect(docsRuns).toContain('tooling/infra/docs/releases.sh --nightly "$SHA" site/dist')
+  expect(docsRuns).toContain('--var "DEFAULT_VERSION:$NEWEST_VERSION"')
+  expect(docsRuns).toContain('nightly/ nightly/llms.txt')
+
+  const regRuns = jobs.registries.steps.map((s) => s.run ?? '').join('\n')
+  expect(regRuns).toContain('tag_args=(--tag nightly)')
+  expect(regRuns).toContain('hermitbox-$python_version-py3-none-any.whl')
+  for (const step of jobs.registries.steps.filter((s) => (s.name ?? '').toLowerCase().includes('crates.io') || (s.run ?? '').includes('crates'))) {
+    expect(step.if, step.name).toContain("needs.version.outputs.channel != 'nightly'")
   }
 })

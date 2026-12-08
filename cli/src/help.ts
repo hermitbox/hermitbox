@@ -470,17 +470,25 @@ const pages: Record<string, Page> = {
   },
   upgrade: {
     summary: 'Upgrade Hermitbox on this host to the newest signed release.',
-    usage: ['hermitbox upgrade [--preset <preset>] [--from-dir <dir>]'],
+    usage: [
+      'hermitbox upgrade [--preset <preset>] [--from-dir <dir>] [--channel <stable|nightly>]',
+    ],
     sections: [
       [
         'Options',
         [
           `--preset <preset>  Overrule the detected preset: ${or(LOCAL_PRESETS)}. On a server, run sudo hermitbox up --preset server instead`,
           '--from-dir <dir>  Upgrade from the release in this directory instead of downloading it',
+          '--channel <channel>  Release channel: stable or nightly (defaults to the installed channel)',
         ],
       ],
     ],
-    examples: ['hermitbox upgrade', 'hermitbox upgrade --from-dir ./release'],
+    examples: [
+      'hermitbox upgrade',
+      'hermitbox upgrade --channel nightly',
+      'hermitbox upgrade --channel stable',
+      'hermitbox upgrade --from-dir ./release',
+    ],
   },
   doctor: {
     summary:

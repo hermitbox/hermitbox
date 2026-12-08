@@ -10,7 +10,7 @@ import {
 } from './src/markdown.ts'
 import { checkSidebarIcons } from './src/tree-icons.ts'
 import { designAsset } from './tools/design.ts'
-import { address, base, version } from './tools/settings.ts'
+import { address, base, dirName } from './tools/settings.ts'
 
 // A newcomer's path first (introduction, getting started, concepts), then tasks, the
 // agents and frameworks Hermitbox plugs into, where to host it, and the reference.
@@ -22,6 +22,7 @@ const sidebar = [
     items: [
       { label: 'Quickstart', link: '/get-started/quickstart/' },
       { label: 'Install', link: '/get-started/install/' },
+      { label: 'Nightly channel', link: '/get-started/nightly/' },
       { label: 'Connect your agent', link: '/get-started/agents/' },
       {
         label: 'Connect from code',
@@ -194,7 +195,7 @@ checkSidebarIcons(sidebar)
 export default defineConfig({
   site: address.origin,
   base,
-  outDir: `./dist/v${version}`,
+  outDir: `./dist/${dirName}`,
   trailingSlash: 'always',
   build: { inlineStylesheets: 'always' },
   // Links load on hover, and the client router swaps only what changes between pages.

@@ -4,14 +4,19 @@
 
 /**
  * The installer at hbx.sh: `curl -fsSL https://hbx.sh | sh` runs the newest release's
- * install.sh, and `/v<version>` a pinned one. The script is the release's own asset on GitHub,
- * passed through byte for byte; this Worker adds nothing to it and verifies nothing itself (the
- * script verifies what it downloads). A browser is sent to the project instead of a shell script.
+ * install.sh, `/nightly` the newest nightly pre-release's, and `/v<version>` a pinned one. The
+ * script is the release's own asset on GitHub, passed through byte for byte; this Worker adds
+ * nothing to it and verifies nothing itself (the script verifies what it downloads). A browser is
+ * sent to the project instead of a shell script.
  *
  * Not for release binaries, the documentation or anything a user serves.
  */
 import { StatusCodes } from 'http-status-codes'
 import { MINUTE_S } from '../../../control/src/durations.ts'
+import {
+  compareReleaseVersion,
+  isNightlyVersion,
+} from '../../../control/src/release-version.ts'
 
 export const REPOSITORY = 'https://github.com/hermitbox/hermitbox'
 /** How long the edge keeps an answer for the newest release: a new release reaches users this fast. */
@@ -101,6 +106,50 @@ async function script(
   })
 }
 
+async function nightlyScript(method: string): Promise<Response> {
+  const init: RequestInit & { cf: Record<string, unknown> } = {
+    redirect: 'follow',
+    cf: {
+      cacheEverything: true,
+      cacheTtlByStatus: {
+        '200-299': LATEST_CACHE_S,
+        '400-599': 0,
+      },
+    },
+  }
+  let feed: Response
+  try {
+    feed = await fetch(`${REPOSITORY}/releases.atom`, init)
+  } catch {
+    return failed(method)
+  }
+  if (!feed.ok) return failed(method)
+  const atom = await feed.text()
+  const candidates = new Set<string>()
+  for (const match of atom.matchAll(/\/releases\/tag\/v([^"'<\s&]+)/g)) {
+    const candidate = match[1]
+    if (candidate && isNightlyVersion(candidate)) candidates.add(candidate)
+  }
+  const latest = [...candidates].sort((a, b) => compareReleaseVersion(b, a))[0]
+  if (!latest) {
+    return new Response(
+      method === 'HEAD' ? null : absent('there is no nightly release yet'),
+      {
+        headers: {
+          'content-type': SCRIPT,
+          'cache-control': `public, max-age=${MISSING_CACHE_S}`,
+        },
+      },
+    )
+  }
+  return script(
+    `${REPOSITORY}/releases/download/v${latest}/install.sh`,
+    `there is no release v${latest}`,
+    LATEST_CACHE_S,
+    method,
+  )
+}
+
 export default {
   async fetch(request: Request): Promise<Response> {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -118,6 +167,10 @@ export default {
         LATEST_CACHE_S,
         request.method,
       )
+    }
+    if (pathname === '/nightly' || pathname === '/nightly/install.sh') {
+      if (wantsPage(request)) return moved()
+      return nightlyScript(request.method)
     }
     const pinned = VERSION.exec(pathname)
     if (pinned) {

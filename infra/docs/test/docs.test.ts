@@ -6,6 +6,7 @@ import worker, {
   CURRENT,
   KEEP,
   LATEST,
+  NIGHTLY,
   PRODUCTION_HOST,
   REVALIDATE,
 } from '../src/index.ts'
@@ -18,6 +19,10 @@ const files: Record<string, string> = {
   [`${CURRENT}_astro/page.Ab12Cd34.js`]: 'export {}',
   [`${CURRENT}design-system/tokens.css`]: ':root {}',
   [`${CURRENT}design-system/fonts/DepartureMono-Regular.woff2`]: 'font',
+  [`${NIGHTLY}/`]: '<h1>nightly docs</h1>',
+  [`${NIGHTLY}/get-started/install/`]: '<h1>nightly install</h1>',
+  [`${NIGHTLY}/llms.txt`]: '# Hermitbox Nightly',
+  [`${NIGHTLY}/_astro/nightly.Ef56Gh78.js`]: 'export {}',
 }
 const env = {
   ASSETS: {
@@ -29,8 +34,12 @@ const env = {
     },
   },
 }
-const get = (path: string, host = 'hermitbox-docs.example.workers.dev') =>
-  worker.fetch(new Request(`https://${host}${path}`), env)
+const get = (
+  path: string,
+  host = 'hermitbox-docs.example.workers.dev',
+  overrides?: { DEFAULT_VERSION?: string },
+) =>
+  worker.fetch(new Request(`https://${host}${path}`), { ...env, ...overrides })
 
 test('an address without a version goes to the current version', async () => {
   for (const [path, location] of [
@@ -117,4 +126,56 @@ test('hashed and digest-pinned files are kept; pages are checked again', async (
   const missing = await get(`${CURRENT}_astro/gone.js`)
   expect(missing.status).toBe(StatusCodes.NOT_FOUND)
   expect(missing.headers.get('cache-control')).toBe(REVALIDATE)
+})
+test('nightly docs are served under /nightly/ with noindex while default and latest stay on stable', async () => {
+  const bare = await get(NIGHTLY, PRODUCTION_HOST)
+  expect(bare.status).toBe(StatusCodes.MOVED_TEMPORARILY)
+  expect(bare.headers.get('location')).toBe(`${NIGHTLY}/`)
+  expect(bare.headers.get('x-robots-tag')).toBe('noindex, nofollow')
+
+  const root = await get(`${NIGHTLY}/`, PRODUCTION_HOST)
+  expect(root.status).toBe(StatusCodes.OK)
+  expect(await root.text()).toBe('<h1>nightly docs</h1>')
+  expect(root.headers.get('x-robots-tag')).toBe('noindex, nofollow')
+  expect(root.headers.get('cache-control')).toBe(REVALIDATE)
+
+  const subpage = await get(`${NIGHTLY}/get-started/install/`, PRODUCTION_HOST)
+  expect(subpage.status).toBe(StatusCodes.OK)
+  expect(await subpage.text()).toBe('<h1>nightly install</h1>')
+  expect(subpage.headers.get('x-robots-tag')).toBe('noindex, nofollow')
+
+  const llms = await get(`${NIGHTLY}/llms.txt`, PRODUCTION_HOST)
+  expect(llms.status).toBe(StatusCodes.OK)
+  expect(await llms.text()).toBe('# Hermitbox Nightly')
+  expect(llms.headers.get('content-type')).toBe('text/plain; charset=utf-8')
+  expect(llms.headers.get('x-robots-tag')).toBe('noindex, nofollow')
+
+  const assetAnswer = await get(
+    `${NIGHTLY}/_astro/nightly.Ef56Gh78.js`,
+    PRODUCTION_HOST,
+  )
+  expect(assetAnswer.status).toBe(StatusCodes.OK)
+  expect(assetAnswer.headers.get('cache-control')).toBe(KEEP)
+  expect(assetAnswer.headers.get('x-robots-tag')).toBe('noindex, nofollow')
+
+  const missing = await get(`${NIGHTLY}/missing/`, PRODUCTION_HOST)
+  expect(missing.status).toBe(StatusCodes.NOT_FOUND)
+  expect(await missing.text()).toBe('<h1>missing</h1>')
+  expect(missing.headers.get('x-robots-tag')).toBe('noindex, nofollow')
+
+  files['/v0.3.4/'] = '<h1>0.3.4</h1>'
+  files['/v0.3.4/llms.txt'] = '# 0.3.4'
+  const pinnedRoot = await get('/', PRODUCTION_HOST, {
+    DEFAULT_VERSION: '0.3.4',
+  })
+  expect(pinnedRoot.status).toBe(StatusCodes.MOVED_TEMPORARILY)
+  expect(pinnedRoot.headers.get('location')).toBe('/v0.3.4/')
+  const pinnedLatest = await get(`${LATEST}/agents/`, PRODUCTION_HOST, {
+    DEFAULT_VERSION: '0.3.4',
+  })
+  expect(pinnedLatest.headers.get('location')).toBe('/v0.3.4/agents/')
+  const pinnedLlms = await get('/llms.txt', PRODUCTION_HOST, {
+    DEFAULT_VERSION: '0.3.4',
+  })
+  expect(await pinnedLlms.text()).toBe('# 0.3.4')
 })

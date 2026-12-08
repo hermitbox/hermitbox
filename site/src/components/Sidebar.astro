@@ -6,7 +6,7 @@
  * at the end of the row. A link outside any section (the introduction) is a top row of its own.
  * On a phone the drawer also holds the theme switch, which the header has no room for. */
 import ThemeSelect from 'virtual:starlight/components/ThemeSelect'
-import { base, version } from '../../tools/settings.ts'
+import { base, versionFooter } from '../../tools/settings.ts'
 import { hasCurrent, type SidebarEntry } from '../page.ts'
 import { groupIcons, linkRoute, pageIcon, treeIcon } from '../tree-icons.ts'
 import TreeList from './TreeList.astro'
@@ -28,7 +28,7 @@ const icon = (name: string | undefined) => {
     <TreeList entries={entry.entries} section={groupIcons[entry.label]} />
   </div>
 ))}
-<div class="hb-tree__foot">hermitbox {version} · AGPL-3.0<div class="hb-tree__theme"><ThemeSelect /></div></div>
+<div class="hb-tree__foot">hermitbox {versionFooter} · AGPL-3.0<div class="hb-tree__theme"><ThemeSelect /></div></div>
 <script>
   // The tree persists across page swaps, so its toggles are bound once, on the document, and the
   // current page (its coral icon and crab, its sections, the sections open around it) is marked

@@ -133,18 +133,17 @@ pub(crate) fn statement(version: &str, sha256: &str) -> Option<String> {
     })
 }
 
-/// `MAJOR.MINOR.PATCH`, the only versions hermitboxd releases, in the order they come.
-fn ordered(version: &str) -> Option<(u64, u64, u64)> {
-    let mut parts = version.split('.').map(|part| part.parse::<u64>().ok());
-    let found = (parts.next()??, parts.next()??, parts.next()??);
-    parts.next().is_none().then_some(found)
+/// SemVer 2.0.0 (`MAJOR.MINOR.PATCH[-PRERELEASE]`, no build metadata) in precedence order.
+fn parse_release_version(version: &str) -> Option<semver::Version> {
+    let parsed = semver::Version::parse(version).ok()?;
+    parsed.build.is_empty().then_some(parsed)
 }
 
 /// Whether a node that runs `from` installs `offer`: signed by one of `keys`, and not older than
 /// `from`. Says why not.
 pub(crate) fn check(offer: &UpgradeOffer, from: &str, keys: &ReleaseKeys) -> Result<(), String> {
     let to = &offer.version;
-    match (ordered(to), ordered(from)) {
+    match (parse_release_version(to), parse_release_version(from)) {
         (Some(offered), Some(running)) if offered < running => {
             return Err(format!(
                 "hermitboxd {to} is older than the {from} this node runs, and a node never goes back"
@@ -349,15 +348,48 @@ mod tests {
         let sha = "ab".repeat(32);
         let signed =
             |version: &str| offer(version, &sha, Some(test_signature(&key, version, &sha)));
-        for older in ["0.2.9", "0.1.10", "0.3.4"] {
+        for older in ["0.2.9", "0.1.10", "0.3.4", "0.3.5-nightly.20261208.2"] {
             let refused = check(&signed(older), "0.3.5", &keys).unwrap_err();
             assert!(refused.contains("never goes back"), "{refused}");
         }
-        for newer_or_same in ["0.3.5", "0.3.6", "0.10.0", "1.0.0"] {
+        for newer_or_same in [
+            "0.3.5",
+            "0.3.6",
+            "0.10.0",
+            "1.0.0",
+            "0.4.0-alpha.1",
+            "0.4.0-rc.1",
+        ] {
             check(&signed(newer_or_same), "0.3.5", &keys).unwrap();
         }
+        check(&signed("0.3.5-nightly.20261208.1"), "0.3.4", &keys).unwrap();
+        check(
+            &signed("0.3.5-nightly.20261208.2"),
+            "0.3.5-nightly.20261208.1",
+            &keys,
+        )
+        .unwrap();
+        check(&signed("0.3.5"), "0.3.5-nightly.20261208.2", &keys).unwrap();
+        check(&signed("0.4.0-alpha.beta"), "0.4.0-alpha.1", &keys).unwrap();
+        check(&signed("0.4.0-rc.1"), "0.4.0-alpha.beta", &keys).unwrap();
+        check(&signed("0.4.0"), "0.4.0-rc.1", &keys).unwrap();
+        let older_nightly = check(
+            &signed("0.3.5-nightly.20261208.1"),
+            "0.3.5-nightly.20261208.2",
+            &keys,
+        )
+        .unwrap_err();
+        assert!(older_nightly.contains("never goes back"), "{older_nightly}");
+        for malformed in ["0.4.0-", "0.4.0-01", "0.4.0+1", "v0.4.0", "dev"] {
+            assert!(
+                check(&signed(malformed), "0.3.5", &keys)
+                    .unwrap_err()
+                    .contains("can't be told apart"),
+                "expected refusal for {malformed}"
+            );
+        }
         assert!(
-            check(&signed("0.4.0-rc.1"), "0.3.5", &keys)
+            check(&offer(" 0.4.0", &sha, None), "0.3.5", &keys)
                 .unwrap_err()
                 .contains("can't be told apart")
         );
