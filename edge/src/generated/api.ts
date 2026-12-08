@@ -14,6 +14,8 @@ export interface paths {
                 header: {
                     "x-edge-id": string;
                     "x-routes-held"?: string;
+                    /** @description Milliseconds the control plane may hold an ask for an unchanged list; it answers once the list changes and says back the wait it kept, at most one second. */
+                    "x-routes-wait"?: string;
                     /** @description Comma-separated additive edge features; agent enables sandbox manifests, ssh-websocket and ssh-tcp advertise available SSH transports, and http-only reports no raw front. */
                     "x-hermitbox-edge-features"?: string;
                 };

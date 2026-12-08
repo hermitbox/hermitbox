@@ -3,6 +3,7 @@
 
 /** Edge-only authenticated routes mounted beside the public API on the private control listener. */
 import { timingSafeEqual } from 'node:crypto'
+import { setTimeout as pause } from 'node:timers/promises'
 import { Hono } from 'hono'
 import { StatusCodes } from 'http-status-codes'
 import { z } from 'zod'
@@ -11,8 +12,9 @@ import {
   EDGE_ID_HEADER,
   ROUTES_HELD_HEADER,
   ROUTES_VERSION_HEADER,
+  ROUTES_WAIT_HEADER,
 } from './edge-headers.ts'
-import { sawEdge } from './edge-routed.ts'
+import { ROUTES_GATHER_MS, ROUTES_WAIT_MS, sawEdge } from './edge-routed.ts'
 import {
   IdleHint,
   SessionEvent,
@@ -77,12 +79,35 @@ export function edgeApi(service: EdgeService, token?: string) {
       .map((value) => value.trim())
       .filter(Boolean)
     await sawEdge(service.db, c.get('edge'), version, features)
-    const list = await service.routes(
-      c.req.header(EDGE_FEATURES_HEADER)?.split(',').includes('agent'),
+    const agents = features.includes('agent'),
+      changes = service.boxes.routeChanges,
+      known = c.req.header('if-none-match'),
+      asked = Date.now()
+    let seen = changes.generation,
+      list = await service.routes(agents),
+      took = Date.now() - asked
+    const wait = Math.min(
+      Number(c.req.header(ROUTES_WAIT_HEADER)),
+      ROUTES_WAIT_MS,
     )
+    if (Number.isSafeInteger(wait) && wait > 0) {
+      // Held only while the edge already has this list. A change in this instance lists the
+      // routes again, after a pause as long as listing them took, so a burst costs one listing.
+      c.header(ROUTES_WAIT_HEADER, String(wait))
+      while (
+        known === `"${list.digest}"` &&
+        (await changes.after(seen, asked + wait, c.req.raw.signal))
+      ) {
+        await pause(Math.max(ROUTES_GATHER_MS, took))
+        seen = changes.generation
+        const listing = Date.now()
+        list = await service.routes(agents)
+        took = Date.now() - listing
+      }
+    }
     c.header(ROUTES_VERSION_HEADER, String(list.version))
     c.header('etag', `"${list.digest}"`)
-    if (c.req.header('if-none-match') === `"${list.digest}"`)
+    if (known === `"${list.digest}"`)
       return c.body(null, StatusCodes.NOT_MODIFIED)
     return c.json({ routes: list.routes })
   })

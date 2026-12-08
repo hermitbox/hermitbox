@@ -44,8 +44,8 @@ URL, or a desktop in your browser. You can also run the agent itself inside one:
   Root, Docker and KVM turn on stronger isolation where the host has them; none of them is needed
   to start.
 - **Idle boxes keep their files.** Sleep stops a sandbox's compute and keeps its files. The next
-  command, connection or API call wakes it, in
-  [28 ms at p50](reference/tiers.md#paired-budget-checks). A virtual machine can also sleep with
+  command, connection or API call wakes it: a connection has its answer in
+  [37 ms at p50](reference/speed.md#waiting-for-a-sandbox), a command in 91 ms. A virtual machine can also sleep with
   its memory, and the same process carries on after a
   [wake of 220 ms at p50](reference/tiers.md#memory-sleep-and-wake).
 - **The same start every time.** Templates and snapshots start each new sandbox in a known state,

@@ -263,9 +263,15 @@ a guest's own firewall.
 
 - **The process tier shares the host kernel.** A kernel escape from a process sandbox escapes its
   enclosing container. In the plain mode it has no PID, mount or network namespace.
-- **Shared-UID process sandboxes** (an ordinary-user install) share per-UID limits and can signal
-  each other and same-user services. Use them only for mutually trusted work; creation can require
-  `separate-users`.
+- **Shared-UID process sandboxes** (an ordinary-user install) share per-UID limits and the user's
+  supplementary groups, and can signal each other and same-user services. Use them only for
+  mutually trusted work; creation can require `separate-users`.
+- **Unix sockets outside a process sandbox** are refused by Landlock only from ABI 9 (`scoped`).
+  Below it the namespaced mode leaves the host's `/run`, `/var` and home directories out of the
+  sandbox (`masked`), and the plain mode doesn't (`none`): a shared-UID sandbox can then use any
+  socket its user can, Docker's included for a member of `docker`. The node announces which, and
+  `hermitbox doctor` names the sockets that control the host
+  ([process-tier.md](process-tier.md#unix-sockets)).
 - **Without kernel network policy,** Internet-enabled process sandboxes can dial the host's and
   neighbours' listeners, separate UIDs or not. An Internet-enabled process sandbox never has
   `private-network`.

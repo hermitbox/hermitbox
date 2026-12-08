@@ -12,7 +12,7 @@ pub const DEFAULT_ADDRESS_SPACE_MB: u64 = 8 * 1024 * 1024;
 mod filter;
 mod watchdog;
 use landlock::{
-    ABI, Access, AccessFs, AccessNet, CompatLevel, Compatible, Ruleset, RulesetAttr,
+    ABI, Access, AccessFs, AccessNet, BitFlags, CompatLevel, Compatible, Ruleset, RulesetAttr,
     RulesetCreatedAttr, RulesetStatus, Scope, path_beneath_rules,
 };
 use rustix::process::{Resource, Rlimit, setrlimit};
@@ -134,80 +134,11 @@ fn enter_variant(
         )?;
     }
     rustix::process::setpriority_process(None, policy.nice)?;
-    let abi = ABI::V3;
-    let read = [
-        "/usr",
-        "/bin",
-        "/sbin",
-        "/lib",
-        "/lib64",
-        "/etc/ssl/certs",
-        "/etc/ld.so.cache",
-        "/etc/passwd",
-        "/etc/group",
-        "/etc/resolv.conf",
-        "/etc/nsswitch.conf",
-        "/etc/mime.types",
-        "/etc/debian_version",
-        "/etc/hosts",
-        "/etc/ssl/openssl.cnf",
-        "/dev/urandom",
-        "/dev/zero",
-    ];
-    let mut read: Vec<PathBuf> = read
-        .into_iter()
-        .map(PathBuf::from)
-        .filter(|p| p.exists())
-        .collect();
-    read.push(std::env::current_exe()?);
-    read.push(PathBuf::from(format!("/proc/{}/task", std::process::id())));
-    if let Some(tools) = &policy.tools
-        && tools.unavailable.is_none()
-    {
-        read.push(tools.cache.clone());
-    }
-    if inherited {
-        read.push(PathBuf::from(
-            crate::process_tool_policy::SSH_AUTH_DIRECTORY,
-        ));
-    }
-    if browser {
-        read.extend([
-            PathBuf::from("/proc"),
-            PathBuf::from("/sys/devices/system/cpu"),
-        ]);
-    }
-    let mut write = vec![
-        policy.data.as_path(),
-        std::path::Path::new("/dev/null"),
-        std::path::Path::new("/dev/pts"),
-        std::path::Path::new("/dev/ptmx"),
-    ];
-    if let Some(tools) = &policy.tools
-        && tools.unavailable.is_none()
-    {
-        write.push(tools.scratch.as_path());
-    }
-    if browser {
-        write.extend([
-            std::path::Path::new("/proc"),
-            std::path::Path::new("/dev/shm"),
-        ]);
-    }
-    if desktop {
-        write.extend([
-            std::path::Path::new("/tmp"),
-            std::path::Path::new("/dev/shm"),
-        ]);
-    }
-    if policy.private_tmp == Some(true) {
-        // The supervisor is PID 1 only in a PID namespace of its own, which the node creates
-        // together with the private /tmp mount; anywhere else /tmp may be shared, so refuse.
-        if !inherited && !browser && !desktop && std::process::id() != 1 {
-            return Err("A private /tmp needs the supervisor's own namespaces".into());
-        }
-        write.push(std::path::Path::new("/tmp"));
-    }
+    let variant = Variant {
+        browser,
+        desktop,
+        inherited,
+    };
     let scoped = inherited
         || browser
         || desktop
@@ -216,17 +147,22 @@ fn enter_variant(
     if policy.require_ipc_scope == Some(true) && !scoped {
         return Err("This process requires enforced private IPC before guest execution".into());
     }
-    let mut rules = Ruleset::default()
+    let plan = rules(
+        policy,
+        variant,
+        crate::process_capabilities::unix_socket_scope(),
+    )?;
+    let mut ruleset = Ruleset::default()
         .set_compatibility(CompatLevel::HardRequirement)
-        .handle_access(AccessFs::from_all(abi))?;
+        .handle_access(plan.handled)?;
     if scoped && !inherited && !browser && !desktop && !ipc_scoped() {
-        rules = rules.scope(Scope::AbstractUnixSocket)?;
+        ruleset = ruleset.scope(Scope::AbstractUnixSocket)?;
     }
-    let status = rules
-        .create()?
-        .add_rules(path_beneath_rules(read, AccessFs::from_read(abi)))?
-        .add_rules(path_beneath_rules(write, AccessFs::from_all(abi)))?
-        .restrict_self()?;
+    let mut created = ruleset.create()?;
+    for (path, access) in plan.grants {
+        created = created.add_rules(path_beneath_rules([path], access))?;
+    }
+    let status = created.restrict_self()?;
     if status.ruleset != RulesetStatus::FullyEnforced {
         return Err("Landlock filesystem policy is unavailable".into());
     }
@@ -239,6 +175,127 @@ fn enter_variant(
     }
     IPC_SCOPED.store(scoped, Ordering::Release);
     Ok(())
+}
+
+/// Which of the agent's restricted processes a ruleset is for.
+#[derive(Clone, Copy, Default)]
+struct Variant {
+    browser: bool,
+    desktop: bool,
+    inherited: bool,
+}
+
+/// The paths every process sandbox may read, where the host has them.
+pub const READ: &[&str] = &[
+    "/usr",
+    "/bin",
+    "/sbin",
+    "/lib",
+    "/lib64",
+    "/etc/ssl/certs",
+    "/etc/ld.so.cache",
+    "/etc/passwd",
+    "/etc/group",
+    "/etc/resolv.conf",
+    "/etc/nsswitch.conf",
+    "/etc/mime.types",
+    "/etc/debian_version",
+    "/etc/hosts",
+    "/etc/ssl/openssl.cnf",
+    "/dev/urandom",
+    "/dev/zero",
+];
+
+/// A variant's Landlock rules before they are installed: what the ruleset handles and what each
+/// path grants. Built apart from installing them, so the rules for a kernel this host lacks are
+/// tested anywhere.
+struct Rules {
+    handled: BitFlags<AccessFs>,
+    grants: Vec<(PathBuf, BitFlags<AccessFs>)>,
+}
+
+/// The rules for `policy`. With `resolve_unix` (Landlock ABI 9), connect(2) to a pathname Unix
+/// socket is handled too and granted only below the paths the sandbox may write, which are its
+/// own: elsewhere the kernel refuses it, whatever the socket file's owner and mode allow.
+fn rules(
+    policy: &Policy,
+    variant: Variant,
+    resolve_unix: bool,
+) -> Result<Rules, Box<dyn std::error::Error>> {
+    let abi = ABI::V3;
+    let unix = if resolve_unix {
+        BitFlags::from(AccessFs::ResolveUnix)
+    } else {
+        BitFlags::EMPTY
+    };
+    let mut read: Vec<PathBuf> = READ
+        .iter()
+        .map(PathBuf::from)
+        .filter(|p| p.exists())
+        .collect();
+    read.push(std::env::current_exe()?);
+    read.push(PathBuf::from(format!("/proc/{}/task", std::process::id())));
+    if let Some(tools) = &policy.tools
+        && tools.unavailable.is_none()
+    {
+        read.push(tools.cache.clone());
+    }
+    if variant.inherited {
+        read.push(PathBuf::from(
+            crate::process_tool_policy::SSH_AUTH_DIRECTORY,
+        ));
+    }
+    if variant.browser {
+        read.extend([
+            PathBuf::from("/proc"),
+            PathBuf::from("/sys/devices/system/cpu"),
+        ]);
+    }
+    let mut write = vec![
+        policy.data.clone(),
+        PathBuf::from("/dev/null"),
+        PathBuf::from("/dev/pts"),
+        PathBuf::from("/dev/ptmx"),
+    ];
+    if let Some(tools) = &policy.tools
+        && tools.unavailable.is_none()
+    {
+        write.push(tools.scratch.clone());
+    }
+    if variant.browser {
+        write.extend([PathBuf::from("/proc"), PathBuf::from("/dev/shm")]);
+    }
+    if variant.desktop {
+        write.extend([PathBuf::from("/tmp"), PathBuf::from("/dev/shm")]);
+    }
+    if policy.private_tmp == Some(true) {
+        // The supervisor is PID 1 only in a PID namespace of its own, which the node creates
+        // together with the private /tmp mount; anywhere else /tmp may be shared, so refuse.
+        if !variant.inherited && !variant.browser && !variant.desktop && std::process::id() != 1 {
+            return Err("A private /tmp needs the supervisor's own namespaces".into());
+        }
+        write.push(PathBuf::from("/tmp"));
+    }
+    let mut grants: Vec<(PathBuf, BitFlags<AccessFs>)> = read
+        .into_iter()
+        .map(|path| (path, AccessFs::from_read(abi)))
+        .chain(
+            write
+                .into_iter()
+                .map(|path| (path, AccessFs::from_all(abi) | unix)),
+        )
+        .collect();
+    if variant.inherited && resolve_unix {
+        // The SSH worker's own server socket, in the private /tmp its helper mounted for it.
+        grants.push((
+            PathBuf::from(crate::process_tool_policy::SSH_PRIVATE_DIRECTORY),
+            unix,
+        ));
+    }
+    Ok(Rules {
+        handled: AccessFs::from_all(abi) | unix,
+        grants,
+    })
 }
 
 pub fn network_off() -> Result<(), Box<dyn std::error::Error>> {
@@ -285,4 +342,135 @@ pub fn wrap(argv: Vec<String>) -> std::io::Result<Vec<String>> {
     ];
     wrapped.extend(argv);
     Ok(wrapped)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn policy(root: &std::path::Path) -> Policy {
+        Policy {
+            data: root.join("data"),
+            memory_bytes: 1 << 30,
+            address_space_bytes: 1 << 40,
+            open_files: 1024,
+            processes: 4096,
+            cpu_seconds: 60,
+            nice: 0,
+            network_off: false,
+            tools: Some(crate::process_tool_policy::Policy {
+                cache: root.join("cache"),
+                downloads: root.join("downloads"),
+                scratch: root.join("scratch"),
+                artifact: None,
+                unavailable: None,
+                browser_on: false,
+                desktop_on: None,
+                desktop_unavailable: None,
+            }),
+            require_ipc_scope: None,
+            private_tmp: None,
+        }
+    }
+
+    fn connectable(rules: &Rules) -> Vec<PathBuf> {
+        rules
+            .grants
+            .iter()
+            .filter(|(_, access)| access.contains(AccessFs::ResolveUnix))
+            .map(|(path, _)| path.clone())
+            .collect()
+    }
+
+    #[test]
+    fn with_abi_9_a_sandbox_connects_only_to_sockets_below_its_own_directories() {
+        let root = tempfile::tempdir().unwrap();
+        let policy = policy(root.path());
+        let plain = rules(&policy, Variant::default(), true).unwrap();
+        assert!(plain.handled.contains(AccessFs::ResolveUnix));
+        assert_eq!(
+            connectable(&plain),
+            [
+                policy.data.clone(),
+                "/dev/null".into(),
+                "/dev/pts".into(),
+                "/dev/ptmx".into(),
+                root.path().join("scratch"),
+            ]
+        );
+        for (path, access) in &plain.grants {
+            if READ.iter().any(|read| path == std::path::Path::new(read)) {
+                assert_eq!(*access, AccessFs::from_read(ABI::V3), "{path:?}");
+            }
+        }
+        let tools = rules(
+            &policy,
+            Variant {
+                inherited: true,
+                ..Variant::default()
+            },
+            true,
+        )
+        .unwrap();
+        assert!(
+            connectable(&tools).contains(&crate::process_tool_policy::SSH_PRIVATE_DIRECTORY.into()),
+            "the SSH worker reaches its own server socket"
+        );
+        let desktop = rules(
+            &policy,
+            Variant {
+                desktop: true,
+                ..Variant::default()
+            },
+            true,
+        )
+        .unwrap();
+        assert!(
+            connectable(&desktop).contains(&"/tmp".into()),
+            "the desktop reaches its display in its private /tmp"
+        );
+    }
+
+    #[test]
+    fn below_abi_9_the_rules_are_exactly_abi_3s() {
+        let root = tempfile::tempdir().unwrap();
+        for variant in [
+            Variant::default(),
+            Variant {
+                inherited: true,
+                ..Variant::default()
+            },
+            Variant {
+                browser: true,
+                desktop: true,
+                inherited: true,
+            },
+        ] {
+            let older = rules(&policy(root.path()), variant, false).unwrap();
+            assert_eq!(older.handled, AccessFs::from_all(ABI::V3));
+            assert!(connectable(&older).is_empty());
+            assert!(
+                older
+                    .grants
+                    .iter()
+                    .all(|(_, access)| AccessFs::from_all(ABI::V3).contains(*access))
+            );
+        }
+    }
+
+    #[test]
+    fn the_scope_is_claimed_only_where_the_kernel_takes_the_rules_that_need_it() {
+        // Required as a launch requires it: a kernel below ABI 9 refuses the ruleset outright,
+        // so a launch can never install one that leaves sockets open while claiming the scope.
+        let root = tempfile::tempdir().unwrap();
+        let scoped = rules(&policy(root.path()), Variant::default(), true).unwrap();
+        let created = Ruleset::default()
+            .set_compatibility(CompatLevel::HardRequirement)
+            .handle_access(scoped.handled)
+            .and_then(|ruleset| ruleset.create());
+        assert_eq!(
+            created.is_ok(),
+            crate::process_capabilities::unix_socket_scope()
+        );
+    }
 }

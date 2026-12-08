@@ -44,8 +44,8 @@ with Hermitbox() as hb:
 
 - Sandboxes on your own Linux machines, with no hosted service in between.
 - Sleep keeps state. It stops a sandbox's compute and keeps its files, and the next command wakes
-  it, in
-  [28 ms at p50](../../docs/reference/tiers.md#paired-budget-checks).
+  it and has its answer in
+  [91 ms at p50](../../docs/reference/speed.md#waiting-for-a-sandbox).
 - Five isolation tiers, from `process` to `vm`, a virtual machine with its own kernel. Name one and
   you get it, or a refusal that says what is missing.
 - Tools for your agent's framework from `hermitbox.ai`, so a model can work in the sandbox

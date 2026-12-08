@@ -136,6 +136,7 @@ fn start(
             ];
             let mut command = Command::new(helper);
             let arguments = hermitbox_agent::process_namespaces::arguments(
+                &hermitbox_agent::process_namespaces::HostView::here(),
                 &policy.data,
                 false,
                 policy.memory_bytes,
@@ -820,4 +821,98 @@ async fn native_ssh_greeting(
         .unwrap()
         .unwrap();
     assert!(message.into_data().starts_with(b"SSH-2.0-OpenSSH_"));
+}
+
+/// What each socket path said to a guest's connect(2): `connected`, `refused` or `absent`.
+const CONNECT: &str = "import socket,sys\nfor path in sys.argv[1:]:\n  s=socket.socket(socket.AF_UNIX)\n  try: s.connect(path); print('connected')\n  except PermissionError: print('refused')\n  except FileNotFoundError: print('absent')";
+
+#[test]
+#[ignore = "explicit hosted process-policy acceptance, with and without the namespace helper"]
+fn a_sandbox_reaches_no_host_socket_outside_what_its_policy_reads() {
+    // Where a host keeps its services' and its users' sockets: below /var, and below /run where
+    // this user may make one there.
+    let uid = rustix::process::getuid().as_raw();
+    let places = [
+        PathBuf::from("/var/tmp"),
+        PathBuf::from(format!("/run/user/{uid}")),
+        PathBuf::from("/run"),
+    ];
+    let directories: Vec<tempfile::TempDir> = places
+        .iter()
+        .filter_map(|place| {
+            tempfile::Builder::new()
+                .prefix("hermitbox-socket-")
+                .tempdir_in(place)
+                .ok()
+        })
+        .collect();
+    assert!(!directories.is_empty(), "no place for a host socket");
+    let sockets: Vec<PathBuf> = directories
+        .iter()
+        .map(|directory| directory.path().join("host.sock"))
+        .collect();
+    let _listeners: Vec<std::os::unix::net::UnixListener> = sockets
+        .iter()
+        .map(|socket| std::os::unix::net::UnixListener::bind(socket).unwrap())
+        .collect();
+    let directory = tempfile::tempdir().unwrap();
+    let data = directory.path().join("data");
+    fs::create_dir(&data).unwrap();
+    let policy = Policy {
+        data: data.clone(),
+        memory_bytes: 512 * 1024 * 1024,
+        address_space_bytes: 64 * 1024 * 1024 * 1024,
+        open_files: 256,
+        processes: 256,
+        cpu_seconds: 60,
+        nice: 1,
+        network_off: false,
+        require_ipc_scope: None,
+        private_tmp: namespace_helper().map(|_| true),
+        tools: None,
+    };
+    let executable = Path::new(env!("CARGO_BIN_EXE_hermitbox-agent"));
+    let mut command = match namespace_helper() {
+        Some(helper) => {
+            let mut command = Command::new(helper);
+            command
+                .args(hermitbox_agent::process_namespaces::arguments(
+                    &hermitbox_agent::process_namespaces::HostView::here(),
+                    &data,
+                    false,
+                    policy.memory_bytes,
+                    &[(executable, false)],
+                ))
+                .arg(executable);
+            command
+        }
+        None => Command::new(executable),
+    };
+    let output = command
+        .args(["restricted", "/usr/bin/python3", "-c", CONNECT])
+        .args(&sockets)
+        .current_dir(&data)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env(POLICY_ENV, serde_json::to_string(&policy).unwrap())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    // Namespaced, the host's /var and /run aren't there; plain, only Landlock ABI 9 refuses them.
+    let expected = if namespace_helper().is_some() {
+        "absent"
+    } else if hermitbox_agent::process_capabilities::unix_socket_scope() {
+        "refused"
+    } else {
+        "connected"
+    };
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        format!("{expected}\n").repeat(sockets.len()),
+        "{sockets:?}"
+    );
 }

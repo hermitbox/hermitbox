@@ -234,6 +234,7 @@ async fn native_tools_for_config(report: &mut Report, config: &crate::config::Co
         report
             .capabilities
             .insert(crate::runtime::process::NAMESPACES.into(), capability);
+        insert_unix_sockets(report);
     }
     let desktop = ready.as_ref().map(|_| ()).map_err(Clone::clone);
     let ssh = ready.unwrap_or(false);
@@ -244,6 +245,27 @@ async fn native_tools_for_config(report: &mut Report, config: &crate::config::Co
     report.capabilities.insert(
         hermitbox_agent::process_tool_policy::SSH_CAPABILITY.into(),
         crate::capability::process_tools::ssh_capability(&desktop, ssh),
+    );
+}
+
+/// Adds the process tier's Unix-socket isolation to a report that already holds the namespaced
+/// mode's and the uid pool's entries.
+pub(crate) fn insert_unix_sockets(report: &mut Report) {
+    use crate::runtime::process::NAMESPACES;
+    let namespaces = report
+        .capabilities
+        .get(NAMESPACES)
+        .filter(|capability| capability.state != State::On)
+        .map(|capability| capability.action.clone());
+    let capability = crate::runtime::process::unix_sockets::here(
+        report.on(NAMESPACES),
+        report.on("separate-users"),
+        report.landlock_abi,
+        namespaces.as_deref(),
+    );
+    report.capabilities.insert(
+        crate::runtime::process::unix_sockets::CAPABILITY.into(),
+        capability,
     );
 }
 
