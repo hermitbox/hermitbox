@@ -38,6 +38,7 @@ export class HermitboxControl extends DurableObject<
   CloudflareWorkerEnv<undefined, HermitboxContainer>
 > {
   private schemaReady = false
+  private controlStore: ControlStore | null = null
 
   private ensureSchema() {
     if (this.schemaReady) return
@@ -66,9 +67,10 @@ export class HermitboxControl extends DurableObject<
   }
 
   private store(): ControlStore {
+    if (this.controlStore) return this.controlStore
     this.ensureSchema()
     const sql = this.ctx.storage.sql
-    return {
+    this.controlStore = {
       getSandbox: async (id) => {
         const row = sql
           .exec<{ data: string }>('SELECT data FROM sandboxes WHERE id = ?', id)
@@ -193,6 +195,7 @@ export class HermitboxControl extends DurableObject<
         )
       },
     }
+    return this.controlStore
   }
 
   override async alarm(): Promise<void> {

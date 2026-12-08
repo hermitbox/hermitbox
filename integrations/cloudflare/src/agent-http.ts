@@ -58,6 +58,8 @@ export type TrackedProcess = {
   output: { stdout: string; stderr: string }
   chunks: OutputChunk[]
   capturedBytes: number
+  stdoutTruncated: boolean
+  stderrTruncated: boolean
   done: boolean
   subscribers: Set<(chunk: OutputChunk) => void>
   promise: Promise<AgentResult>
@@ -129,6 +131,10 @@ export class ProcessRegistry {
       entry.chunks.push({ stream: chunk.stream, bytes: slice })
       entry.capturedBytes += slice.byteLength
     }
+    if (remaining < copy.byteLength) {
+      if (chunk.stream === 'stdout') entry.stdoutTruncated = true
+      else entry.stderrTruncated = true
+    }
     const storedChunk: OutputChunk = { stream: chunk.stream, bytes: copy }
     for (const listener of entry.subscribers) {
       listener(storedChunk)
@@ -152,6 +158,8 @@ export class ProcessRegistry {
       output: { stdout: '', stderr: '' },
       chunks: [],
       capturedBytes: 0,
+      stdoutTruncated: false,
+      stderrTruncated: false,
       done: false,
       subscribers: new Set(),
       signal: callbacks?.signal,
@@ -191,8 +199,8 @@ export class ProcessRegistry {
           durationMs: res.durationMs,
           killed: res.killed,
           timedOut: res.timedOut,
-          stdoutTruncated: false,
-          stderrTruncated: false,
+          stdoutTruncated: entry.stdoutTruncated,
+          stderrTruncated: entry.stderrTruncated,
         }
         entry.output = { stdout: res.stdout, stderr: res.stderr }
         entry.view = { id, pid, running: false, result }
@@ -212,8 +220,8 @@ export class ProcessRegistry {
           durationMs: 0,
           killed: false,
           timedOut: false,
-          stdoutTruncated: false,
-          stderrTruncated: false,
+          stdoutTruncated: entry.stdoutTruncated,
+          stderrTruncated: entry.stderrTruncated,
         }
         entry.output = { stdout: '', stderr: msg }
         entry.view = { id, pid, running: false, result }

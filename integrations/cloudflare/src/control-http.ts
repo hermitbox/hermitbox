@@ -313,6 +313,32 @@ async function requestFingerprint(body: ExtendedMakeRequest): Promise<string> {
   ).join('')
 }
 
+type CreateOutcome = {
+  status: number
+  body: unknown
+}
+
+type PendingCreate = {
+  fingerprint: string
+  promise: Promise<CreateOutcome>
+}
+
+type StorePendingState = {
+  inFlight: Map<string, PendingCreate>
+  epoch: number
+}
+
+const storePendingCreates = new WeakMap<object, StorePendingState>()
+
+function getStorePendingState(store: object): StorePendingState {
+  let state = storePendingCreates.get(store)
+  if (!state) {
+    state = { inFlight: new Map(), epoch: 0 }
+    storePendingCreates.set(store, state)
+  }
+  return state
+}
+
 async function createSandbox(
   project: string,
   body: ExtendedMakeRequest,
@@ -320,11 +346,24 @@ async function createSandbox(
   origin: string,
   options: ControlHttpOptions,
 ): Promise<Response> {
-  const { store, backend, edgeDomain } = options
-  const fingerprint = idempotencyKey
-    ? await requestFingerprint(body)
-    : undefined
-  if (idempotencyKey && fingerprint) {
+  if (!idempotencyKey) {
+    const res = await executeCreateSandbox(
+      project,
+      body,
+      undefined,
+      origin,
+      options,
+    )
+    return Response.json(res.body, { status: res.status })
+  }
+
+  const { store } = options
+  const fingerprint = await requestFingerprint(body)
+  const pendingKey = `${project}:${idempotencyKey}`
+  const pendingState = getStorePendingState(store)
+
+  while (true) {
+    const epochBefore = pendingState.epoch
     const cached = await store.getIdempotent(project, idempotencyKey)
     if (cached) {
       if (cached.fingerprint !== fingerprint) {
@@ -336,7 +375,50 @@ async function createSandbox(
       }
       return Response.json(cached.response, { status: StatusCodes.CREATED })
     }
+
+    const pending = pendingState.inFlight.get(pendingKey)
+    if (pending) {
+      if (pending.fingerprint !== fingerprint) {
+        return jsonError(
+          'idempotency_key_reused',
+          'Idempotency-Key reused with different request parameters',
+          StatusCodes.UNPROCESSABLE_ENTITY,
+        )
+      }
+      const res = await pending.promise
+      return Response.json(res.body, { status: res.status })
+    }
+
+    if (pendingState.epoch !== epochBefore) {
+      continue
+    }
+
+    const promise = executeCreateSandbox(
+      project,
+      body,
+      { key: idempotencyKey, fingerprint },
+      origin,
+      options,
+    )
+    pendingState.inFlight.set(pendingKey, { fingerprint, promise })
+    try {
+      const res = await promise
+      return Response.json(res.body, { status: res.status })
+    } finally {
+      pendingState.inFlight.delete(pendingKey)
+      pendingState.epoch += 1
+    }
   }
+}
+
+async function executeCreateSandbox(
+  project: string,
+  body: ExtendedMakeRequest,
+  idempotency: { key: string; fingerprint: string } | undefined,
+  origin: string,
+  options: ControlHttpOptions,
+): Promise<CreateOutcome> {
+  const { store, backend, edgeDomain } = options
 
   if (body.mounts?.length) {
     throw new ContainerBackendError(
@@ -376,11 +458,15 @@ async function createSandbox(
         await destroyExpiredRecord(existing, store, backend)
         await store.syncExpirationAlarm?.()
       } else {
-        return jsonError(
-          'name_conflict',
-          `Sandbox name "${body.name}" is already in use`,
-          StatusCodes.CONFLICT,
-        )
+        return {
+          status: StatusCodes.CONFLICT,
+          body: {
+            error: {
+              code: 'name_conflict',
+              message: `Sandbox name "${body.name}" is already in use`,
+            },
+          },
+        }
       }
     }
   }
@@ -468,13 +554,13 @@ async function createSandbox(
   await store.putSandbox(record)
   await store.syncExpirationAlarm?.()
   const view = toView(record, origin, edgeDomain)
-  if (idempotencyKey && fingerprint) {
-    await store.putIdempotent(project, idempotencyKey, {
-      fingerprint,
+  if (idempotency) {
+    await store.putIdempotent(project, idempotency.key, {
+      fingerprint: idempotency.fingerprint,
       response: view,
     })
   }
-  return Response.json(view, { status: StatusCodes.CREATED })
+  return { status: StatusCodes.CREATED, body: view }
 }
 
 async function requireOwnedSandbox(
@@ -732,8 +818,15 @@ export async function handleControlRequest(
       let expiresAt = record.expiresAt
       let idle = record.idle
       if (body.ttl !== undefined) expiresAt = computeExpiry(nowMs, body.ttl)
-      if (body.keepAlive !== undefined)
-        expiresAt = computeExpiry(nowMs, body.keepAlive)
+      if (body.keepAlive !== undefined && expiresAt !== null) {
+        const currentMs = Date.parse(expiresAt)
+        const candidateMs = nowMs + body.keepAlive * SDK_DEFAULTS.secondMs
+        expiresAt = new Date(
+          Number.isFinite(currentMs)
+            ? Math.max(currentMs, candidateMs)
+            : candidateMs,
+        ).toISOString()
+      }
       if (body.idle !== undefined) {
         idle = body.idle
         await backend.setInactivityTimeout(id, idle)
