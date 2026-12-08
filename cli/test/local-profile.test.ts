@@ -31,7 +31,10 @@ test('PATH integration is idempotent and restores existing profile bytes and mod
     expect(first).toContain('$HOME/.local/bin')
     expect(installProfiles(paths, owned, '/bin/sh')).toEqual(owned)
     expect(readFileSync(profile, 'utf8')).toBe(first)
-    removeProfiles(paths, owned)
+    expect(removeProfiles(paths, owned)).toEqual({
+      removed: [],
+      edited: [profile],
+    })
     expect(readFileSync(profile, 'utf8')).toBe(original)
     expect(statSync(profile).mode & 0o777).toBe(0o640)
   } finally {
@@ -48,7 +51,10 @@ test('purge removes a newly created profile and refuses an unrelated target', ()
       removeProfiles(paths, [{ path: join(home, 'unrelated'), created: true }]),
     ).toThrow('Invalid managed shell profile')
     expect(existsSync(join(home, '.profile'))).toBe(true)
-    removeProfiles(paths, owned)
+    expect(removeProfiles(paths, owned)).toEqual({
+      removed: [join(home, '.profile')],
+      edited: [],
+    })
     expect(existsSync(join(home, '.profile'))).toBe(false)
   } finally {
     rmSync(home, { recursive: true, force: true })

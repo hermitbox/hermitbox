@@ -77,7 +77,9 @@ export async function down(args: string[]) {
         )
     }
     if (!purge) return { stopped: true, state: paths.state, removed }
-    removed.push(...removeProfiles(paths, record.profiles ?? []))
+    // A profile that keeps lines of its own is edited, not removed, and is reported so.
+    const profiles = removeProfiles(paths, record.profiles ?? [])
+    removed.push(...profiles.removed)
     const shortcut = existsSync(paths.cli)
       ? readFileSync(paths.cli, 'utf8')
       : ''
@@ -157,7 +159,11 @@ export async function down(args: string[]) {
       rmdirSync(fallbackRuntime)
       removed.push(fallbackRuntime)
     }
-    return { stopped: true, removed }
+    return {
+      stopped: true,
+      removed,
+      ...(profiles.edited.length ? { edited: profiles.edited } : {}),
+    }
   } finally {
     unlock()
   }
