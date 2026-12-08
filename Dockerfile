@@ -73,6 +73,7 @@ COPY sdk/typescript/package.json sdk/typescript/package.json
 COPY integrations/rivet/package.json integrations/rivet/package.json
 COPY integrations/celld/package.json integrations/celld/package.json
 COPY integrations/postgres/package.json integrations/postgres/package.json
+COPY integrations/cloudflare/package.json integrations/cloudflare/package.json
 RUN bun install --frozen-lockfile
 COPY control control
 COPY edge edge
@@ -99,6 +100,8 @@ COPY templates/process-tools/artifacts.json templates/process-tools/artifacts-aa
 COPY templates/desktop/jwm.xml templates/desktop/policy.py templates/desktop/web.py templates/desktop/
 COPY templates/archive_retry.py templates/
 COPY templates/stacks templates/stacks
+# `hermitbox deploy cloudflare` packs the standalone Worker bundle and template (cli/src/deploy-cloudflare-pack.ts).
+COPY deploy/platforms/cloudflare deploy/platforms/cloudflare
 # The server preset's store unit starts the RustFS index this file pins (cli/src/up-units.ts).
 COPY Dockerfile Dockerfile
 COPY deploy/*.ts deploy/*.json deploy/release-keys.pem deploy/render-installer.sh deploy/install.sh deploy/

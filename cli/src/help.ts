@@ -99,6 +99,7 @@ const root: Page = {
       [
         'up  Install or start Hermitbox on this host',
         'down  Stop Hermitbox on this host (--purge also removes its files)',
+        'deploy  Deploy Hermitbox control, edge and sandboxes to Cloudflare',
         'upgrade  Upgrade Hermitbox to the newest signed release',
         'doctor  Check this host, the fleet or a metrics endpoint',
         'node  Join this host to a fleet, or manage fleet nodes',
@@ -467,6 +468,41 @@ const pages: Record<string, Page> = {
       ],
     ],
     examples: ['hermitbox down', 'hermitbox down --purge'],
+  },
+  deploy: {
+    summary:
+      'Deploy Hermitbox control, edge and Containers sandboxes to Cloudflare.',
+    usage: ['hermitbox deploy cloudflare [options]'],
+    sections: [
+      [
+        'Targets',
+        [
+          'cloudflare  Deploy control and edge on Workers and Durable Objects and sandboxes on Containers',
+        ],
+      ],
+      [
+        'Options',
+        [
+          '--name <worker-name>  Worker name and snapshot bucket prefix (default: hermitbox)',
+          '--domain <hostname>  Custom domain for the API, edge and exposed sandbox ports',
+          '--dockerfile <path>  Build a custom sandbox image from this Dockerfile',
+          '--dir <path>  Directory where the Wrangler project and state live',
+          '--check  Print what deploy would set up without changing anything',
+          '--no-save-config  Do not save the API URL and key in the local client config',
+        ],
+      ],
+      [
+        'Environment',
+        [
+          'CLOUDFLARE_API_TOKEN  Optional API token for unattended deploys; when unset, wrangler signs in',
+        ],
+      ],
+    ],
+    examples: [
+      'hermitbox deploy cloudflare',
+      'hermitbox deploy cloudflare --check',
+      'hermitbox deploy cloudflare --name my-sandboxes --domain sandboxes.example.com',
+    ],
   },
   upgrade: {
     summary: 'Upgrade Hermitbox on this host to the newest signed release.',
