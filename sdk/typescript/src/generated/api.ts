@@ -552,7 +552,7 @@ export interface components {
         };
         SandboxBackend: {
             /** @enum {string} */
-            engine: "docker" | "podman" | "firecracker" | "process" | "agentos";
+            engine: "docker" | "podman" | "firecracker" | "process" | "agentos" | "cloudflare";
             rootless: boolean;
         };
         Sandbox: {
@@ -565,7 +565,7 @@ export interface components {
             };
             backend?: {
                 /** @enum {string} */
-                engine: "docker" | "podman" | "firecracker" | "process" | "agentos";
+                engine: "docker" | "podman" | "firecracker" | "process" | "agentos" | "cloudflare";
                 rootless: boolean;
             };
             name?: string;

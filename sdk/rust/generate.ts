@@ -238,7 +238,7 @@ const SHARED_ENUMS: Array<{ name: string; values: string[] }> = [
   },
   {
     name: 'SandboxEngine',
-    values: ['docker', 'podman', 'firecracker', 'process', 'agentos'],
+    values: ['docker', 'podman', 'firecracker', 'process', 'agentos', 'cloudflare'],
   },
   { name: 'NetworkMode', values: ['internet', 'none'] },
   {

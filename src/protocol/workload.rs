@@ -198,6 +198,7 @@ pub enum BackendEngine {
     Firecracker,
     Process,
     Agentos,
+    Cloudflare,
 }
 
 impl BackendEngine {
@@ -208,6 +209,7 @@ impl BackendEngine {
             Self::Firecracker => "firecracker",
             Self::Process => "process",
             Self::Agentos => "agentos",
+            Self::Cloudflare => "cloudflare",
         }
     }
 }

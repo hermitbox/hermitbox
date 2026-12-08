@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 The Hermitbox Authors
 // SPDX-License-Identifier: AGPL-3.0-only
-// Generated from openapi/node-writes.openapi.json; sha256 013299295cb12d0e7c27874274508b4f7537253ed898663065f4bc0a1c01b702.
+// Generated from openapi/node-writes.openapi.json; sha256 e0ce6f98ff962b536db6d8a7be8429ab893f44593bde578569c3b96fe87a8fac.
 export type paths = Record<string, never>;
 export type webhooks = Record<string, never>;
 export interface components {
@@ -52,7 +52,7 @@ export interface components {
          * @description The concrete engine serving a workload's isolation tier.
          * @enum {string}
          */
-        BackendEngine: "docker" | "podman" | "firecracker" | "process" | "agentos";
+        BackendEngine: "docker" | "podman" | "firecracker" | "process" | "agentos" | "cloudflare";
         /** @description What runs a workload on its host: which engine, and whether it runs rootless. */
         BackendView: {
             engine: components["schemas"]["BackendEngine"];

@@ -5218,7 +5218,8 @@
               "podman",
               "firecracker",
               "process",
-              "agentos"
+              "agentos",
+              "cloudflare"
             ]
           },
           "rootless": {
@@ -5297,7 +5298,8 @@
                   "podman",
                   "firecracker",
                   "process",
-                  "agentos"
+                  "agentos",
+                  "cloudflare"
                 ]
               },
               "rootless": {

@@ -133,7 +133,8 @@
           "podman",
           "firecracker",
           "process",
-          "agentos"
+          "agentos",
+          "cloudflare"
         ],
         "type": "string"
       },

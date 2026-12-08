@@ -5,6 +5,7 @@ from enum import Enum
 
 class SandboxBackendEngine(str, Enum):
     AGENTOS = "agentos"
+    CLOUDFLARE = "cloudflare"
     DOCKER = "docker"
     FIRECRACKER = "firecracker"
     PODMAN = "podman"
