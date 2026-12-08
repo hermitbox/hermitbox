@@ -17,8 +17,14 @@ export const DB_VERBS = [
   'unlink',
   'bridge',
 ] as const
-/** The flags the verbs take: where a database is, and what linking Cloudflare needs. */
-export const DB_FLAGS = ['--on', '--account', '--delete-worker'] as const
+/** The flags the verbs take: where a database is, what linking Cloudflare needs, and the wire
+ * address `bridge` can take instead of a linked database. */
+export const DB_FLAGS = [
+  '--on',
+  '--account',
+  '--delete-worker',
+  '--wire',
+] as const
 /** What the supervisor runs, which no person types. */
 export const DB_INTERNAL_VERBS = ['instance'] as const
 
