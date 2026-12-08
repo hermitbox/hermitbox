@@ -81,8 +81,10 @@ export interface ControlStore {
     name: string,
   ): Promise<StoredSandbox | null>
   listSandboxes(project: string): Promise<StoredSandbox[]>
+  listAllSandboxes?(): Promise<StoredSandbox[]>
   putSandbox(record: StoredSandbox): Promise<void>
   deleteSandbox(id: string): Promise<boolean>
+  syncExpirationAlarm?(): Promise<void>
   getSnapshot(id: string): Promise<StoredSnapshot | null>
   listSnapshots(sandboxId: string): Promise<StoredSnapshot[]>
   putSnapshot(record: StoredSnapshot): Promise<void>
@@ -93,6 +95,51 @@ export interface ControlStore {
     key: string,
     entry: IdempotentEntry,
   ): Promise<void>
+}
+
+export function isExpired(record: StoredSandbox, nowMs = Date.now()): boolean {
+  return record.expiresAt !== null && Date.parse(record.expiresAt) <= nowMs
+}
+
+async function destroyExpiredRecord(
+  record: StoredSandbox,
+  store: ControlStore,
+  backend: CloudflareContainerBackend,
+): Promise<void> {
+  try {
+    await backend.destroy(record.id, record.generation)
+  } catch (error) {
+    if (
+      !(
+        error instanceof ContainerBackendError &&
+        (error.code === 'not_found' || error.code === 'generation_fenced')
+      )
+    ) {
+      throw error
+    }
+  }
+  await store.deleteSandbox(record.id)
+}
+
+export async function reapExpiredSandboxes(
+  store: ControlStore,
+  backend: CloudflareContainerBackend,
+  nowMs = Date.now(),
+): Promise<number | null> {
+  if (!store.listAllSandboxes) return null
+  const all = await store.listAllSandboxes()
+  let nextExpiryMs: number | null = null
+  for (const record of all) {
+    if (record.expiresAt === null) continue
+    const expiryMs = Date.parse(record.expiresAt)
+    if (!Number.isFinite(expiryMs)) continue
+    if (expiryMs <= nowMs) {
+      await destroyExpiredRecord(record, store, backend)
+    } else if (nextExpiryMs === null || expiryMs < nextExpiryMs) {
+      nextExpiryMs = expiryMs
+    }
+  }
+  return nextExpiryMs
 }
 
 export type ControlHttpOptions = {
@@ -329,11 +376,16 @@ async function createSandbox(
   if (body.name) {
     const existing = await store.findSandboxByName(project, body.name)
     if (existing) {
-      return jsonError(
-        'name_conflict',
-        `Sandbox name "${body.name}" is already in use`,
-        StatusCodes.CONFLICT,
-      )
+      if (isExpired(existing)) {
+        await destroyExpiredRecord(existing, store, backend)
+        await store.syncExpirationAlarm?.()
+      } else {
+        return jsonError(
+          'name_conflict',
+          `Sandbox name "${body.name}" is already in use`,
+          StatusCodes.CONFLICT,
+        )
+      }
     }
   }
 
@@ -380,7 +432,8 @@ async function createSandbox(
     secrets: secretKeys.length ? { ...body.secrets } : undefined,
   }
 
-  const { policy } = await backend.validateAsync(liveSpec)
+  const { policy, image } = await backend.validateAsync(liveSpec)
+  const resolvedImageKey = storedSpec.image ?? image.imageKey
   const shouldStart = body.start !== false
   let state: SandboxView['state'] = shouldStart ? 'running' : 'stopped'
   let guarantees = cloudflareGuaranteesFor(policy.hostFirewall)
@@ -388,6 +441,11 @@ async function createSandbox(
     const handle = await backend.start(liveSpec)
     state = handle.state
     guarantees = { ...handle.guarantees }
+  }
+  const savedSpec: StoredSandbox['spec'] = {
+    ...storedSpec,
+    image: resolvedImageKey,
+    ...(shouldStart ? { snapshotId: undefined } : {}),
   }
 
   const record: StoredSandbox = {
@@ -398,7 +456,7 @@ async function createSandbox(
     labels: body.labels,
     metadata: body.metadata,
     autoDelete: body.autoDelete,
-    spec: storedSpec,
+    spec: savedSpec,
     state,
     guarantees,
     idle: body.idle ?? snapshot?.spec.idleSeconds,
@@ -408,6 +466,7 @@ async function createSandbox(
     expiresAt: computeExpiry(nowMs, body.ttl),
   }
   await store.putSandbox(record)
+  await store.syncExpirationAlarm?.()
   const view = toView(record, origin, edgeDomain)
   if (idempotencyKey && fingerprint) {
     await store.putIdempotent(project, idempotencyKey, {
@@ -420,12 +479,22 @@ async function createSandbox(
 
 async function requireOwnedSandbox(
   store: ControlStore,
+  backend: CloudflareContainerBackend,
   id: string,
   project: string,
 ): Promise<StoredSandbox> {
   const record = await store.getSandbox(id)
   if (!record || record.project !== project) {
     throw new ContainerBackendError('not_found', `No such sandbox ${id}`, id)
+  }
+  if (isExpired(record)) {
+    await destroyExpiredRecord(record, store, backend)
+    await store.syncExpirationAlarm?.()
+    throw new ContainerBackendError(
+      'not_found',
+      `Sandbox ${id} has expired`,
+      id,
+    )
   }
   return record
 }
@@ -500,7 +569,19 @@ export async function handleControlRequest(
       const parsedLabels = rawLabels
         ? (JSON.parse(rawLabels) as Record<string, string>)
         : {}
-      const list = (await store.listSandboxes(project))
+      const records = await store.listSandboxes(project)
+      const active: StoredSandbox[] = []
+      let reaped = false
+      for (const item of records) {
+        if (isExpired(item)) {
+          await destroyExpiredRecord(item, store, backend)
+          reaped = true
+        } else {
+          active.push(item)
+        }
+      }
+      if (reaped) await store.syncExpirationAlarm?.()
+      const list = active
         .filter((item) => !nameFilter || item.name === nameFilter)
         .filter((item) => !stateFilter || item.state === stateFilter)
         .filter((item) => labelsMatch(item.labels, parsedLabels))
@@ -528,10 +609,11 @@ export async function handleControlRequest(
       }
       await backend.destroy(id, record.generation)
       await store.deleteSandbox(id)
+      await store.syncExpirationAlarm?.()
       return Response.json({ existed: true })
     }
 
-    let record = await requireOwnedSandbox(store, id, project)
+    let record = await requireOwnedSandbox(store, backend, id, project)
 
     if (method === 'GET' && !action && !deleteSnapId && !dataOp) {
       return Response.json(toView(record, origin, edgeDomain))
@@ -588,6 +670,7 @@ export async function handleControlRequest(
       record = {
         ...record,
         generation: nextGen,
+        spec: { ...record.spec, snapshotId: undefined },
         state: handle.state,
         guarantees: { ...handle.guarantees },
         updatedAt: new Date().toISOString(),
@@ -659,19 +742,24 @@ export async function handleControlRequest(
         updatedAt: new Date(nowMs).toISOString(),
       }
       await store.putSandbox(record)
+      await store.syncExpirationAlarm?.()
       return Response.json(toView(record, origin, edgeDomain))
     }
 
     if (method === 'POST' && action === 'network') {
       const body = (await request.json()) as { network: 'internet' | 'none' }
       const nextGen = record.generation + 1
-      const nextSpec: ContainerStartSpec = {
+      const startSpec: ContainerStartSpec = {
         ...record.spec,
         generation: nextGen,
         network: body.network,
         ...(body.network === 'none' ? { egress: undefined } : {}),
       }
-      const handle = await backend.start(nextSpec)
+      const handle = await backend.start(startSpec)
+      const nextSpec: ContainerStartSpec = {
+        ...startSpec,
+        snapshotId: undefined,
+      }
       record = {
         ...record,
         generation: nextGen,
@@ -692,7 +780,7 @@ export async function handleControlRequest(
         project,
         sizeBytes: snap.sizeBytes,
         at: snap.at,
-        spec: record.spec,
+        spec: { ...record.spec, snapshotId: undefined },
       }
       await store.putSnapshot(stored)
       return Response.json(

@@ -18,6 +18,7 @@ import {
   cloudflareEgressPolicy,
   resolveCloudflareImage,
   selectCloudflareInstance,
+  validateCloudflareSpec,
 } from '../src/index.ts'
 
 function createFakeHost(): {
@@ -260,5 +261,40 @@ describe('CloudflareContainerBackend', () => {
     await expect(backend.destroy('box-1', 2)).rejects.toThrow(/fenced/)
     await backend.destroy('box-1', 1)
     expect(await backend.inspect('box-1')).toBeNull()
+  })
+
+  test('preserves requested image on snapshot starts across multiple declared images', () => {
+    const declared = {
+      default: 'registry.cloudflare.com/test/node:24',
+      node: 'registry.cloudflare.com/test/node:24',
+      python: 'registry.cloudflare.com/test/python:3.12',
+    }
+    const resolved = validateCloudflareSpec(
+      {
+        id: 'fork-1',
+        generation: 1,
+        isolation: 'container',
+        image: 'python',
+        snapshotId: 'snap-1',
+      },
+      declared,
+    )
+    expect(resolved.image.imageKey).toBe('python')
+    expect(resolved.image.imageRef).toBe(
+      'registry.cloudflare.com/test/python:3.12',
+    )
+
+    expect(() =>
+      validateCloudflareSpec(
+        {
+          id: 'fork-2',
+          generation: 1,
+          isolation: 'container',
+          image: 'missing:latest',
+          snapshotId: 'snap-1',
+        },
+        declared,
+      ),
+    ).toThrow(/pre-built/)
   })
 })

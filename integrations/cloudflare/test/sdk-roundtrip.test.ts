@@ -20,6 +20,7 @@ import {
   handleAgentRequest,
   handleControlRequest,
   ProcessRegistry,
+  reapExpiredSandboxes,
   type StoredSandbox,
   type StoredSnapshot,
   verifySandboxToken,
@@ -34,6 +35,11 @@ function createSimulatedCloudflare(): {
   snapshots: Map<string, StoredSnapshot>
   liveEnvs: Map<string, Record<string, string> | undefined>
   bootConfigs: Map<string, CloudflareContainerBootConfig>
+  inspections: Map<string, ContainerInspection>
+  signalsReceived: Array<{ sandboxId: string; signal: string }>
+  alarmSyncCount: () => number
+  backend: CloudflareContainerBackend
+  store: ControlStore
 } {
   const inspections = new Map<string, ContainerInspection>()
   const registries = new Map<string, ProcessRegistry>()
@@ -43,6 +49,8 @@ function createSimulatedCloudflare(): {
   const snapshots = new Map<string, StoredSnapshot>()
   const liveEnvs = new Map<string, Record<string, string> | undefined>()
   const bootConfigs = new Map<string, CloudflareContainerBootConfig>()
+  const signalsReceived: Array<{ sandboxId: string; signal: string }> = []
+  let alarmSyncs = 0
   const idempotent = new Map<
     string,
     Awaited<ReturnType<ControlStore['getIdempotent']>>
@@ -70,6 +78,7 @@ function createSimulatedCloudflare(): {
     declaredImages: () => ({
       default: 'registry.cloudflare.com/test/node:24',
       node: 'registry.cloudflare.com/test/node:24',
+      python: 'registry.cloudflare.com/test/python:3.12',
     }),
     instance: (id) => ({
       readRecord: async () => inspections.get(id) ?? null,
@@ -188,10 +197,14 @@ function createSimulatedCloudflare(): {
       ) ?? null,
     listSandboxes: async (project) =>
       [...sandboxes.values()].filter((s) => s.project === project),
+    listAllSandboxes: async () => [...sandboxes.values()],
     putSandbox: async (rec) => {
       sandboxes.set(rec.id, rec)
     },
     deleteSandbox: async (id) => sandboxes.delete(id),
+    syncExpirationAlarm: async () => {
+      alarmSyncs += 1
+    },
     getSnapshot: async (id) => snapshots.get(id) ?? null,
     listSnapshots: async (sandboxId) =>
       [...snapshots.values()].filter((s) => s.sandbox === sandboxId),
@@ -238,6 +251,54 @@ function createSimulatedCloudflare(): {
         new Request(agentUrl.toString(), req),
         {
           exec: (execReq) => runtime.exec(execReq),
+          spawn: async (execReq) => {
+            const cmdList = Array.isArray(execReq.command)
+              ? execReq.command
+              : [execReq.command]
+            if (cmdList[0] === 'sleep') {
+              let resolveDone: (res: {
+                code: number
+                stdout: string
+                stderr: string
+                timedOut: boolean
+                killed: boolean
+                durationMs: number
+              }) => void = () => undefined
+              const promise = new Promise<{
+                code: number
+                stdout: string
+                stderr: string
+                timedOut: boolean
+                killed: boolean
+                durationMs: number
+              }>((resolve) => {
+                resolveDone = resolve
+              })
+              return {
+                pid: 4242,
+                promise,
+                signal: async (sig: string) => {
+                  signalsReceived.push({ sandboxId, signal: sig })
+                  resolveDone({
+                    code: 1,
+                    stdout: '',
+                    stderr: '',
+                    timedOut: false,
+                    killed: true,
+                    durationMs: 1,
+                  })
+                },
+              }
+            }
+            const res = await runtime.exec(execReq)
+            return {
+              pid: 4243,
+              promise: Promise.resolve(res),
+              signal: async (sig: string) => {
+                signalsReceived.push({ sandboxId, signal: sig })
+              },
+            }
+          },
           files: {
             readFile: async (path) => {
               const data = files.get(path)
@@ -292,7 +353,18 @@ function createSimulatedCloudflare(): {
     })
   }) as typeof fetch
 
-  return { fetch: router, sandboxes, snapshots, liveEnvs, bootConfigs }
+  return {
+    fetch: router,
+    sandboxes,
+    snapshots,
+    liveEnvs,
+    bootConfigs,
+    inspections,
+    signalsReceived,
+    alarmSyncCount: () => alarmSyncs,
+    backend,
+    store,
+  }
 }
 
 describe('Hermitbox SDK round-trip over @hermitbox/cloudflare', () => {
@@ -520,5 +592,206 @@ describe('Hermitbox SDK round-trip over @hermitbox/cloudflare', () => {
     })
     expect(staleHealth.status).toBe(StatusCodes.UNAUTHORIZED)
     await box.delete()
+  })
+
+  test('applies fork snapshot only on first boot across stop/start, network changes, and deferred starts', async () => {
+    const sim = createSimulatedCloudflare()
+    const hb = new Hermitbox({
+      url: 'https://cf.example',
+      key: API_KEY,
+      fetch: sim.fetch,
+    })
+
+    const src = await hb.sandbox({ image: 'node' })
+    await src.write('greeting.txt', 'v1-initial')
+    const snap = await src.snapshot()
+
+    const fork = await snap.fork()
+    expect(await fork.read('greeting.txt')).toBe('v1-initial')
+    await fork.write('greeting.txt', 'v2-mutated')
+
+    await fork.stop()
+    await fork.start()
+    expect(await fork.read('greeting.txt')).toBe('v2-mutated')
+
+    await fork.network('none')
+    expect(await fork.read('greeting.txt')).toBe('v2-mutated')
+
+    const deferred = await hb.sandbox({ snapshot: snap.id, start: false })
+    expect(deferred.state).toBe('stopped')
+    await deferred.start()
+    expect(await deferred.read('greeting.txt')).toBe('v1-initial')
+    await deferred.write('greeting.txt', 'v3-after-first-start')
+    await deferred.stop()
+    await deferred.start()
+    expect(await deferred.read('greeting.txt')).toBe('v3-after-first-start')
+  })
+
+  test('preserves inherited image or applies explicit override when forking a snapshot', async () => {
+    const sim = createSimulatedCloudflare()
+    const hb = new Hermitbox({
+      url: 'https://cf.example',
+      key: API_KEY,
+      fetch: sim.fetch,
+    })
+
+    const pyBox = await hb.sandbox({ image: 'python' })
+    expect(sim.bootConfigs.get(pyBox.id)?.image).toBe(
+      'registry.cloudflare.com/test/python:3.12',
+    )
+    const pySnap = await pyBox.snapshot()
+
+    const inherited = await pySnap.fork()
+    expect(sim.bootConfigs.get(inherited.id)?.image).toBe(
+      'registry.cloudflare.com/test/python:3.12',
+    )
+
+    const overridden = await hb.sandbox({ snapshot: pySnap.id, image: 'node' })
+    expect(sim.bootConfigs.get(overridden.id)?.image).toBe(
+      'registry.cloudflare.com/test/node:24',
+    )
+  })
+
+  test('delivers process signals and kill-all to spawned live processes', async () => {
+    const sim = createSimulatedCloudflare()
+    const hb = new Hermitbox({
+      url: 'https://cf.example',
+      key: API_KEY,
+      fetch: sim.fetch,
+    })
+
+    const box = await hb.sandbox({ image: 'node' })
+    const tokRes = await sim.fetch(
+      `https://cf.example/v1/sandboxes/${encodeURIComponent(box.id)}/token`,
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${API_KEY}` },
+      },
+    )
+    const tok = (await tokRes.json()) as { token: string; url: string }
+    const agentHeaders = {
+      authorization: `Bearer ${tok.token}`,
+      'content-type': 'application/json',
+    }
+
+    const startRes = await sim.fetch(`${tok.url}/_hermitbox/processes`, {
+      method: 'POST',
+      headers: agentHeaders,
+      body: JSON.stringify({ command: ['sleep', '30'] }),
+    })
+    expect(startRes.status).toBe(StatusCodes.OK)
+    const proc1 = (await startRes.json()) as {
+      id: string
+      pid: number
+      running: boolean
+    }
+    expect(proc1.running).toBe(true)
+    expect(proc1.pid).toBe(4242)
+
+    const sigRes = await sim.fetch(
+      `${tok.url}/_hermitbox/processes/${encodeURIComponent(proc1.id)}/signal`,
+      {
+        method: 'POST',
+        headers: agentHeaders,
+        body: JSON.stringify({ signal: 'SIGTERM' }),
+      },
+    )
+    expect(sigRes.status).toBe(StatusCodes.NO_CONTENT)
+    const waitRes = await sim.fetch(
+      `${tok.url}/_hermitbox/processes/${encodeURIComponent(proc1.id)}/wait`,
+      { headers: agentHeaders },
+    )
+    const waited = (await waitRes.json()) as { killed: boolean }
+    expect(waited.killed).toBe(true)
+    expect(sim.signalsReceived).toContainEqual({
+      sandboxId: box.id,
+      signal: 'SIGTERM',
+    })
+
+    const startRes2 = await sim.fetch(`${tok.url}/_hermitbox/processes`, {
+      method: 'POST',
+      headers: agentHeaders,
+      body: JSON.stringify({ command: ['sleep', '30'] }),
+    })
+    const proc2 = (await startRes2.json()) as { id: string }
+
+    const killAllRes = await sim.fetch(
+      `${tok.url}/_hermitbox/processes/kill-all`,
+      { method: 'POST', headers: agentHeaders },
+    )
+    expect(killAllRes.status).toBe(StatusCodes.OK)
+    const killAllBody = (await killAllRes.json()) as { killed: string[] }
+    expect(killAllBody.killed).toEqual([proc2.id])
+    expect(sim.signalsReceived).toContainEqual({
+      sandboxId: box.id,
+      signal: 'SIGKILL',
+    })
+  })
+
+  test('schedules expiration alarms, reaps expired sandboxes, and enforces expiry lazily on access', async () => {
+    const sim = createSimulatedCloudflare()
+    const hb = new Hermitbox({
+      url: 'https://cf.example',
+      key: API_KEY,
+      fetch: sim.fetch,
+    })
+
+    const beforeSyncs = sim.alarmSyncCount()
+    const ttlBox = await hb.sandbox({ image: 'node', name: 'ttl-box', ttl: 60 })
+    expect(sim.alarmSyncCount()).toBeGreaterThan(beforeSyncs)
+    expect(ttlBox.toJSON().expiresAt).not.toBeNull()
+
+    const afterCreateSyncs = sim.alarmSyncCount()
+    const lifeRes = await sim.fetch(
+      `https://cf.example/v1/sandboxes/${encodeURIComponent(ttlBox.id)}/lifetime`,
+      {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${API_KEY}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ ttl: 120 }),
+      },
+    )
+    expect(lifeRes.status).toBe(StatusCodes.OK)
+    expect(sim.alarmSyncCount()).toBeGreaterThan(afterCreateSyncs)
+
+    const nextExpiry = await reapExpiredSandboxes(
+      sim.store,
+      sim.backend,
+      Date.now() + 1000 * 1000,
+    )
+    expect(nextExpiry).toBeNull()
+    expect(sim.sandboxes.get(ttlBox.id)).toBeUndefined()
+    expect(sim.inspections.get(ttlBox.id)).toBeUndefined()
+
+    const lazyBox = await hb.sandbox({
+      image: 'node',
+      name: 'lazy-expire',
+      ttl: 60,
+    })
+    const storedLazy = sim.sandboxes.get(lazyBox.id)
+    expect(storedLazy).toBeDefined()
+    if (storedLazy) {
+      sim.sandboxes.set(lazyBox.id, {
+        ...storedLazy,
+        expiresAt: new Date(Date.now() - 5000).toISOString(),
+      })
+    }
+
+    let expiredErr: unknown
+    try {
+      await hb.sandbox(lazyBox.id, { wake: false })
+    } catch (err) {
+      expiredErr = err
+    }
+    expect(expiredErr).toBeInstanceOf(HermitboxError)
+    expect((expiredErr as HermitboxError).status).toBe(StatusCodes.NOT_FOUND)
+    expect(sim.sandboxes.get(lazyBox.id)).toBeUndefined()
+    expect(sim.inspections.get(lazyBox.id)).toBeUndefined()
+
+    const recreated = await hb.sandbox({ image: 'node', name: 'lazy-expire' })
+    expect(recreated.toJSON().name).toBe('lazy-expire')
+    await recreated.delete()
   })
 })

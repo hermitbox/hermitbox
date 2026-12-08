@@ -308,13 +308,7 @@ export function validateCloudflareSpec(
     spec,
   )
   const instance = selectCloudflareInstance(spec.resources, spec.units)
-  const image = spec.snapshotId
-    ? {
-        imageKey: 'default',
-        imageRef:
-          declaredImages.default ?? Object.values(declaredImages)[0] ?? '',
-      }
-    : resolveCloudflareImage(spec.image, declaredImages, aliases)
+  const image = resolveCloudflareImage(spec.image, declaredImages, aliases)
 
   return { policy, instance, image }
 }

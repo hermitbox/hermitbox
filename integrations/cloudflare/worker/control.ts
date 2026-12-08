@@ -25,6 +25,7 @@ import {
   type ControlStore,
   handleControlRequest,
   type IdempotentEntry,
+  reapExpiredSandboxes,
   type StoredSandbox,
   type StoredSnapshot,
 } from '../src/control-http.ts'
@@ -92,6 +93,11 @@ export class HermitboxControl extends DurableObject<
           )
           .toArray()
           .map((row) => JSON.parse(row.data) as StoredSandbox),
+      listAllSandboxes: async () =>
+        sql
+          .exec<{ data: string }>('SELECT data FROM sandboxes')
+          .toArray()
+          .map((row) => JSON.parse(row.data) as StoredSandbox),
       putSandbox: async (record) => {
         sql.exec(
           'INSERT OR REPLACE INTO sandboxes (id, project, name, updated_at, data) VALUES (?, ?, ?, ?, ?)',
@@ -108,6 +114,26 @@ export class HermitboxControl extends DurableObject<
           .toArray()
         sql.exec('DELETE FROM sandboxes WHERE id = ?', id)
         return existing.length > 0
+      },
+      syncExpirationAlarm: async () => {
+        const rows = sql
+          .exec<{ data: string }>('SELECT data FROM sandboxes')
+          .toArray()
+        let nextExpiryMs: number | null = null
+        for (const row of rows) {
+          const rec = JSON.parse(row.data) as StoredSandbox
+          if (rec.expiresAt === null) continue
+          const expiryMs = Date.parse(rec.expiresAt)
+          if (!Number.isFinite(expiryMs)) continue
+          if (nextExpiryMs === null || expiryMs < nextExpiryMs) {
+            nextExpiryMs = expiryMs
+          }
+        }
+        if (nextExpiryMs !== null) {
+          await this.ctx.storage.setAlarm(Math.max(Date.now(), nextExpiryMs))
+        } else {
+          await this.ctx.storage.deleteAlarm()
+        }
       },
       getSnapshot: async (id) => {
         const row = sql
@@ -166,6 +192,19 @@ export class HermitboxControl extends DurableObject<
           new Date().toISOString(),
         )
       },
+    }
+  }
+
+  override async alarm(): Promise<void> {
+    const origin = (
+      this.env.HERMITBOX_PUBLIC_ORIGIN ?? 'https://control.internal'
+    ).replace(/\/$/, '')
+    const backend = new CloudflareContainerBackend(this.host(origin))
+    const nextMs = await reapExpiredSandboxes(this.store(), backend)
+    if (nextMs !== null) {
+      await this.ctx.storage.setAlarm(Math.max(Date.now(), nextMs))
+    } else {
+      await this.ctx.storage.deleteAlarm()
     }
   }
 

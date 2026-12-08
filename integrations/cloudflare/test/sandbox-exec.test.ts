@@ -1,0 +1,209 @@
+// SPDX-FileCopyrightText: 2026 The Hermitbox Authors
+// SPDX-License-Identifier: Apache-2.0
+
+/**
+ * Real-process and real-filesystem tests for `sandbox-exec`: POSIX no-follow
+ * symlink rejection across file fallback operations, command timeout killing,
+ * and live process signal delivery via `Bun.spawn`.
+ */
+
+import { afterEach, describe, expect, test } from 'bun:test'
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { ContainerBackendError } from 'hermitbox/backend'
+import {
+  createNoFollowFallbackFiles,
+  type ExecCapableContainer,
+  executeContainerCommand,
+  spawnContainerCommand,
+} from '../src/index.ts'
+
+function createBunExecContainer(): ExecCapableContainer {
+  return {
+    exec: async (command, options) => {
+      const stdinBytes = options?.stdin
+        ? new Uint8Array(await new Response(options.stdin).arrayBuffer())
+        : undefined
+      const proc = Bun.spawn(command, {
+        cwd: options?.cwd,
+        env: options?.env ? { ...process.env, ...options.env } : undefined,
+        stdin: stdinBytes ?? 'ignore',
+        stdout: 'pipe',
+        stderr: 'pipe',
+      })
+      if (options?.signal) {
+        if (options.signal.aborted) {
+          proc.kill(9)
+        } else {
+          options.signal.addEventListener('abort', () => proc.kill(9), {
+            once: true,
+          })
+        }
+      }
+      return {
+        pid: proc.pid,
+        kill: (signalNum) => {
+          proc.kill(signalNum)
+        },
+        output: async () => {
+          const [exitCode, stdoutBuf, stderrBuf] = await Promise.all([
+            proc.exited,
+            new Response(proc.stdout).arrayBuffer(),
+            new Response(proc.stderr).arrayBuffer(),
+          ])
+          return {
+            exitCode,
+            stdout: new Uint8Array(stdoutBuf),
+            stderr: new Uint8Array(stderrBuf),
+          }
+        },
+      }
+    },
+  }
+}
+
+const tempRoots: string[] = []
+
+afterEach(async () => {
+  while (tempRoots.length > 0) {
+    const dir = tempRoots.pop()
+    if (dir) await rm(dir, { recursive: true, force: true })
+  }
+})
+
+async function makeTempSandboxDirs() {
+  const base = await mkdtemp(join(tmpdir(), 'hbx-cf-exec-'))
+  tempRoots.push(base)
+  const dataDir = join(base, 'data')
+  const outsideDir = join(base, 'outside')
+  await mkdir(dataDir, { recursive: true })
+  await mkdir(outsideDir, { recursive: true })
+  await writeFile(join(outsideDir, 'secret.txt'), 'host-secret\n')
+  return { base, dataDir, outsideDir }
+}
+
+async function expectSymlinkError(promise: Promise<unknown>) {
+  let caught: unknown
+  try {
+    await promise
+  } catch (err) {
+    caught = err
+  }
+  expect(caught).toBeInstanceOf(ContainerBackendError)
+  expect((caught as ContainerBackendError).code).toBe('unsupported_capability')
+}
+
+describe('sandbox-exec fallback files and live execution', () => {
+  test('rejects symlink traversal across every file fallback operation while allowing regular files', async () => {
+    const { dataDir, outsideDir } = await makeTempSandboxDirs()
+    const files = createNoFollowFallbackFiles(createBunExecContainer(), dataDir)
+
+    await files.writeFile(
+      join(dataDir, 'sub/ok.txt'),
+      new TextEncoder().encode('hello-safe'),
+    )
+    expect(
+      new TextDecoder().decode(
+        await files.readFile(join(dataDir, 'sub/ok.txt')),
+      ),
+    ).toBe('hello-safe')
+    const st = await files.stat(join(dataDir, 'sub/ok.txt'))
+    expect(st.kind).toBe('file')
+    expect(st.size).toBe(10)
+
+    const listed = await files.list(join(dataDir, 'sub'))
+    expect(listed.map((entry) => entry.name)).toEqual(['ok.txt'])
+
+    await files.move(
+      join(dataDir, 'sub/ok.txt'),
+      join(dataDir, 'sub/moved.txt'),
+    )
+    expect(
+      new TextDecoder().decode(
+        await files.readFile(join(dataDir, 'sub/moved.txt')),
+      ),
+    ).toBe('hello-safe')
+
+    await symlink(outsideDir, join(dataDir, 'outside-link'))
+    await symlink(join(outsideDir, 'secret.txt'), join(dataDir, 'file-link'))
+    await symlink(
+      join(outsideDir, 'missing.txt'),
+      join(dataDir, 'dangling-link'),
+    )
+
+    await expectSymlinkError(
+      files.readFile(join(dataDir, 'outside-link/secret.txt')),
+    )
+    await expectSymlinkError(files.readFile(join(dataDir, 'file-link')))
+    await expectSymlinkError(
+      files.writeFile(
+        join(dataDir, 'outside-link/pwned.txt'),
+        new TextEncoder().encode('x'),
+      ),
+    )
+    await expectSymlinkError(
+      files.writeFile(
+        join(dataDir, 'dangling-link'),
+        new TextEncoder().encode('x'),
+      ),
+    )
+    await expectSymlinkError(
+      files.stat(join(dataDir, 'outside-link/secret.txt')),
+    )
+    await expectSymlinkError(files.list(join(dataDir, 'outside-link')))
+    await expectSymlinkError(files.mkdir(join(dataDir, 'outside-link/nested')))
+    await expectSymlinkError(
+      files.removeFile(join(dataDir, 'outside-link/secret.txt')),
+    )
+    await expectSymlinkError(
+      files.move(
+        join(dataDir, 'sub/moved.txt'),
+        join(dataDir, 'outside-link/stolen.txt'),
+      ),
+    )
+    await expectSymlinkError(
+      files.move(
+        join(dataDir, 'outside-link/secret.txt'),
+        join(dataDir, 'sub/leak.txt'),
+      ),
+    )
+
+    expect(await readFile(join(outsideDir, 'secret.txt'), 'utf8')).toBe(
+      'host-secret\n',
+    )
+  })
+
+  test('kills timed-out commands and delivers signals to live spawned processes', async () => {
+    const { dataDir } = await makeTempSandboxDirs()
+    const container = createBunExecContainer()
+
+    const started = Date.now()
+    const timed = await executeContainerCommand(container, {
+      command: ['sh', '-c', 'sleep 30'],
+      cwd: dataDir,
+      timeoutSeconds: 0.2,
+    })
+    expect(timed.timedOut).toBe(true)
+    expect(timed.killed).toBe(true)
+    expect(timed.code).not.toBe(0)
+    expect(Date.now() - started).toBeLessThan(3000)
+
+    const live = await spawnContainerCommand(container, {
+      command: ['sh', '-c', 'sleep 30'],
+      cwd: dataDir,
+    })
+    expect(live.pid).toBeGreaterThan(0)
+    await live.signal('SIGTERM')
+    const exited = await live.promise
+    expect(exited.killed).toBe(true)
+    expect(exited.timedOut).toBe(false)
+  })
+})

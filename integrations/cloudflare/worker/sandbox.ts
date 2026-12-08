@@ -38,6 +38,11 @@ import {
 } from '../src/agent-http.ts'
 import type { CloudflareContainerBootConfig } from '../src/backend.ts'
 import { cloudflareGuaranteesFor } from '../src/capabilities.ts'
+import {
+  createNoFollowFallbackFiles,
+  executeContainerCommand,
+  spawnContainerCommand,
+} from '../src/sandbox-exec.ts'
 import type { CloudflareWorkerEnv } from './env.ts'
 
 type PersistedContainerMeta = {
@@ -186,6 +191,7 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
     const persistedConfig: CloudflareContainerBootConfig = {
       ...config,
       secrets: undefined,
+      snapshotId: undefined,
     }
 
     this.interceptHttps = config.egress.interceptHttps
@@ -331,27 +337,7 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
   }
 
   async runExec(request: ContainerExecRequest): Promise<ContainerExecResult> {
-    const container = this.requireContainer()
-    const cmd = Array.isArray(request.command)
-      ? [...request.command]
-      : ['sh', '-c', request.command]
-    const startedAt = Date.now()
-    const proc = await container.exec(cmd, {
-      cwd: request.cwd ?? SANDBOX_DATA_DIR,
-      env: request.env ? { ...request.env } : undefined,
-      stdout: 'pipe',
-      stderr: 'pipe',
-    })
-    const out = await proc.output()
-    const decoder = new TextDecoder()
-    return {
-      code: out.exitCode,
-      stdout: decoder.decode(out.stdout),
-      stderr: decoder.decode(out.stderr),
-      timedOut: false,
-      killed: false,
-      durationMs: Math.max(0, Date.now() - startedAt),
-    }
+    return executeContainerCommand(this.requireContainer(), request)
   }
 
   async readContainerLogs(): Promise<string> {
@@ -361,7 +347,7 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
   private fileBridge(): ContainerFileBridge {
     const container = this.requireContainer()
     const sdkFiles = new Files(container)
-    const run = (command: string[]) => this.runExec({ command })
+    const fallback = createNoFollowFallbackFiles(container)
     return {
       readFile: async (path) => {
         try {
@@ -369,17 +355,7 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
           return new Uint8Array(await response.arrayBuffer())
         } catch (error) {
           if (!SandboxProtocolError.is(error)) throw error
-          const proc = await container.exec(['cat', path], {
-            stdout: 'pipe',
-            stderr: 'pipe',
-          })
-          const out = await proc.output()
-          if (out.exitCode !== 0)
-            throw new ContainerBackendError(
-              'not_found',
-              `File not found: ${path}`,
-            )
-          return new Uint8Array(out.stdout)
+          return fallback.readFile(path)
         }
       },
       writeFile: async (path, data) => {
@@ -387,23 +363,7 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
           await sdkFiles.writeFile(path, data)
         } catch (error) {
           if (!SandboxProtocolError.is(error)) throw error
-          const stdin = new ReadableStream<Uint8Array>({
-            start(controller) {
-              controller.enqueue(data)
-              controller.close()
-            },
-          })
-          const proc = await container.exec(
-            ['sh', '-c', 'mkdir -p "$(dirname "$1")" && cat > "$1"', '_', path],
-            { stdin, stdout: 'ignore', stderr: 'pipe' },
-          )
-          const out = await proc.output()
-          if (out.exitCode !== 0) {
-            throw new ContainerBackendError(
-              'backend_failed',
-              new TextDecoder().decode(out.stderr) || 'Failed writing file',
-            )
-          }
+          await fallback.writeFile(path, data)
         }
       },
       removeFile: async (path) => {
@@ -411,7 +371,7 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
           await sdkFiles.remove(path)
         } catch (error) {
           if (!SandboxProtocolError.is(error)) throw error
-          await run(['rm', '-f', path])
+          await fallback.removeFile(path)
         }
       },
       stat: async (path) => {
@@ -427,19 +387,7 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
           }
         } catch (error) {
           if (!SandboxProtocolError.is(error)) throw error
-          const out = await run(['stat', '-c', '%F\t%s\t%Y', path])
-          if (out.code !== 0)
-            throw new ContainerBackendError(
-              'not_found',
-              `File not found: ${path}`,
-            )
-          const [rawKind, rawSize, rawMtime] = out.stdout.trim().split('\t')
-          return {
-            name: baseName(path),
-            kind: rawKind?.includes('directory') ? 'directory' : 'file',
-            size: Number(rawSize ?? 0),
-            modified: Number(rawMtime ?? 0),
-          }
+          return fallback.stat(path)
         }
       },
       list: async (path) => {
@@ -453,19 +401,7 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
           }))
         } catch (error) {
           if (!SandboxProtocolError.is(error)) throw error
-          const out = await run(['ls', '-1pA', path])
-          if (out.code !== 0) return []
-          return out.stdout
-            .split('\n')
-            .filter(Boolean)
-            .map((line) => ({
-              name: line.endsWith('/') ? line.slice(0, -1) : line,
-              kind: line.endsWith('/')
-                ? ('directory' as const)
-                : ('file' as const),
-              size: 0,
-              modified: 0,
-            }))
+          return fallback.list(path)
         }
       },
       mkdir: async (path) => {
@@ -473,7 +409,7 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
           await sdkFiles.mkdir(path, { recursive: true })
         } catch (error) {
           if (!SandboxProtocolError.is(error)) throw error
-          await run(['mkdir', '-p', path])
+          await fallback.mkdir(path)
         }
       },
       move: async (from, to) => {
@@ -481,7 +417,7 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
           await sdkFiles.rename(from, to)
         } catch (error) {
           if (!SandboxProtocolError.is(error)) throw error
-          await run(['mv', from, to])
+          await fallback.move(from, to)
         }
       },
     }
@@ -625,6 +561,7 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
         request,
         {
           exec: (req) => this.runExec(req),
+          spawn: (req) => spawnContainerCommand(this.requireContainer(), req),
           files: this.fileBridge(),
           ports: async () =>
             (meta.config.ports ?? []).map((port) => ({

@@ -18,6 +18,7 @@ import {
 import { StatusCodes } from 'http-status-codes'
 import type { components } from '../../../sdk/typescript/src/generated/api.ts'
 import { SDK_DEFAULTS } from '../../../sdk/typescript/src/generated/defaults.ts'
+import type { SpawnedContainerProcess } from './sandbox-exec.ts'
 import { encodeBase64 } from './tokens.ts'
 
 type AgentProcess = components['schemas']['AgentProcess']
@@ -57,6 +58,7 @@ export type TrackedProcess = {
 
 export type AgentRuntime = {
   exec(request: ContainerExecRequest): Promise<ContainerExecResult>
+  spawn?(request: ContainerExecRequest): Promise<SpawnedContainerProcess>
   files: ContainerFileBridge
   ports?(): Promise<AgentPortView[]>
   exposePort?(port: number): Promise<AgentPortView>
@@ -75,16 +77,17 @@ export class ProcessRegistry {
     return this.processes.get(id)
   }
 
-  start(
-    command: string | string[],
-    options: Omit<ContainerExecRequest, 'command'>,
-    run: (req: ContainerExecRequest) => Promise<ContainerExecResult>,
+  private createEntry(
+    runPromise: Promise<ContainerExecResult>,
+    pidOverride?: number,
+    signal?: (sig: string) => Promise<void>,
   ): TrackedProcess {
     const id = crypto.randomUUID()
-    const pid = this.nextPid++
+    const pid = pidOverride ?? this.nextPid++
     const entry: TrackedProcess = {
       view: { id, pid, running: true, result: null },
       output: { stdout: '', stderr: '' },
+      signal,
       promise: Promise.resolve({
         code: 0,
         durationMs: 0,
@@ -94,7 +97,7 @@ export class ProcessRegistry {
         timedOut: false,
       }),
     }
-    entry.promise = run({ ...options, command })
+    entry.promise = runPromise
       .then((res) => {
         const result: AgentResult = {
           code: res.code,
@@ -126,11 +129,23 @@ export class ProcessRegistry {
     return entry
   }
 
+  start(
+    command: string | string[],
+    options: Omit<ContainerExecRequest, 'command'>,
+    run: (req: ContainerExecRequest) => Promise<ContainerExecResult>,
+  ): TrackedProcess {
+    return this.createEntry(run({ ...options, command }))
+  }
+
+  startSpawned(handle: SpawnedContainerProcess): TrackedProcess {
+    return this.createEntry(handle.promise, handle.pid, handle.signal)
+  }
+
   async killAll(): Promise<string[]> {
     const killed: string[] = []
     for (const [id, proc] of this.processes.entries()) {
-      if (proc.view.running) {
-        await proc.signal?.('SIGKILL')
+      if (proc.view.running && proc.signal) {
+        await proc.signal('SIGKILL')
         killed.push(id)
       }
     }
@@ -227,15 +242,16 @@ export async function handleAgentRequest(
           'command is required',
           StatusCodes.UNPROCESSABLE_ENTITY,
         )
-      const started = registry.start(
-        body.command,
-        {
-          cwd: body.cwd ?? undefined,
-          env: body.env,
-          timeoutSeconds: body.timeout ?? undefined,
-        },
-        (req) => runtime.exec(req),
-      )
+      const execReq = {
+        cwd: body.cwd ?? undefined,
+        env: body.env,
+        timeoutSeconds: body.timeout ?? undefined,
+      }
+      const started = runtime.spawn
+        ? registry.startSpawned(
+            await runtime.spawn({ ...execReq, command: body.command }),
+          )
+        : registry.start(body.command, execReq, (req) => runtime.exec(req))
       return Response.json(started.view, { status: StatusCodes.OK })
     }
 
@@ -265,8 +281,18 @@ export async function handleAgentRequest(
         return Response.json(await proc.promise)
       }
       if (method === 'POST' && action === 'signal') {
+        if (!proc.view.running) {
+          return new Response(null, { status: StatusCodes.NO_CONTENT })
+        }
+        if (!proc.signal) {
+          throw new ContainerBackendError(
+            'unsupported_capability',
+            'Process signaling is unavailable on this runtime',
+            'signal',
+          )
+        }
         const { signal } = (await request.json()) as { signal?: string }
-        await proc.signal?.(signal ?? 'TERM')
+        await proc.signal(signal ?? 'TERM')
         return new Response(null, { status: StatusCodes.NO_CONTENT })
       }
       if (method === 'GET' && action === 'output') {
