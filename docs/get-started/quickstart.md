@@ -3,10 +3,10 @@ title: Quickstart
 description: Install Hermitbox with one command, run your first sandbox from the shell, TypeScript, Python or Rust, then put one to sleep and wake it with its files kept.
 agent: >-
   Install Hermitbox on this machine and run a first sandbox. Run `curl -fsSL https://hbx.sh | sh`
-  as my ordinary user, never with sudo, then run `~/.local/bin/hermitbox run -- echo hello`. If I
-  want TypeScript, Python or Rust, install that SDK as shown on the page and run its example; the
-  SDK finds this machine's installation on its own. Never copy a key into a file or this chat. Show
-  me each output.
+  as my ordinary user, never with sudo, then run `export PATH="$HOME/.local/bin:$PATH"` and
+  `hermitbox run -- echo hello`. If I want TypeScript, Python or Rust, install that SDK as shown on
+  the page and run its example; the SDK finds this machine's installation on its own. Never copy a
+  key into a file or this chat. Show me each output.
 ---
 
 # Quickstart
@@ -23,15 +23,16 @@ curl -fsSL https://hbx.sh | sh
 ```
 
 The installer starts Hermitbox and saves its credentials privately, where the CLI, `hermitbox mcp`
-and the SDKs find them. New shells find `hermitbox` on `PATH`; in this shell, call
-`~/.local/bin/hermitbox`.
+and the SDKs find them. New shells find `hermitbox` on `PATH`; in the shell you installed from,
+add `~/.local/bin` first. A root install puts `hermitbox` in `/usr/local/bin`, already on `PATH`.
 
 ## Your first sandbox
 
 ### Shell
 
 ```sh
-~/.local/bin/hermitbox run -- echo hello
+export PATH="$HOME/.local/bin:$PATH"
+hermitbox run -- echo hello
 ```
 
 `hermitbox run` creates a sandbox, runs the command in it, prints `hello` and deletes the

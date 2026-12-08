@@ -40,7 +40,7 @@ Integration runs it: Chrome or Edge 137 or later, Firefox 153 or later, Safari 2
 | --- | --- |
 | The page | Static files: unkernel's browser build and kernel (about 13 MB), its Alpine image (about 4 MB, read in byte ranges), xterm.js, and the page's own script |
 | The machine | One kernel per pane, 512 MiB and one CPU, with no network device, so a program in it can reach nothing outside it |
-| The verbs | `snapshot`, `rewind`, `fork`, `hbx sleep` and `share` are commands in the guest that the page answers, so each runs in the page while the guest waits |
+| The verbs | `snapshot`, `rewind`, `fork`, `sleep` and `share` are commands in the guest that the page answers, so each runs in the page while the guest waits |
 | A snapshot | The guest's whole memory, its devices and its open shell. Resuming one carries on from the instant it was taken. Snapshots for sleep, rewind and fork stay in the tab |
 | The Worker | Serves the page, answers the image's byte ranges, and keeps shared snapshots in R2: Turnstile before an upload, 5 uploads a minute per address, 64 MiB at most, deleted after 7 days |
 

@@ -17,7 +17,8 @@ Linux (x86_64 or aarch64), no root, no Docker.
 Then run your first command:
 
 ```sh
-~/.local/bin/hermitbox run -- echo hello
+export PATH="$HOME/.local/bin:$PATH"
+hermitbox run -- echo hello
 ```
 
 ## A box you can step into
