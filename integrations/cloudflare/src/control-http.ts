@@ -22,9 +22,9 @@ import type { CloudflareContainerBackend } from './backend.ts'
 import { cloudflareGuaranteesFor } from './capabilities.ts'
 import {
   type ControlStore,
-  destroyExpiredRecord,
   type IdempotentEntry,
   isExpired,
+  reapExpiredById,
   reapExpiredSandboxes,
   reconcileRuntimeState,
   requireOwnedSandbox,
@@ -506,7 +506,7 @@ async function performCreateSandbox(
     const existing = await store.findSandboxByName(project, body.name)
     if (existing) {
       const kept = isExpired(existing)
-        ? await destroyExpiredRecord(existing, store, backend)
+        ? await reapExpiredById(existing.id, store, backend)
         : existing
       if (!kept) {
         await store.syncExpirationAlarm?.()
@@ -717,9 +717,7 @@ export async function handleControlRequest(
       let reaped = false
       for (const item of records) {
         if (isExpired(item)) {
-          const kept = await withSandboxLock(store, item.id, () =>
-            destroyExpiredRecord(item, store, backend),
-          )
+          const kept = await reapExpiredById(item.id, store, backend)
           reaped = true
           if (kept) active.push(kept)
         } else {
@@ -769,7 +767,13 @@ export async function handleControlRequest(
 
     if (method === 'POST' && action === 'start') {
       return await withSandboxLock(store, id, async () => {
-        const record = await requireOwnedSandbox(store, backend, id, project)
+        const record = await requireOwnedSandbox(
+          store,
+          backend,
+          id,
+          project,
+          true,
+        )
         const nextGen = record.generation + 1
         const secrets = record.sealedSecrets
           ? await unsealSecrets(options.tokenSecret, id, record.sealedSecrets)
@@ -818,7 +822,13 @@ export async function handleControlRequest(
 
     if (method === 'POST' && action === 'wake') {
       return await withSandboxLock(store, id, async () => {
-        const record = await requireOwnedSandbox(store, backend, id, project)
+        const record = await requireOwnedSandbox(
+          store,
+          backend,
+          id,
+          project,
+          true,
+        )
         const handle = await backend.wake(id, record.generation)
         const latest = await store.getSandbox(id)
         if (!latest) {
@@ -843,7 +853,13 @@ export async function handleControlRequest(
 
     if (method === 'POST' && action === 'sleep') {
       return await withSandboxLock(store, id, async () => {
-        const record = await requireOwnedSandbox(store, backend, id, project)
+        const record = await requireOwnedSandbox(
+          store,
+          backend,
+          id,
+          project,
+          true,
+        )
         await backend.sleep(id, record.generation)
         const latest = await store.getSandbox(id)
         if (!latest) {
@@ -868,7 +884,13 @@ export async function handleControlRequest(
 
     if (method === 'POST' && action === 'stop') {
       return await withSandboxLock(store, id, async () => {
-        const record = await requireOwnedSandbox(store, backend, id, project)
+        const record = await requireOwnedSandbox(
+          store,
+          backend,
+          id,
+          project,
+          true,
+        )
         await backend.signal(id, 'SIGTERM', record.generation)
         const latest = await store.getSandbox(id)
         if (!latest) {
@@ -895,7 +917,13 @@ export async function handleControlRequest(
         keepAlive?: number
       }
       return await withSandboxLock(store, id, async () => {
-        const record = await requireOwnedSandbox(store, backend, id, project)
+        const record = await requireOwnedSandbox(
+          store,
+          backend,
+          id,
+          project,
+          true,
+        )
         const nowMs = Date.now()
         let idle = record.idle
         if (body.idle !== undefined) {
@@ -938,7 +966,13 @@ export async function handleControlRequest(
     if (method === 'POST' && action === 'network') {
       const body = (await request.json()) as { network: 'internet' | 'none' }
       return await withSandboxLock(store, id, async () => {
-        const record = await requireOwnedSandbox(store, backend, id, project)
+        const record = await requireOwnedSandbox(
+          store,
+          backend,
+          id,
+          project,
+          true,
+        )
         if (record.state !== 'running' && record.state !== 'stopped') {
           throw new ContainerBackendError(
             'not_running',

@@ -20,6 +20,7 @@ import {
   type ControlStore,
   cloudflareEgressPolicy,
   handleControlRequest,
+  ProcessRegistry,
   reapExpiredSandboxes,
   resolveCloudflareImage,
   type StoredSandbox,
@@ -968,5 +969,156 @@ describe('Cloudflare control mutation serialization and stopped network policy',
     expect(net2Res.status).toBe(StatusCodes.OK)
     expect(sandboxes.get(created.id)?.expiresAt).toBe(outOfBandExpiry)
     expect(sandboxes.get(created.id)?.spec.network).toBe('internet')
+  })
+
+  test('re-reads expiration deadline inside sandbox lock so reaping does not delete concurrently extended sandboxes', async () => {
+    const fake = createFakeHost()
+    const sandboxes = new Map<string, StoredSandbox>()
+    let destroyCount = 0
+    let enteredIdle: (() => void) | undefined
+    let releaseIdle: (() => void) | undefined
+    const baseInstance = fake.host.instance.bind(fake.host)
+    const host: CloudflareContainerHost = {
+      ...fake.host,
+      instance: (id) => {
+        const rt = baseInstance(id)
+        return {
+          ...rt,
+          setInactivityTimeout: async (secs) => {
+            if (secs === 300 && enteredIdle) {
+              const notify = enteredIdle
+              enteredIdle = undefined
+              notify()
+              await new Promise<void>((resolve) => {
+                releaseIdle = resolve
+              })
+            }
+            return rt.setInactivityTimeout(secs)
+          },
+          destroy: async (gen) => {
+            destroyCount += 1
+            return rt.destroy(gen)
+          },
+        }
+      },
+    }
+    const store: ControlStore = {
+      getSandbox: async (id) => sandboxes.get(id) ?? null,
+      findSandboxByName: async () => null,
+      listSandboxes: async (proj) =>
+        [...sandboxes.values()].filter((s) => s.project === proj),
+      listAllSandboxes: async () => [...sandboxes.values()],
+      putSandbox: async (rec) => {
+        sandboxes.set(rec.id, rec)
+      },
+      deleteSandbox: async (id) => sandboxes.delete(id),
+      getSnapshot: async () => null,
+      listSnapshots: async () => [],
+      putSnapshot: async () => undefined,
+      deleteSnapshot: async () => false,
+      getIdempotent: async () => null,
+      putIdempotent: async () => undefined,
+    }
+    const backend = new CloudflareContainerBackend(host)
+    const call = (method: 'GET' | 'POST', path: string, body?: unknown) =>
+      handleControlRequest(
+        new Request(`https://cf.example${path}`, {
+          method,
+          headers: {
+            authorization: 'Bearer k',
+            ...(body !== undefined
+              ? { 'content-type': 'application/json' }
+              : {}),
+          },
+          body: body !== undefined ? JSON.stringify(body) : undefined,
+        }),
+        { apiKey: 'k', tokenSecret: 's', backend, store },
+      )
+
+    const createRes = await call('POST', '/v1/sandboxes', {
+      image: 'node:24-bookworm-slim',
+      ttl: 60,
+    })
+    expect(createRes.status).toBe(StatusCodes.CREATED)
+    const box = (await createRes.json()) as { id: string }
+    const existing = sandboxes.get(box.id)
+    expect(existing).toBeDefined()
+    if (existing) {
+      sandboxes.set(box.id, {
+        ...existing,
+        expiresAt: new Date(Date.now() + 50).toISOString(),
+      })
+    }
+
+    const idleEntered = new Promise<void>((resolve) => {
+      enteredIdle = resolve
+    })
+    const lifePromise = call('POST', `/v1/sandboxes/${box.id}/lifetime`, {
+      ttl: 3600,
+      idle: 300,
+    })
+    await idleEntered
+
+    await new Promise((resolve) => setTimeout(resolve, 70))
+    const nowMs = Date.now()
+    const reapPromise = reapExpiredSandboxes(store, backend, nowMs)
+    const listPromise = call('GET', '/v1/sandboxes')
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(destroyCount).toBe(0)
+
+    releaseIdle?.()
+    const [lifeRes, reapNext, listRes] = await Promise.all([
+      lifePromise,
+      reapPromise,
+      listPromise,
+    ])
+    expect(lifeRes.status).toBe(StatusCodes.OK)
+    expect(listRes.status).toBe(StatusCodes.OK)
+    expect(destroyCount).toBe(0)
+    expect(sandboxes.has(box.id)).toBe(true)
+    const extendedView = (await lifeRes.json()) as { expiresAt: string }
+    expect(sandboxes.get(box.id)?.expiresAt).toBe(extendedView.expiresAt)
+    expect(reapNext).toBe(Date.parse(extendedView.expiresAt))
+    const listed = (await listRes.json()) as {
+      sandboxes: Array<{ id: string }>
+    }
+    expect(listed.sandboxes.map((s) => s.id)).toEqual([box.id])
+  })
+
+  test('copies only retained prefix bytes when output chunks exceed captureBytes', async () => {
+    const registry = new ProcessRegistry()
+    const entry = registry.start(['echo', 'big'], {}, async () => ({
+      code: 0,
+      stdout: '',
+      stderr: '',
+      timedOut: false,
+      killed: false,
+      durationMs: 1,
+    }))
+    const halfCap = Math.floor(SDK_DEFAULTS.captureBytes / 2)
+    registry.pushChunk(entry, {
+      stream: 'stdout',
+      bytes: new Uint8Array(halfCap).fill(65),
+    })
+    const oversized = new Uint8Array(4 * SDK_DEFAULTS.captureBytes).fill(66)
+    registry.pushChunk(entry, {
+      stream: 'stdout',
+      bytes: oversized,
+    })
+
+    const expectedSecondLen = SDK_DEFAULTS.captureBytes - halfCap
+    expect(entry.capturedBytes).toBe(SDK_DEFAULTS.captureBytes)
+    expect(entry.stdoutTruncated).toBe(true)
+    expect(entry.chunks.length).toBe(2)
+    expect(entry.chunks[0]?.bytes.byteLength).toBe(halfCap)
+    expect(entry.chunks[0]?.bytes.buffer.byteLength).toBe(halfCap)
+    expect(entry.chunks[1]?.bytes.byteLength).toBe(expectedSecondLen)
+    expect(entry.chunks[1]?.bytes.buffer.byteLength).toBe(expectedSecondLen)
+    const retainedBackingBytes = entry.chunks.reduce(
+      (sum, item) => sum + item.bytes.buffer.byteLength,
+      0,
+    )
+    expect(retainedBackingBytes).toBe(SDK_DEFAULTS.captureBytes)
+    await entry.promise
   })
 })

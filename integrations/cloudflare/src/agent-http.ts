@@ -181,21 +181,25 @@ export class ProcessRegistry {
 
   pushChunk(entry: TrackedProcess, chunk: OutputChunk) {
     if (entry.done || chunk.bytes.byteLength === 0) return
-    const copy = new Uint8Array(chunk.bytes)
     const remaining = SDK_DEFAULTS.captureBytes - entry.capturedBytes
     if (remaining > 0) {
-      const slice =
-        copy.byteLength <= remaining ? copy : copy.subarray(0, remaining)
-      entry.chunks.push({ stream: chunk.stream, bytes: slice })
-      entry.capturedBytes += slice.byteLength
+      const retainedLen = Math.min(chunk.bytes.byteLength, remaining)
+      const retained = chunk.bytes.slice(0, retainedLen)
+      entry.chunks.push({ stream: chunk.stream, bytes: retained })
+      entry.capturedBytes += retained.byteLength
     }
-    if (remaining < copy.byteLength) {
+    if (remaining < chunk.bytes.byteLength) {
       if (chunk.stream === 'stdout') entry.stdoutTruncated = true
       else entry.stderrTruncated = true
     }
-    const storedChunk: OutputChunk = { stream: chunk.stream, bytes: copy }
-    for (const listener of entry.subscribers) {
-      listener(storedChunk)
+    if (entry.subscribers.size > 0) {
+      const liveChunk: OutputChunk = {
+        stream: chunk.stream,
+        bytes: chunk.bytes.slice(),
+      }
+      for (const listener of entry.subscribers) {
+        listener(liveChunk)
+      }
     }
   }
 

@@ -87,7 +87,10 @@ export async function destroyExpiredRecord(
   backend: CloudflareContainerBackend,
   nowMs = Date.now(),
 ): Promise<StoredSandbox | null> {
-  let target = record
+  const current = await store.getSandbox(record.id)
+  if (!current) return null
+  if (!isExpired(current, nowMs)) return current
+  let target = current
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       await backend.destroy(target.id, target.generation)
@@ -160,6 +163,20 @@ export async function withSandboxLock<T>(
   }
 }
 
+export async function reapExpiredById(
+  id: string,
+  store: ControlStore,
+  backend: CloudflareContainerBackend,
+  nowMs = Date.now(),
+): Promise<StoredSandbox | null> {
+  return withSandboxLock(store, id, async () => {
+    const current = await store.getSandbox(id)
+    if (!current) return null
+    if (!isExpired(current, nowMs)) return current
+    return destroyExpiredRecord(current, store, backend, nowMs)
+  })
+}
+
 export async function reapExpiredSandboxes(
   store: ControlStore,
   backend: CloudflareContainerBackend,
@@ -173,9 +190,7 @@ export async function reapExpiredSandboxes(
     const expiryMs = Date.parse(record.expiresAt)
     if (!Number.isFinite(expiryMs)) continue
     if (expiryMs <= nowMs) {
-      const kept = await withSandboxLock(store, record.id, () =>
-        destroyExpiredRecord(record, store, backend, nowMs),
-      )
+      const kept = await reapExpiredById(record.id, store, backend, nowMs)
       const keptMs = kept?.expiresAt ? Date.parse(kept.expiresAt) : Number.NaN
       if (Number.isFinite(keptMs)) {
         const retryAt = Math.max(keptMs, nowMs + SDK_DEFAULTS.secondMs)
@@ -195,13 +210,16 @@ export async function requireOwnedSandbox(
   backend: CloudflareContainerBackend,
   id: string,
   project: string,
+  locked = false,
 ): Promise<StoredSandbox> {
   const record = await store.getSandbox(id)
   if (!record || record.project !== project) {
     throw new ContainerBackendError('not_found', `No such sandbox ${id}`, id)
   }
   if (isExpired(record)) {
-    const kept = await destroyExpiredRecord(record, store, backend)
+    const kept = locked
+      ? await destroyExpiredRecord(record, store, backend)
+      : await reapExpiredById(id, store, backend)
     await store.syncExpirationAlarm?.()
     if (!kept) {
       throw new ContainerBackendError(
