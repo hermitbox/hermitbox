@@ -43,6 +43,51 @@ describe('inferPushed', () => {
     expect(plan.stack).toBe('fastapi')
   })
 
+  test('reads a Wrangler Durable Object app from wrangler.toml and wrangler.jsonc', async () => {
+    const tomlPlan = await inferPushed(
+      files({
+        'wrangler.toml': [
+          'name = "counter"',
+          'main = "src/index.ts"',
+          'compatibility_date = "2026-11-01"',
+          '[[durable_objects.bindings]]',
+          'name = "COUNTER"',
+          'class_name = "Counter"',
+          '[[migrations]]',
+          'tag = "v1"',
+          'new_sqlite_classes = ["Counter"]',
+        ].join('\n'),
+        'package.json': JSON.stringify({
+          scripts: { dev: 'wrangler dev' },
+          devDependencies: { wrangler: '4.169.0' },
+        }),
+        'src/index.ts':
+          'export class Counter {} export default { fetch() {} }\n',
+      }),
+    )
+    expect(tomlPlan.stack).toBe('wrangler')
+    expect(tomlPlan.port).toBe(8787)
+    expect(tomlPlan.start).toBe('npm run dev -- --ip 0.0.0.0 --port 8787')
+    expect(tomlPlan.environment).toMatchObject({
+      WRANGLER_SEND_METRICS: 'false',
+      XDG_CONFIG_HOME: '/data/.hermitbox/config',
+      SSL_CERT_FILE: '/data/.hermitbox/ssl/cert.pem',
+    })
+
+    const jsoncPlan = await inferPushed(
+      files({
+        'wrangler.jsonc':
+          '{\n  // local dev port\n  "name": "do-app",\n  "dev": { "port": 9001 },\n}\n',
+        'src/index.js': 'export default { fetch() {} }\n',
+      }),
+    )
+    expect(jsoncPlan.stack).toBe('wrangler')
+    expect(jsoncPlan.port).toBe(9001)
+    expect(jsoncPlan.start).toBe(
+      '/data/.hermitbox/wrangler/node_modules/.bin/wrangler dev --ip 0.0.0.0 --port 9001',
+    )
+  })
+
   test('says why when it cannot tell', async () => {
     await expect(inferPushed(files({ 'notes.md': '# hi\n' }))).rejects.toThrow()
   })
