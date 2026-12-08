@@ -928,7 +928,9 @@ export async function handleControlRequest(
         let idle = record.idle
         if (body.idle !== undefined) {
           idle = body.idle
-          await backend.setInactivityTimeout(id, idle)
+          if (await backend.inspect(id)) {
+            await backend.setInactivityTimeout(id, idle)
+          }
         }
         const latest = await store.getSandbox(id)
         if (!latest) {

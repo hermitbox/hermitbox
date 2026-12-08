@@ -1121,4 +1121,79 @@ describe('Cloudflare control mutation serialization and stopped network policy',
     expect(retainedBackingBytes).toBe(SDK_DEFAULTS.captureBytes)
     await entry.promise
   })
+
+  test('persists idle updates on start: false sandboxes before first start and applies them when started', async () => {
+    const fake = createFakeHost()
+    const sandboxes = new Map<string, StoredSandbox>()
+    const bootIdleValues: Array<number | undefined> = []
+    const baseInstance = fake.host.instance.bind(fake.host)
+    const host: CloudflareContainerHost = {
+      ...fake.host,
+      instance: (id) => {
+        const rt = baseInstance(id)
+        return {
+          ...rt,
+          startWithGeneration: async (generation, config) => {
+            bootIdleValues.push(config.idleSeconds)
+            return rt.startWithGeneration(generation, config)
+          },
+        }
+      },
+    }
+    const store: ControlStore = {
+      getSandbox: async (id) => sandboxes.get(id) ?? null,
+      findSandboxByName: async () => null,
+      listSandboxes: async (proj) =>
+        [...sandboxes.values()].filter((s) => s.project === proj),
+      putSandbox: async (rec) => {
+        sandboxes.set(rec.id, rec)
+      },
+      deleteSandbox: async (id) => sandboxes.delete(id),
+      getSnapshot: async () => null,
+      listSnapshots: async () => [],
+      putSnapshot: async () => undefined,
+      deleteSnapshot: async () => false,
+      getIdempotent: async () => null,
+      putIdempotent: async () => undefined,
+    }
+    const backend = new CloudflareContainerBackend(host)
+    const call = (path: string, body: unknown) =>
+      handleControlRequest(
+        new Request(`https://cf.example${path}`, {
+          method: 'POST',
+          headers: {
+            authorization: 'Bearer k',
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify(body),
+        }),
+        { apiKey: 'k', tokenSecret: 's', backend, store },
+      )
+
+    const createRes = await call('/v1/sandboxes', {
+      image: 'node:24-bookworm-slim',
+      start: false,
+    })
+    expect(createRes.status).toBe(StatusCodes.CREATED)
+    const box = (await createRes.json()) as { id: string }
+
+    const idleRes = await call(`/v1/sandboxes/${box.id}/lifetime`, {
+      idle: 180,
+    })
+    expect(idleRes.status).toBe(StatusCodes.OK)
+    const updatedView = (await idleRes.json()) as { idle?: number }
+    expect(updatedView.idle).toBe(180)
+    expect(sandboxes.get(box.id)?.spec.idleSeconds).toBe(180)
+    expect(fake.events).toEqual([])
+
+    const startRes = await call(`/v1/sandboxes/${box.id}/start`, {})
+    expect(startRes.status).toBe(StatusCodes.OK)
+    expect(bootIdleValues).toEqual([180])
+
+    const runningIdleRes = await call(`/v1/sandboxes/${box.id}/lifetime`, {
+      idle: 420,
+    })
+    expect(runningIdleRes.status).toBe(StatusCodes.OK)
+    expect(fake.events).toContain(`idle:${box.id}:420`)
+  })
 })

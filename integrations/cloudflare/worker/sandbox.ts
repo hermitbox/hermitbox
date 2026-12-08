@@ -90,6 +90,22 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
   override sleepAfter = '5m'
   private readonly registry = new ProcessRegistry()
   private metaInitialized = false
+  private lifecycleLock: Promise<void> = Promise.resolve()
+
+  private async withLifecycleLock<T>(fn: () => Promise<T>): Promise<T> {
+    const previous = this.lifecycleLock
+    let release: () => void = () => undefined
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    this.lifecycleLock = previous.then(() => gate)
+    await previous
+    try {
+      return await fn()
+    } finally {
+      release()
+    }
+  }
 
   private ensureMetaTable() {
     if (this.metaInitialized) return
@@ -195,6 +211,16 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
     generation: number,
     config: CloudflareContainerBootConfig,
   ): Promise<ContainerInspection> {
+    return this.withLifecycleLock(() =>
+      this.startWithGenerationLocked(id, generation, config),
+    )
+  }
+
+  private async startWithGenerationLocked(
+    id: string,
+    generation: number,
+    config: CloudflareContainerBootConfig,
+  ): Promise<ContainerInspection> {
     const existing = this.loadMeta()
     if (existing && existing.generation > generation) {
       throw new ContainerBackendError(
@@ -224,10 +250,34 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
       secrets: undefined,
       snapshotId: undefined,
     }
-    const sealedSecrets =
+    const freshlySealed =
       config.secrets && Object.keys(config.secrets).length > 0
         ? await sealSecrets(tokenSecretFor(this.env), id, config.secrets)
-        : existing?.sealedSecrets
+        : undefined
+
+    const latest = this.loadMeta()
+    if (latest && latest.generation > generation) {
+      throw new ContainerBackendError(
+        'generation_fenced',
+        `Container ${id} generation ${generation} was fenced by generation ${latest.generation}`,
+        String(generation),
+      )
+    }
+    if (existing && !latest) {
+      throw new ContainerBackendError(
+        'not_found',
+        `Container ${id} was destroyed concurrently`,
+        id,
+      )
+    }
+    if (!existing && latest) {
+      throw new ContainerBackendError(
+        'generation_fenced',
+        `Container ${id} generation ${generation} was fenced by generation ${latest.generation}`,
+        String(generation),
+      )
+    }
+    const sealedSecrets = freshlySealed ?? latest?.sealedSecrets
 
     const bootEntrypoint = buildBootEntrypoint(config.entrypoint, {
       workdir: config.workdir,
@@ -293,12 +343,18 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
         )
       }
     } catch (error) {
-      if (!existing) {
-        await this.destroy().catch(() => undefined)
-        this.ensureMetaTable()
-        this.ctx.storage.sql.exec('DELETE FROM container_meta')
-      } else {
-        this.saveMeta(existing)
+      const current = this.loadMeta()
+      if (!current || current.generation <= generation) {
+        if (!existing) {
+          await this.destroy().catch(() => undefined)
+          const afterDestroy = this.loadMeta()
+          if (!afterDestroy || afterDestroy.generation <= generation) {
+            this.ensureMetaTable()
+            this.ctx.storage.sql.exec('DELETE FROM container_meta')
+          }
+        } else {
+          this.saveMeta(existing)
+        }
       }
       throw error
     }
@@ -324,73 +380,93 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
     signal: ContainerSignal,
     generation?: number,
   ): Promise<void> {
-    const meta = this.assertGeneration(this.loadMeta(), generation)
-    await this.stop(signal)
-    this.saveMeta({
-      ...meta,
-      state: 'stopped',
-      lastChangeMs: Date.now(),
+    await this.withLifecycleLock(async () => {
+      const meta = this.assertGeneration(this.loadMeta(), generation)
+      await this.stop(signal)
+      const after = this.loadMeta()
+      if (after && after.generation === meta.generation) {
+        this.saveMeta({
+          ...after,
+          state: 'stopped',
+          lastChangeMs: Date.now(),
+        })
+      }
     })
   }
 
   async sleepInstance(generation?: number): Promise<void> {
-    const meta = this.assertGeneration(this.loadMeta(), generation)
-    await this.stop('SIGTERM')
-    this.saveMeta({
-      ...meta,
-      state: 'sleeping',
-      lastChangeMs: Date.now(),
+    await this.withLifecycleLock(async () => {
+      const meta = this.assertGeneration(this.loadMeta(), generation)
+      await this.stop('SIGTERM')
+      const after = this.loadMeta()
+      if (after && after.generation === meta.generation) {
+        this.saveMeta({
+          ...after,
+          state: 'sleeping',
+          lastChangeMs: Date.now(),
+        })
+      }
     })
   }
 
   async wakeInstance(generation?: number): Promise<ContainerInspection> {
-    const meta = this.assertGeneration(this.loadMeta(), generation)
-    const secrets = meta.sealedSecrets
-      ? await unsealSecrets(
-          tokenSecretFor(this.env),
-          meta.id,
-          meta.sealedSecrets,
-        )
-      : undefined
-    const started = await this.startWithGeneration(
-      meta.id,
-      meta.generation,
-      secrets ? { ...meta.config, secrets } : meta.config,
-    )
-    if (meta.config.ports?.length) {
-      await this.waitPorts(meta.config.ports)
-    }
-    return started
+    return this.withLifecycleLock(async () => {
+      const meta = this.assertGeneration(this.loadMeta(), generation)
+      const secrets = meta.sealedSecrets
+        ? await unsealSecrets(
+            tokenSecretFor(this.env),
+            meta.id,
+            meta.sealedSecrets,
+          )
+        : undefined
+      this.assertGeneration(this.loadMeta(), meta.generation)
+      const started = await this.startWithGenerationLocked(
+        meta.id,
+        meta.generation,
+        secrets ? { ...meta.config, secrets } : meta.config,
+      )
+      if (meta.config.ports?.length) {
+        await this.waitPorts(meta.config.ports)
+      }
+      return started
+    })
   }
 
   async destroyInstance(generation?: number): Promise<void> {
-    const meta = this.loadMeta()
-    if (!meta) return
-    if (generation !== undefined && meta.generation !== generation) {
-      throw new ContainerBackendError(
-        'generation_fenced',
-        `Container generation ${generation} was fenced by generation ${meta.generation}`,
-        String(generation),
-      )
-    }
-    await this.destroy()
-    this.ensureMetaTable()
-    this.ctx.storage.sql.exec('DELETE FROM container_meta')
+    await this.withLifecycleLock(async () => {
+      const meta = this.loadMeta()
+      if (!meta) return
+      if (generation !== undefined && meta.generation !== generation) {
+        throw new ContainerBackendError(
+          'generation_fenced',
+          `Container generation ${generation} was fenced by generation ${meta.generation}`,
+          String(generation),
+        )
+      }
+      await this.destroy()
+      const after = this.loadMeta()
+      if (after && after.generation === meta.generation) {
+        this.ensureMetaTable()
+        this.ctx.storage.sql.exec('DELETE FROM container_meta')
+      }
+    })
   }
 
   async setInactivity(idleSeconds: number): Promise<void> {
-    const meta = this.assertGeneration(this.loadMeta())
-    this.sleepAfter = `${idleSeconds}s`
-    this.saveMeta({
-      ...meta,
-      config: { ...meta.config, idleSeconds },
-      lastChangeMs: Date.now(),
+    await this.withLifecycleLock(async () => {
+      const meta = this.assertGeneration(this.loadMeta())
+      this.sleepAfter = `${idleSeconds}s`
+      this.saveMeta({
+        ...meta,
+        config: { ...meta.config, idleSeconds },
+        lastChangeMs: Date.now(),
+      })
+      if (this.ctx.container?.running) {
+        await this.ctx.container.setInactivityTimeout(
+          idleSeconds * SDK_DEFAULTS.secondMs,
+        )
+      }
     })
-    if (this.ctx.container?.running) {
-      await this.ctx.container.setInactivityTimeout(
-        idleSeconds * SDK_DEFAULTS.secondMs,
-      )
-    }
   }
 
   async runExec(request: ContainerExecRequest): Promise<ContainerExecResult> {
