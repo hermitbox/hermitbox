@@ -151,6 +151,7 @@ Each line records one choice Hermitbox has made and why. A change that makes a n
 - Route versions come from the database, not host clocks, and the edge enforces sandbox epochs on live connections.
 - The edge buffers at most 64 KiB while it waits, shares one wake per sandbox and keeps backpressure after splicing. Its default greeting wait is five seconds, below the shortest client TLS timeout measured.
 - Public raw TCP ports are allocated under an advisory lock and quarantined for ten minutes after release. Public UDP is refused, because the fronts are TCP.
+- A public hostname belongs to one sandbox on every front, and an alias in the form of a sandbox id (`<uuid>` or `<uuid>-…`) is refused, because the edge routes HTTP and TLS separately and answers a sandbox's own agent and port names by that form. A TLS port published on its own number (`tls: true`) must lie inside `HERMITBOX_EDGE_PORT_RANGE`, because the edge opens a listener on that number and the range is the operator's choice of which ports a sandbox may open.
 - A relay strips hop-by-hop response headers, as RFC 9110 section 7.6.1 requires.
 - API TLS is served by a separate Caddy. The edge keeps the public listener and hands the API hostname's TLS to Caddy over a service-owned Unix socket, and Caddy owns certificates.
 - Control makes its own agent calls through the edge's private socket, so readiness does not depend on public DNS or NAT hairpinning.

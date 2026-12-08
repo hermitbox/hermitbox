@@ -62,7 +62,9 @@ administration to the internet.
 
 Control's `HERMITBOX_EDGE_PORT_RANGE` defaults to `20000-20100`. A public port's `front` is http, tls or
 port; default http (tls when `tls: true`). `tls: true` uses the spec's port as the extra public
-TLS port; otherwise TLS uses 443. Use aliases to give multiple HTTP/TLS ports distinct hostnames.
+TLS port, which must lie inside `HERMITBOX_EDGE_PORT_RANGE`; otherwise TLS uses 443. Use aliases to
+give multiple HTTP/TLS ports distinct hostnames. A hostname belongs to one sandbox on every front,
+and an alias can't take the form of a sandbox id.
 
 Raw port allocations survive moves and wait ten minutes after deletion before reuse. Public UDP
 is refused; private UDP remains supported by the node. No PROXY header is added.
