@@ -16,6 +16,8 @@ pub struct Capabilities {
     pub network: bool,
     #[serde(skip_serializing_if = "disabled")]
     pub abstract_unix_ipc: bool,
+    #[serde(skip_serializing_if = "disabled")]
+    pub unix_socket_scope: bool,
 }
 fn disabled(value: &bool) -> bool {
     !value
@@ -33,5 +35,17 @@ pub fn probe() -> Capabilities {
             .and_then(|rules| rules.create())
             .is_ok(),
         abstract_unix_ipc: private_ipc_probe().supported(),
+        unix_socket_scope: unix_socket_scope(),
     }
+}
+
+/// Whether this kernel's Landlock confines connect(2) to a pathname Unix socket (ABI 9's
+/// `LANDLOCK_ACCESS_FS_RESOLVE_UNIX`), so a process policy can allow it only below a sandbox's
+/// own directories.
+pub fn unix_socket_scope() -> bool {
+    Ruleset::default()
+        .set_compatibility(CompatLevel::HardRequirement)
+        .handle_access(AccessFs::ResolveUnix)
+        .and_then(|rules| rules.create())
+        .is_ok()
 }
