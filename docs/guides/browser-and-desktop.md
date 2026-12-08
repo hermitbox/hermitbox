@@ -257,9 +257,9 @@ Both turn off the X11 TCP listener, restrict VNC to loopback and bind websockify
 most five minutes and no longer than the agent token.
 
 Minting another URL rotates access. The WebSocket must present that token, and websockify's
-TokenFile adapter also checks wall-clock expiry. Requests are not logged with tokens. An
-authenticated MCP caller can use `screenshot`, `click`, `type` and `key`; screenshots come back as
-native PNG image content.
+TokenFile adapter also checks wall-clock expiry. Requests are not logged with tokens. A sandbox's
+own [MCP endpoint](../reference/mcp.md#per-sandbox-mcp-endpoint) offers `screenshot`, `click`,
+`type` and `key`; screenshots come back as native PNG image content.
 
 ### Browser
 

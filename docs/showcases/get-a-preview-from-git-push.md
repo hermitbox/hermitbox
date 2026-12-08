@@ -81,13 +81,14 @@ sees the app and nothing of either.
 You need a Cloudflare account on the Workers Paid plan (Artifacts runs there), a domain on it, and
 Hermitbox on a Linux server the Worker can reach.
 
-1. Install Hermitbox on the server ([Hermitbox on a server](../hosting/server.md) has the details),
-   and keep the API URL and project key it prints:
+1. Install Hermitbox on the server as root, with the hostname its API will answer on
+   ([Hermitbox on a server](../hosting/server.md) has the details). The server preset gives the
+   container tier the previews run on and an address the Worker can reach. Keep the API URL and
+   project key it prints:
 
    ```sh
-   curl -fsSL https://hbx.sh | sh
-   export PATH="$HOME/.local/bin:$PATH"
-   hermitbox run -- echo ready
+   curl -fsSL https://hbx.sh | sudo HERMITBOX_DOMAIN=<api host> sh
+   hermitbox doctor
    ```
 
 2. Get the example on your own machine:

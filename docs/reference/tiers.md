@@ -9,7 +9,8 @@ path and conditions. Tables from different runners or paths sit side by side, bu
 are not directly comparable.
 
 Hermitbox runs sandboxes on five isolation tiers, from rootless processes to KVM virtual machines.
-A request that names a tier gets it, or a refusal that says what the host is missing.
+A request that names a tier gets it, or a refusal that names the tiers the host offers, and
+`hermitbox doctor` on the host says what would turn each tier on.
 
 | Tier | Runs | Needs |
 | --- | --- | --- |

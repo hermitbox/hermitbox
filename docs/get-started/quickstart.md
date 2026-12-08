@@ -55,6 +55,8 @@ console.log((await box.run('echo hello')).stdout.trim())
 await box.delete()
 ```
 
+Save it as `hello.mts` and run it with `node hello.mts` (Node 22.18 or later) or `bun hello.mts`.
+
 ### Python
 
 Install the Python SDK from PyPI, on Python 3.12 or later:

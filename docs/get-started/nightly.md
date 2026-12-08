@@ -13,7 +13,7 @@ agent: >-
 Hermitbox publishes a daily nightly pre-release when a new commit on `main` passes the full Nightly matrix. Nightly builds give you unreleased fixes and features early while keeping every default channel (`latest`, `https://hbx.sh`, and Hermitbox Desktop stable updates) on the latest stable release.
 
 - Nightly versions use `<next_patch>-nightly.<YYYYMMDD>.<run>` (for example `0.3.5-nightly.20261208.1`), which always sort strictly below the next production release (`<next_patch>`).
-- Python packages use PEP 440 developmental versions (`<next_patch>.dev<YYYYMMDD><run>`), which also sort below `<next_patch>`.
+- Python packages use PEP 440 developmental versions (`<next_patch>.dev<YYYYMMDD><run>`, the run as six digits, for example `0.3.5.dev20261208000001`), which also sort below `<next_patch>`.
 - Nightly documentation built from `main` is published at `https://docs.hermitbox.dev/nightly/`. Stable documentation remains at `https://docs.hermitbox.dev/latest/`.
 
 ## Install nightly
@@ -31,6 +31,9 @@ Or switch an existing `user` or `container` installation to nightly, keeping you
 ```sh
 hermitbox upgrade --channel nightly
 ```
+
+`hermitbox upgrade` takes `--channel` from 0.3.5. An installation on 0.3.4 or earlier switches by
+running the nightly installer above, which keeps its data and credentials too.
 
 Once on the nightly channel, plain `hermitbox upgrade` stays on nightly and picks up each newer nightly or newer stable release that supersedes it.
 
