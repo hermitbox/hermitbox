@@ -925,6 +925,132 @@ async function reconcileRuntimeState(record, store, backend) {
 }
 __name(reconcileRuntimeState, "reconcileRuntimeState");
 
+// integrations/cloudflare/src/control-validation.ts
+function assertSupportedMakeRequest(body) {
+  if (body.mounts?.length) {
+    throw new ContainerBackendError(
+      "unsupported_capability",
+      "Public S3 mounts require Cloudflare S3Gateway Worker configuration and are unavailable in plain create requests",
+      "mounts"
+    );
+  }
+  if (body.services?.length) {
+    throw new ContainerBackendError(
+      "unsupported_capability",
+      `Services (${body.services.join(", ")}) require stack templates and are unavailable on the Cloudflare container backend`,
+      "services"
+    );
+  }
+  if (body.egressAddresses) {
+    throw new ContainerBackendError(
+      "unsupported_egress",
+      "Cloudflare Containers filter egress by hostname proxy only and cannot enforce egressAddresses IP/CIDR rules",
+      "egressAddresses"
+    );
+  }
+  if (body.packages?.length) {
+    throw new ContainerBackendError(
+      "unsupported_capability",
+      "packages apply only to agentOS wasm sandboxes, not Cloudflare containers",
+      "packages"
+    );
+  }
+  if (body.user !== void 0) {
+    throw new ContainerBackendError(
+      "unsupported_capability",
+      "Cloudflare Containers cannot override the PID 1 user at startup; set USER in the image Dockerfile or run on a Hermitbox Linux host",
+      "user"
+    );
+  }
+  if (body.processes?.length) {
+    throw new ContainerBackendError(
+      "unsupported_capability",
+      "Startup process supervision is unavailable on Cloudflare Containers; use entrypoint or box.spawn()/box.run()",
+      "processes"
+    );
+  }
+  if (body.template !== void 0) {
+    throw new ContainerBackendError(
+      "unsupported_capability",
+      `Stack template "${body.template}" preparation is unavailable on Cloudflare Containers; use a declared container image`,
+      "template"
+    );
+  }
+  if (body.storage !== void 0) {
+    throw new ContainerBackendError(
+      "unsupported_capability",
+      "Custom persistent storage volumes are unavailable on Cloudflare Containers; container disks are ephemeral with /data R2 snapshots",
+      "storage"
+    );
+  }
+  if (body.sparePorts !== void 0 && body.sparePorts > 0) {
+    throw new ContainerBackendError(
+      "unsupported_capability",
+      "Dynamic sparePorts allocation is unavailable on Cloudflare Containers; declare all exposed ports upfront in ports",
+      "sparePorts"
+    );
+  }
+  if (body.restart && body.restart.policy !== "no") {
+    throw new ContainerBackendError(
+      "unsupported_capability",
+      `Automatic restart policy "${body.restart.policy}" is unavailable on Cloudflare Containers`,
+      "restart"
+    );
+  }
+  if (body.autoDelete === true) {
+    throw new ContainerBackendError(
+      "unsupported_capability",
+      "autoDelete is unavailable on Cloudflare Containers because inactivity puts containers to sleep rather than deleting control records",
+      "autoDelete"
+    );
+  }
+  if (body.region !== void 0 && body.region !== "default") {
+    throw new ContainerBackendError(
+      "unsupported_capability",
+      `Explicit region "${body.region}" placement is unavailable on Cloudflare Containers`,
+      "region"
+    );
+  }
+  if (body.resources?.pidsLimit != null) {
+    throw new ContainerBackendError(
+      "unsupported_resources",
+      "Cloudflare Containers do not allow overriding per-sandbox pidsLimit",
+      "pidsLimit"
+    );
+  }
+  if (body.resources?.cpuReservationMillis != null) {
+    throw new ContainerBackendError(
+      "unsupported_resources",
+      "Cloudflare Containers use fixed instance tiers and do not support cpuReservationMillis",
+      "cpuReservationMillis"
+    );
+  }
+  for (const port of body.ports ?? []) {
+    if (port.protocol === "udp") {
+      throw new ContainerBackendError(
+        "unsupported_capability",
+        `Cloudflare Containers do not support UDP port "${port.name}" (${port.port})`,
+        "ports.protocol"
+      );
+    }
+    if (port.tls === true || port.front && port.front !== "http") {
+      throw new ContainerBackendError(
+        "unsupported_capability",
+        `Port "${port.name}" requests unsupported front/tls mode (${port.front ?? "tls"}); Cloudflare Containers terminate HTTP(S) only`,
+        "ports.front"
+      );
+    }
+    if (port.alias) {
+      throw new ContainerBackendError(
+        "unsupported_capability",
+        `Custom hostname alias "${port.alias}" on port "${port.name}" is unavailable on Cloudflare Containers`,
+        "ports.alias"
+      );
+    }
+  }
+}
+__name(assertSupportedMakeRequest, "assertSupportedMakeRequest");
+
 // integrations/cloudflare/src/control-http.ts
 var TOKEN_TTL_SECONDS = 300;
 var HTTP_PORT = 80;
@@ -1130,130 +1256,6 @@ async function createSandbox(project, body, idempotencyKey, origin, options) {
   }
 }
 __name(createSandbox, "createSandbox");
-function assertSupportedMakeRequest(body) {
-  if (body.mounts?.length) {
-    throw new ContainerBackendError(
-      "unsupported_capability",
-      "Public S3 mounts require Cloudflare S3Gateway Worker configuration and are unavailable in plain create requests",
-      "mounts"
-    );
-  }
-  if (body.services?.length) {
-    throw new ContainerBackendError(
-      "unsupported_capability",
-      `Services (${body.services.join(", ")}) require stack templates and are unavailable on the Cloudflare container backend`,
-      "services"
-    );
-  }
-  if (body.egressAddresses) {
-    throw new ContainerBackendError(
-      "unsupported_egress",
-      "Cloudflare Containers filter egress by hostname proxy only and cannot enforce egressAddresses IP/CIDR rules",
-      "egressAddresses"
-    );
-  }
-  if (body.packages?.length) {
-    throw new ContainerBackendError(
-      "unsupported_capability",
-      "packages apply only to agentOS wasm sandboxes, not Cloudflare containers",
-      "packages"
-    );
-  }
-  if (body.user !== void 0) {
-    throw new ContainerBackendError(
-      "unsupported_capability",
-      "Cloudflare Containers cannot override the PID 1 user at startup; set USER in the image Dockerfile or run on a Hermitbox Linux host",
-      "user"
-    );
-  }
-  if (body.processes?.length) {
-    throw new ContainerBackendError(
-      "unsupported_capability",
-      "Startup process supervision is unavailable on Cloudflare Containers; use entrypoint or box.spawn()/box.run()",
-      "processes"
-    );
-  }
-  if (body.template !== void 0) {
-    throw new ContainerBackendError(
-      "unsupported_capability",
-      `Stack template "${body.template}" preparation is unavailable on Cloudflare Containers; use a declared container image`,
-      "template"
-    );
-  }
-  if (body.storage !== void 0) {
-    throw new ContainerBackendError(
-      "unsupported_capability",
-      "Custom persistent storage volumes are unavailable on Cloudflare Containers; container disks are ephemeral with /data R2 snapshots",
-      "storage"
-    );
-  }
-  if (body.sparePorts !== void 0 && body.sparePorts > 0) {
-    throw new ContainerBackendError(
-      "unsupported_capability",
-      "Dynamic sparePorts allocation is unavailable on Cloudflare Containers; declare all exposed ports upfront in ports",
-      "sparePorts"
-    );
-  }
-  if (body.restart && body.restart.policy !== "no") {
-    throw new ContainerBackendError(
-      "unsupported_capability",
-      `Automatic restart policy "${body.restart.policy}" is unavailable on Cloudflare Containers`,
-      "restart"
-    );
-  }
-  if (body.autoDelete === true) {
-    throw new ContainerBackendError(
-      "unsupported_capability",
-      "autoDelete is unavailable on Cloudflare Containers because inactivity puts containers to sleep rather than deleting control records",
-      "autoDelete"
-    );
-  }
-  if (body.region !== void 0 && body.region !== "default") {
-    throw new ContainerBackendError(
-      "unsupported_capability",
-      `Explicit region "${body.region}" placement is unavailable on Cloudflare Containers`,
-      "region"
-    );
-  }
-  if (body.resources?.pidsLimit != null) {
-    throw new ContainerBackendError(
-      "unsupported_resources",
-      "Cloudflare Containers do not allow overriding per-sandbox pidsLimit",
-      "pidsLimit"
-    );
-  }
-  if (body.resources?.cpuReservationMillis != null) {
-    throw new ContainerBackendError(
-      "unsupported_resources",
-      "Cloudflare Containers use fixed instance tiers and do not support cpuReservationMillis",
-      "cpuReservationMillis"
-    );
-  }
-  for (const port of body.ports ?? []) {
-    if (port.protocol === "udp") {
-      throw new ContainerBackendError(
-        "unsupported_capability",
-        `Cloudflare Containers do not support UDP port "${port.name}" (${port.port})`,
-        "ports.protocol"
-      );
-    }
-    if (port.tls === true || port.front && port.front !== "http") {
-      throw new ContainerBackendError(
-        "unsupported_capability",
-        `Port "${port.name}" requests unsupported front/tls mode (${port.front ?? "tls"}); Cloudflare Containers terminate HTTP(S) only`,
-        "ports.front"
-      );
-    }
-    if (port.alias) {
-      throw new ContainerBackendError(
-        "unsupported_capability",
-        `Custom hostname alias "${port.alias}" on port "${port.name}" is unavailable on Cloudflare Containers`,
-        "ports.alias"
-      );
-    }
-  }
-}
-__name(assertSupportedMakeRequest, "assertSupportedMakeRequest");
 async function executeCreateSandbox(project, body, idempotency, origin, options) {
   assertSupportedMakeRequest(body);
   const pendingState = getStorePendingState(options.store);
