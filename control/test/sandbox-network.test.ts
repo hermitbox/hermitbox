@@ -11,12 +11,13 @@ import { sql } from 'drizzle-orm'
 import { StatusCodes } from 'http-status-codes'
 import { NodeRefused } from '../src/node-client.ts'
 import { SandboxUpkeep } from '../src/sandbox-upkeep.ts'
+import type { Sandbox } from '../src/sandboxes.ts'
 import { rows } from '../src/sql.ts'
 import { hasDatabase } from './nodes.ts'
 import { publicContext } from './public-context.ts'
 
 type Context = Awaited<ReturnType<typeof publicContext>>
-type View = { id: string; state: string; network: string }
+type View = Pick<Sandbox, 'id' | 'state' | 'network'>
 
 const make = async (ctx: Context) => {
   const made = await ctx.request('/sandboxes', 'POST', { image: 'alpine:3.22' })

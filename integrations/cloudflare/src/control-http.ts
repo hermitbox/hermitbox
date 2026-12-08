@@ -179,6 +179,8 @@ function toView(
     idle: record.idle,
     autoDelete: record.autoDelete,
     isolation: 'container',
+    // A request that named no network runs with the internet, as `cloudflareEgressPolicy` enforces.
+    network: record.spec.network ?? 'internet',
     backend: { engine: 'cloudflare', rootless: true },
     guarantees: record.guarantees,
     files: true,

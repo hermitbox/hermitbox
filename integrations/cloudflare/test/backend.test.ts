@@ -654,7 +654,8 @@ describe('CloudflareContainerBackend', () => {
       image: 'node:24-bookworm-slim',
     })
     expect(createRes.status).toBe(StatusCodes.CREATED)
-    const created = (await createRes.json()) as { id: string }
+    const created = (await createRes.json()) as { id: string; network: string }
+    expect(created.network).toBe('internet')
 
     interceptId = created.id
     interceptSnapshot = { generation: 1, state: 'stopped' }
@@ -667,6 +668,7 @@ describe('CloudflareContainerBackend', () => {
       network: 'none',
     })
     expect(netRes.status).toBe(StatusCodes.OK)
+    expect(await netRes.json()).toMatchObject({ network: 'none' })
     releaseInspect?.()
     const getAfterNet = await staleGet
     expect(getAfterNet.status).toBe(StatusCodes.OK)
