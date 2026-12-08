@@ -1,15 +1,45 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-/** The release image's start: its public address from the environment, and a state directory it
- * can't own refused with what to change. */
+/** The release image's start: its public address from the environment, a state directory it
+ * can't own refused with what to change, and the node configuration it writes again each time,
+ * keeping the free-disk floor a person set in it. */
 import { expect, test } from 'bun:test'
 import { chownSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
+  capacitySection,
   credentials,
   HOST_PROBLEMS,
   publicOrigin,
 } from '../../deploy/image-state.ts'
+
+test('a free-disk floor set in the node configuration is kept when the next start writes it', () => {
+  const reserved = { memoryMb: 512, cpuMillis: 250 }
+  const first = capacitySection(undefined, reserved)
+  expect(Bun.TOML.parse(first)).toEqual({
+    capacity: { reserved_memory_mb: 512, reserved_cpu_millis: 250 },
+  })
+  // What `hermitbox doctor` says to do when the disk is under the floor.
+  const edited = `runtime = "process"\n${first}\nmin_free_disk_mb = 1024\n[wasm]\n`
+  expect(Bun.TOML.parse(capacitySection(edited, reserved))).toEqual({
+    capacity: {
+      reserved_memory_mb: 512,
+      reserved_cpu_millis: 250,
+      min_free_disk_mb: 1024,
+    },
+  })
+  // The container tier measures no reserves, and the floor still has its section.
+  expect(Bun.TOML.parse(capacitySection(edited))).toEqual({
+    capacity: { min_free_disk_mb: 1024 },
+  })
+  expect(capacitySection(undefined)).toBe('')
+  for (const broken of [
+    '[capacity]\nmin_free_disk_mb = -1\n',
+    '[capacity]\nmin_free_disk_mb = "1024"\n',
+    'not toml = = =',
+  ])
+    expect(capacitySection(broken)).toBe('')
+})
 
 test('an empty public URL is unset, as a platform form leaves it', () => {
   expect(publicOrigin({ HERMITBOX_PUBLIC_URL: '' }, 8080)).toBe(
