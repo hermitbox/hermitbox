@@ -4,20 +4,16 @@
 /**
  * Durable Object extending `@cloudflare/containers`'s `Container` with
  * `@cloudflare/sandbox` `Files`/`DirectoryBackup`, durable SQLite generation
- * fencing, `/data` snapshot capture/restore to R2, and `/_hermitbox/*` agent HTTP
- * handling. Falls back to `ctx.container.exec` when an image omits `sandbox-shim`.
+ * fencing, `/data` snapshot capture/restore to R2 (`snapshot-archive.ts`), and
+ * `/_hermitbox/*` agent HTTP handling. Falls back to `ctx.container.exec` when
+ * an image omits `sandbox-shim`.
  *
  * This module does not expose external authentication or multi-sandbox placement
  * (`control.ts`).
  */
 
 import { Container } from '@cloudflare/containers'
-import {
-  DirectoryBackup,
-  type DirectoryBackupRecord,
-  Files,
-  SandboxProtocolError,
-} from '@cloudflare/sandbox'
+import { Files, SandboxProtocolError } from '@cloudflare/sandbox'
 import {
   ContainerBackendError,
   type ContainerExecRequest,
@@ -33,7 +29,6 @@ import {
   type ContainerFileBridge,
   handleAgentRequest,
   ProcessRegistry,
-  SANDBOX_DATA_DIR,
   type SandboxFileStatInfo,
 } from '../src/agent-http.ts'
 import type { CloudflareContainerBootConfig } from '../src/backend.ts'
@@ -50,7 +45,6 @@ import {
   executeContainerCommand,
   probeSandboxShim,
   RESTORE_READY_MARKER,
-  SANDBOX_SHIM_PATH,
   spawnContainerCommand,
 } from '../src/sandbox-exec.ts'
 import { sealSecrets, unsealSecrets } from '../src/tokens.ts'
@@ -59,6 +53,12 @@ import {
   type DirectoryBackupGatewayBinding,
   tokenSecretFor,
 } from './env.ts'
+import {
+  captureSleepArchive,
+  captureSnapshotArchive,
+  deleteSnapshotArchive,
+  restoreSnapshotArchive,
+} from './snapshot-archive.ts'
 
 type PersistedContainerMeta = {
   id: string
@@ -79,7 +79,6 @@ const INACTIVITY_BACKSTOP_SECONDS = 30
  */
 const STOP_GRACE_MS = 10 * SDK_DEFAULTS.secondMs
 const STOP_POLL_MS = 100
-const SNAPSHOT_PREFIX = 'snapshots/'
 /** RFC 6455 section 7.4.1 WebSocket close status codes. */
 const WS_NORMAL_CLOSURE = 1000
 const WS_NO_STATUS = 1005
@@ -181,93 +180,6 @@ function createContainerFileBridge(
         () => sdkFiles.rename(from, to).then(() => undefined),
         () => fallback.move(from, to),
       ),
-  }
-}
-
-async function captureSnapshotArchive(
-  container: NonNullable<Container['ctx']['container']>,
-  env: CloudflareWorkerEnv,
-  sandboxId: string,
-  shimPresent: boolean,
-  gatewayOverride?: DirectoryBackupGatewayBinding,
-): Promise<ContainerSnapshotRecord> {
-  const bucket = env.SNAPSHOTS
-  if (!bucket) {
-    throw new ContainerBackendError(
-      'unsupported_capability',
-      'R2 SNAPSHOTS bucket binding is required for container snapshots',
-      'SNAPSHOTS',
-    )
-  }
-  const gateway = gatewayOverride ?? env.DIRECTORY_BACKUP_GATEWAY
-  if (gateway && shimPresent) {
-    try {
-      const backup = new DirectoryBackup(container, gateway, {
-        binding: 'SNAPSHOTS',
-        prefix: SNAPSHOT_PREFIX,
-      })
-      const record = await backup.backup({ dir: SANDBOX_DATA_DIR })
-      await bucket.put(
-        `${SNAPSHOT_PREFIX}records/${record.id}.json`,
-        JSON.stringify(record),
-      )
-      return {
-        id: record.id,
-        sizeBytes: record.size,
-        at: new Date().toISOString(),
-        dir: record.dir,
-      }
-    } catch (error) {
-      if (!SandboxProtocolError.is(error)) throw error
-    }
-  }
-
-  const snapId = crypto.randomUUID()
-  const proc = await container.exec(
-    [
-      'sh',
-      '-c',
-      'mkdir -p "$1" && tar -czf - -C "$1" .',
-      'hermitbox-snapshot-tar',
-      SANDBOX_DATA_DIR,
-    ],
-    { stdout: 'pipe', stderr: 'pipe' },
-  )
-  const out = await proc.output()
-  if (out.exitCode !== 0) {
-    throw new ContainerBackendError(
-      'backend_failed',
-      `Snapshot archive failed: ${new TextDecoder().decode(out.stderr)}`,
-    )
-  }
-  await bucket.put(`${SNAPSHOT_PREFIX}${snapId}.tar.gz`, out.stdout)
-  return {
-    id: snapId,
-    sizeBytes: out.stdout.byteLength,
-    at: new Date().toISOString(),
-    dir: `${SANDBOX_DATA_DIR} (${sandboxId})`,
-  }
-}
-
-async function signalContainerRestoreReady(
-  container: NonNullable<Container['ctx']['container']>,
-): Promise<void> {
-  const proc = await container.exec(
-    [
-      'sh',
-      '-c',
-      'mkdir -p "$(dirname "$1")" && : > "$1"',
-      'hermitbox-restore-ready',
-      RESTORE_READY_MARKER,
-    ],
-    { stdout: 'ignore', stderr: 'pipe' },
-  )
-  const out = await proc.output()
-  if (out.exitCode !== 0) {
-    throw new ContainerBackendError(
-      'backend_failed',
-      `Restore completion marker failed: ${new TextDecoder().decode(out.stderr)}`,
-    )
   }
 }
 
@@ -498,50 +410,23 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
     if (native.running) await this.destroy()
   }
 
-  /**
-   * Saves `/data` to R2 before the container stops, since a Cloudflare
-   * Container's disk ends with it. Refuses when the Worker has no bucket.
-   */
   private async saveDataForSleep(): Promise<string> {
-    if (!this.env.SNAPSHOTS) {
-      throw new ContainerBackendError(
-        'unsupported_capability',
-        'Sleeping a Cloudflare Container keeps /data only in R2, and this Worker has no SNAPSHOTS bucket',
-        'SNAPSHOTS',
-        'Enable R2 on the Cloudflare account and deploy again (hermitbox deploy cloudflare creates <worker>-snapshots), or stop or delete the sandbox instead.',
-      )
-    }
-    const record = await captureSnapshotArchive(
+    return captureSleepArchive(
       this.requireContainer(),
       this.env,
       this.loadMeta()?.id ?? '',
       await this.shimPresent(),
       this.backupGateway(),
     )
-    return record.id
   }
 
-  /** Removes a sleep archive from R2; best effort, it is never read again. */
-  private async dropArchive(snapshotId: string | undefined): Promise<void> {
-    const bucket = this.env.SNAPSHOTS
-    if (!snapshotId || !bucket) return
-    try {
-      const metaKey = `${SNAPSHOT_PREFIX}records/${snapshotId}.json`
-      const metaObj = await bucket.get(metaKey)
-      const gateway = this.backupGateway()
-      if (metaObj && gateway && this.ctx.container) {
-        const record = (await metaObj.json()) as DirectoryBackupRecord
-        await new DirectoryBackup(this.ctx.container, gateway, {
-          binding: 'SNAPSHOTS',
-          prefix: SNAPSHOT_PREFIX,
-        }).delete(record)
-        await bucket.delete(metaKey)
-        return
-      }
-      await bucket.delete(`${SNAPSHOT_PREFIX}${snapshotId}.tar.gz`)
-    } catch (error) {
-      console.error('Could not remove sleep archive', snapshotId, error)
-    }
+  private dropArchive(snapshotId: string | undefined): Promise<void> {
+    return deleteSnapshotArchive(
+      this.ctx.container,
+      this.env,
+      snapshotId,
+      this.backupGateway(),
+    )
   }
 
   async declaredImages(): Promise<Record<string, string>> {
@@ -879,29 +764,7 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
         return Boolean(this.ctx.container?.running)
       }
       if (meta.state !== 'sleeping') return false
-      const secrets = meta.sealedSecrets
-        ? await unsealSecrets(
-            tokenSecretFor(this.env),
-            meta.id,
-            meta.sealedSecrets,
-          )
-        : undefined
-      const latest = this.loadMeta()
-      if (
-        !latest ||
-        latest.generation !== expectedGeneration ||
-        latest.state !== 'sleeping'
-      ) {
-        return false
-      }
-      await this.startWithGenerationLocked(
-        latest.id,
-        latest.generation,
-        secrets ? { ...latest.config, secrets } : latest.config,
-      )
-      if (latest.config.ports?.length) {
-        await this.waitPorts(latest.config.ports)
-      }
+      await this.wakeLocked(meta)
       return true
     })
   }
@@ -996,69 +859,17 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
     snapshotId: string,
     generation?: number,
   ): Promise<void> {
-    this.assertGeneration(this.loadMeta(), generation)
-    const bucket = this.env.SNAPSHOTS
-    if (!bucket) {
-      throw new ContainerBackendError(
-        'unsupported_capability',
-        'R2 SNAPSHOTS bucket binding is required to restore snapshots',
-        'SNAPSHOTS',
-      )
-    }
-    const container = this.requireContainer()
-    const metaObj = await bucket.get(
-      `${SNAPSHOT_PREFIX}records/${snapshotId}.json`,
-    )
-    const gateway = this.backupGateway()
-    if (metaObj && gateway) {
-      const record = (await metaObj.json()) as DirectoryBackupRecord
-      if (!(await this.shimPresent())) {
-        throw new ContainerBackendError(
-          'unsupported_capability',
-          `Snapshot ${snapshotId} is a directory backup, which only an image with ${SANDBOX_SHIM_PATH} can restore`,
-          'sandbox-shim',
-          'Deploy with --dockerfile and an image that copies sandbox-shim from the Cloudflare sandbox image, as deploy/platforms/cloudflare/Dockerfile does.',
-        )
-      }
+    const assertCurrent = () =>
       this.assertGeneration(this.loadMeta(), generation)
-      const backup = new DirectoryBackup(container, gateway, {
-        binding: 'SNAPSHOTS',
-        prefix: SNAPSHOT_PREFIX,
-      })
-      await backup.restore(record, { dir: SANDBOX_DATA_DIR })
-      this.assertGeneration(this.loadMeta(), generation)
-      await signalContainerRestoreReady(container)
-      return
-    }
-
-    const tarObj = await bucket.get(`${SNAPSHOT_PREFIX}${snapshotId}.tar.gz`)
-    if (!tarObj?.body) {
-      throw new ContainerBackendError(
-        'not_found',
-        `Snapshot ${snapshotId} not found`,
-        snapshotId,
-      )
-    }
-    this.assertGeneration(this.loadMeta(), generation)
-    const proc = await container.exec(
-      [
-        'sh',
-        '-c',
-        'mkdir -p "$1" && tar -xzf - -C "$1"',
-        'hermitbox-restore-tar',
-        SANDBOX_DATA_DIR,
-      ],
-      { stdin: tarObj.body, stdout: 'ignore', stderr: 'pipe' },
+    assertCurrent()
+    await restoreSnapshotArchive(
+      () => this.requireContainer(),
+      this.env,
+      snapshotId,
+      assertCurrent,
+      () => this.shimPresent(),
+      this.backupGateway(),
     )
-    const out = await proc.output()
-    if (out.exitCode !== 0) {
-      throw new ContainerBackendError(
-        'backend_failed',
-        `Snapshot restore failed: ${new TextDecoder().decode(out.stderr)}`,
-      )
-    }
-    this.assertGeneration(this.loadMeta(), generation)
-    await signalContainerRestoreReady(container)
   }
 
   async forwardPort(port: number, request: Request): Promise<Response> {

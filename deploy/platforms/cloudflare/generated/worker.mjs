@@ -2244,11 +2244,7 @@ var HermitboxControl = class extends DurableObject {
 
 // integrations/cloudflare/worker/sandbox.ts
 import { Container } from "@cloudflare/containers";
-import {
-  DirectoryBackup as DirectoryBackup2,
-  Files,
-  SandboxProtocolError
-} from "@cloudflare/sandbox";
+import { Files, SandboxProtocolError as SandboxProtocolError2 } from "@cloudflare/sandbox";
 import { StatusCodes as StatusCodes4 } from "http-status-codes";
 
 // integrations/cloudflare/src/agent-http.ts
@@ -3532,90 +3528,12 @@ function buildBootEntrypoint(entrypoint, options) {
 }
 __name(buildBootEntrypoint, "buildBootEntrypoint");
 
-// integrations/cloudflare/worker/sandbox.ts
-var DEFAULT_AGENT_PORT = 8080;
-var INACTIVITY_BACKSTOP_SECONDS = 30;
-var STOP_GRACE_MS = 10 * SDK_DEFAULTS.secondMs;
-var STOP_POLL_MS = 100;
+// integrations/cloudflare/worker/snapshot-archive.ts
+import {
+  DirectoryBackup as DirectoryBackup2,
+  SandboxProtocolError
+} from "@cloudflare/sandbox";
 var SNAPSHOT_PREFIX2 = "snapshots/";
-var WS_NORMAL_CLOSURE = 1e3;
-var WS_NO_STATUS = 1005;
-var WS_ABNORMAL_CLOSURE = 1006;
-var WS_INTERNAL_ERROR = 1011;
-function baseName2(path) {
-  const parts = path.split("/").filter(Boolean);
-  return parts[parts.length - 1] ?? path;
-}
-__name(baseName2, "baseName");
-function toFileKind(type) {
-  return type === "file" || type === "directory" || type === "symlink" ? type : "other";
-}
-__name(toFileKind, "toFileKind");
-function createContainerFileBridge(container, shimPresent) {
-  const sdkFiles = new Files(container);
-  const fallback = createNoFollowFallbackFiles(container);
-  const viaShim = /* @__PURE__ */ __name(async (shim, plain) => {
-    if (!await shimPresent()) return plain();
-    try {
-      return await shim();
-    } catch (error) {
-      if (!SandboxProtocolError.is(error)) throw error;
-      return plain();
-    }
-  }, "viaShim");
-  return {
-    readFile: /* @__PURE__ */ __name((path) => viaShim(
-      async () => {
-        const response = await sdkFiles.readFile(path);
-        return new Uint8Array(await response.arrayBuffer());
-      },
-      () => fallback.readFile(path)
-    ), "readFile"),
-    writeFile: /* @__PURE__ */ __name((path, data) => viaShim(
-      () => sdkFiles.writeFile(path, data).then(() => void 0),
-      () => fallback.writeFile(path, data)
-    ), "writeFile"),
-    removeFile: /* @__PURE__ */ __name((path) => viaShim(
-      () => sdkFiles.remove(path).then(() => void 0),
-      () => fallback.removeFile(path)
-    ), "removeFile"),
-    stat: /* @__PURE__ */ __name((path) => viaShim(
-      async () => {
-        const st = await sdkFiles.stat(path);
-        return {
-          name: baseName2(path),
-          kind: toFileKind(st.type),
-          size: Number(st.size),
-          modified: Math.floor(
-            st.modifiedAt.getTime() / SDK_DEFAULTS.secondMs
-          )
-        };
-      },
-      () => fallback.stat(path)
-    ), "stat"),
-    list: /* @__PURE__ */ __name((path) => viaShim(
-      async () => {
-        const entries = await sdkFiles.readDirectory(path);
-        return entries.map((entry) => ({
-          name: entry.name,
-          kind: toFileKind(entry.type),
-          size: 0,
-          modified: 0
-        }));
-      },
-      () => fallback.list(path)
-    ), "list"),
-    mkdir: /* @__PURE__ */ __name((path) => viaShim(
-      () => sdkFiles.mkdir(path, { recursive: true }).then(() => void 0),
-      () => fallback.mkdir(path)
-    ), "mkdir"),
-    move: /* @__PURE__ */ __name((from, to) => viaShim(
-      () => sdkFiles.rename(from, to).then(() => void 0),
-      () => fallback.move(from, to)
-    ), "move")
-  };
-}
-__name(createContainerFileBridge, "createContainerFileBridge");
 async function captureSnapshotArchive(container, env, sandboxId, shimPresent, gatewayOverride) {
   const bucket = env.SNAPSHOTS;
   if (!bucket) {
@@ -3694,6 +3612,193 @@ async function signalContainerRestoreReady(container) {
   }
 }
 __name(signalContainerRestoreReady, "signalContainerRestoreReady");
+async function restoreSnapshotArchive(requireContainer, env, snapshotId, assertCurrent, shimPresent, gateway) {
+  const bucket = env.SNAPSHOTS;
+  if (!bucket) {
+    throw new ContainerBackendError(
+      "unsupported_capability",
+      "R2 SNAPSHOTS bucket binding is required to restore snapshots",
+      "SNAPSHOTS"
+    );
+  }
+  const container = requireContainer();
+  const metaObj = await bucket.get(
+    `${SNAPSHOT_PREFIX2}records/${snapshotId}.json`
+  );
+  if (metaObj && gateway) {
+    const record = await metaObj.json();
+    if (!await shimPresent()) {
+      throw new ContainerBackendError(
+        "unsupported_capability",
+        `Snapshot ${snapshotId} is a directory backup, which only an image with ${SANDBOX_SHIM_PATH} can restore`,
+        "sandbox-shim",
+        "Deploy with --dockerfile and an image that copies sandbox-shim from the Cloudflare sandbox image, as deploy/platforms/cloudflare/Dockerfile does."
+      );
+    }
+    assertCurrent();
+    const backup = new DirectoryBackup2(container, gateway, {
+      binding: "SNAPSHOTS",
+      prefix: SNAPSHOT_PREFIX2
+    });
+    await backup.restore(record, { dir: SANDBOX_DATA_DIR });
+    assertCurrent();
+    await signalContainerRestoreReady(container);
+    return;
+  }
+  const tarObj = await bucket.get(`${SNAPSHOT_PREFIX2}${snapshotId}.tar.gz`);
+  if (!tarObj?.body) {
+    throw new ContainerBackendError(
+      "not_found",
+      `Snapshot ${snapshotId} not found`,
+      snapshotId
+    );
+  }
+  assertCurrent();
+  const proc = await container.exec(
+    [
+      "sh",
+      "-c",
+      'mkdir -p "$1" && tar -xzf - -C "$1"',
+      "hermitbox-restore-tar",
+      SANDBOX_DATA_DIR
+    ],
+    { stdin: tarObj.body, stdout: "ignore", stderr: "pipe" }
+  );
+  const out = await proc.output();
+  if (out.exitCode !== 0) {
+    throw new ContainerBackendError(
+      "backend_failed",
+      `Snapshot restore failed: ${new TextDecoder().decode(out.stderr)}`
+    );
+  }
+  assertCurrent();
+  await signalContainerRestoreReady(container);
+}
+__name(restoreSnapshotArchive, "restoreSnapshotArchive");
+async function captureSleepArchive(container, env, sandboxId, shimPresent, gateway) {
+  if (!env.SNAPSHOTS) {
+    throw new ContainerBackendError(
+      "unsupported_capability",
+      "Sleeping a Cloudflare Container keeps /data only in R2, and this Worker has no SNAPSHOTS bucket",
+      "SNAPSHOTS",
+      "Enable R2 on the Cloudflare account and deploy again (hermitbox deploy cloudflare creates <worker>-snapshots), or stop or delete the sandbox instead."
+    );
+  }
+  const record = await captureSnapshotArchive(
+    container,
+    env,
+    sandboxId,
+    shimPresent,
+    gateway
+  );
+  return record.id;
+}
+__name(captureSleepArchive, "captureSleepArchive");
+async function deleteSnapshotArchive(container, env, snapshotId, gateway) {
+  const bucket = env.SNAPSHOTS;
+  if (!snapshotId || !bucket) return;
+  try {
+    const metaKey = `${SNAPSHOT_PREFIX2}records/${snapshotId}.json`;
+    const metaObj = await bucket.get(metaKey);
+    if (metaObj && gateway && container) {
+      const record = await metaObj.json();
+      await new DirectoryBackup2(container, gateway, {
+        binding: "SNAPSHOTS",
+        prefix: SNAPSHOT_PREFIX2
+      }).delete(record);
+      await bucket.delete(metaKey);
+      return;
+    }
+    await bucket.delete(`${SNAPSHOT_PREFIX2}${snapshotId}.tar.gz`);
+  } catch (error) {
+    console.error("Could not remove snapshot archive", snapshotId, error);
+  }
+}
+__name(deleteSnapshotArchive, "deleteSnapshotArchive");
+
+// integrations/cloudflare/worker/sandbox.ts
+var DEFAULT_AGENT_PORT = 8080;
+var INACTIVITY_BACKSTOP_SECONDS = 30;
+var STOP_GRACE_MS = 10 * SDK_DEFAULTS.secondMs;
+var STOP_POLL_MS = 100;
+var WS_NORMAL_CLOSURE = 1e3;
+var WS_NO_STATUS = 1005;
+var WS_ABNORMAL_CLOSURE = 1006;
+var WS_INTERNAL_ERROR = 1011;
+function baseName2(path) {
+  const parts = path.split("/").filter(Boolean);
+  return parts[parts.length - 1] ?? path;
+}
+__name(baseName2, "baseName");
+function toFileKind(type) {
+  return type === "file" || type === "directory" || type === "symlink" ? type : "other";
+}
+__name(toFileKind, "toFileKind");
+function createContainerFileBridge(container, shimPresent) {
+  const sdkFiles = new Files(container);
+  const fallback = createNoFollowFallbackFiles(container);
+  const viaShim = /* @__PURE__ */ __name(async (shim, plain) => {
+    if (!await shimPresent()) return plain();
+    try {
+      return await shim();
+    } catch (error) {
+      if (!SandboxProtocolError2.is(error)) throw error;
+      return plain();
+    }
+  }, "viaShim");
+  return {
+    readFile: /* @__PURE__ */ __name((path) => viaShim(
+      async () => {
+        const response = await sdkFiles.readFile(path);
+        return new Uint8Array(await response.arrayBuffer());
+      },
+      () => fallback.readFile(path)
+    ), "readFile"),
+    writeFile: /* @__PURE__ */ __name((path, data) => viaShim(
+      () => sdkFiles.writeFile(path, data).then(() => void 0),
+      () => fallback.writeFile(path, data)
+    ), "writeFile"),
+    removeFile: /* @__PURE__ */ __name((path) => viaShim(
+      () => sdkFiles.remove(path).then(() => void 0),
+      () => fallback.removeFile(path)
+    ), "removeFile"),
+    stat: /* @__PURE__ */ __name((path) => viaShim(
+      async () => {
+        const st = await sdkFiles.stat(path);
+        return {
+          name: baseName2(path),
+          kind: toFileKind(st.type),
+          size: Number(st.size),
+          modified: Math.floor(
+            st.modifiedAt.getTime() / SDK_DEFAULTS.secondMs
+          )
+        };
+      },
+      () => fallback.stat(path)
+    ), "stat"),
+    list: /* @__PURE__ */ __name((path) => viaShim(
+      async () => {
+        const entries = await sdkFiles.readDirectory(path);
+        return entries.map((entry) => ({
+          name: entry.name,
+          kind: toFileKind(entry.type),
+          size: 0,
+          modified: 0
+        }));
+      },
+      () => fallback.list(path)
+    ), "list"),
+    mkdir: /* @__PURE__ */ __name((path) => viaShim(
+      () => sdkFiles.mkdir(path, { recursive: true }).then(() => void 0),
+      () => fallback.mkdir(path)
+    ), "mkdir"),
+    move: /* @__PURE__ */ __name((from, to) => viaShim(
+      () => sdkFiles.rename(from, to).then(() => void 0),
+      () => fallback.move(from, to)
+    ), "move")
+  };
+}
+__name(createContainerFileBridge, "createContainerFileBridge");
 function serviceUnavailable(message) {
   return Response.json(
     {
@@ -3880,49 +3985,22 @@ var HermitboxContainer = class extends Container {
     }
     if (native.running) await this.destroy();
   }
-  /**
-   * Saves `/data` to R2 before the container stops, since a Cloudflare
-   * Container's disk ends with it. Refuses when the Worker has no bucket.
-   */
   async saveDataForSleep() {
-    if (!this.env.SNAPSHOTS) {
-      throw new ContainerBackendError(
-        "unsupported_capability",
-        "Sleeping a Cloudflare Container keeps /data only in R2, and this Worker has no SNAPSHOTS bucket",
-        "SNAPSHOTS",
-        "Enable R2 on the Cloudflare account and deploy again (hermitbox deploy cloudflare creates <worker>-snapshots), or stop or delete the sandbox instead."
-      );
-    }
-    const record = await captureSnapshotArchive(
+    return captureSleepArchive(
       this.requireContainer(),
       this.env,
       this.loadMeta()?.id ?? "",
       await this.shimPresent(),
       this.backupGateway()
     );
-    return record.id;
   }
-  /** Removes a sleep archive from R2; best effort, it is never read again. */
-  async dropArchive(snapshotId) {
-    const bucket = this.env.SNAPSHOTS;
-    if (!snapshotId || !bucket) return;
-    try {
-      const metaKey = `${SNAPSHOT_PREFIX2}records/${snapshotId}.json`;
-      const metaObj = await bucket.get(metaKey);
-      const gateway = this.backupGateway();
-      if (metaObj && gateway && this.ctx.container) {
-        const record = await metaObj.json();
-        await new DirectoryBackup2(this.ctx.container, gateway, {
-          binding: "SNAPSHOTS",
-          prefix: SNAPSHOT_PREFIX2
-        }).delete(record);
-        await bucket.delete(metaKey);
-        return;
-      }
-      await bucket.delete(`${SNAPSHOT_PREFIX2}${snapshotId}.tar.gz`);
-    } catch (error) {
-      console.error("Could not remove sleep archive", snapshotId, error);
-    }
+  dropArchive(snapshotId) {
+    return deleteSnapshotArchive(
+      this.ctx.container,
+      this.env,
+      snapshotId,
+      this.backupGateway()
+    );
   }
   async declaredImages() {
     const raw = this.ctx.container?.images;
@@ -4201,23 +4279,7 @@ var HermitboxContainer = class extends Container {
         return Boolean(this.ctx.container?.running);
       }
       if (meta.state !== "sleeping") return false;
-      const secrets = meta.sealedSecrets ? await unsealSecrets(
-        tokenSecretFor(this.env),
-        meta.id,
-        meta.sealedSecrets
-      ) : void 0;
-      const latest = this.loadMeta();
-      if (!latest || latest.generation !== expectedGeneration || latest.state !== "sleeping") {
-        return false;
-      }
-      await this.startWithGenerationLocked(
-        latest.id,
-        latest.generation,
-        secrets ? { ...latest.config, secrets } : latest.config
-      );
-      if (latest.config.ports?.length) {
-        await this.waitPorts(latest.config.ports);
-      }
+      await this.wakeLocked(meta);
       return true;
     });
   }
@@ -4298,68 +4360,16 @@ var HermitboxContainer = class extends Container {
     await this.restoreArchive(snapshotId, generation);
   }
   async restoreArchive(snapshotId, generation) {
-    this.assertGeneration(this.loadMeta(), generation);
-    const bucket = this.env.SNAPSHOTS;
-    if (!bucket) {
-      throw new ContainerBackendError(
-        "unsupported_capability",
-        "R2 SNAPSHOTS bucket binding is required to restore snapshots",
-        "SNAPSHOTS"
-      );
-    }
-    const container = this.requireContainer();
-    const metaObj = await bucket.get(
-      `${SNAPSHOT_PREFIX2}records/${snapshotId}.json`
+    const assertCurrent = /* @__PURE__ */ __name(() => this.assertGeneration(this.loadMeta(), generation), "assertCurrent");
+    assertCurrent();
+    await restoreSnapshotArchive(
+      () => this.requireContainer(),
+      this.env,
+      snapshotId,
+      assertCurrent,
+      () => this.shimPresent(),
+      this.backupGateway()
     );
-    const gateway = this.backupGateway();
-    if (metaObj && gateway) {
-      const record = await metaObj.json();
-      if (!await this.shimPresent()) {
-        throw new ContainerBackendError(
-          "unsupported_capability",
-          `Snapshot ${snapshotId} is a directory backup, which only an image with ${SANDBOX_SHIM_PATH} can restore`,
-          "sandbox-shim",
-          "Deploy with --dockerfile and an image that copies sandbox-shim from the Cloudflare sandbox image, as deploy/platforms/cloudflare/Dockerfile does."
-        );
-      }
-      this.assertGeneration(this.loadMeta(), generation);
-      const backup = new DirectoryBackup2(container, gateway, {
-        binding: "SNAPSHOTS",
-        prefix: SNAPSHOT_PREFIX2
-      });
-      await backup.restore(record, { dir: SANDBOX_DATA_DIR });
-      this.assertGeneration(this.loadMeta(), generation);
-      await signalContainerRestoreReady(container);
-      return;
-    }
-    const tarObj = await bucket.get(`${SNAPSHOT_PREFIX2}${snapshotId}.tar.gz`);
-    if (!tarObj?.body) {
-      throw new ContainerBackendError(
-        "not_found",
-        `Snapshot ${snapshotId} not found`,
-        snapshotId
-      );
-    }
-    this.assertGeneration(this.loadMeta(), generation);
-    const proc = await container.exec(
-      [
-        "sh",
-        "-c",
-        'mkdir -p "$1" && tar -xzf - -C "$1"',
-        "hermitbox-restore-tar",
-        SANDBOX_DATA_DIR
-      ],
-      { stdin: tarObj.body, stdout: "ignore", stderr: "pipe" }
-    );
-    const out = await proc.output();
-    if (out.exitCode !== 0) {
-      throw new ContainerBackendError(
-        "backend_failed",
-        `Snapshot restore failed: ${new TextDecoder().decode(out.stderr)}`
-      );
-    }
-    this.assertGeneration(this.loadMeta(), generation);
-    await signalContainerRestoreReady(container);
   }
   async forwardPort(port, request) {
     const meta = this.loadMeta();
