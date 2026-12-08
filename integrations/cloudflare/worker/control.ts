@@ -263,6 +263,8 @@ export class HermitboxControl extends DurableObject<
           exec: (req) => stub.runExec(req),
           setInactivityTimeout: (idleSeconds) =>
             stub.setInactivity(idleSeconds),
+          updateEgress: (egress, generation) =>
+            stub.setEgressPolicy(egress, generation),
           snapshot: (sandboxId) => stub.snapshotData(sandboxId),
           restore: (_sandboxId, snapshotId, generation) =>
             stub.restoreData(snapshotId, generation),

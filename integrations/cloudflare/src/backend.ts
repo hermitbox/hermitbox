@@ -67,6 +67,10 @@ export type CloudflareInstanceRuntime = {
   exec(request: ContainerExecRequest): Promise<ContainerExecResult>
   logs?(options?: ContainerLogsOptions): Promise<string>
   setInactivityTimeout(idleSeconds: number): Promise<void>
+  updateEgress?(
+    egress: CloudflareEgressPolicy,
+    generation?: number,
+  ): Promise<void>
   snapshot?(id: string): Promise<ContainerSnapshotRecord>
   restore?(id: string, snapshotId: string, generation?: number): Promise<void>
 }
@@ -316,6 +320,15 @@ export class CloudflareContainerBackend implements ContainerBackend {
       )
     }
     await this.host.instance(id).setInactivityTimeout(idleSeconds)
+  }
+
+  async updateEgress(
+    id: string,
+    egress: CloudflareEgressPolicy,
+    generation?: number,
+  ): Promise<void> {
+    await this.requireGeneration(id, generation)
+    await this.host.instance(id).updateEgress?.(egress, generation)
   }
 
   async snapshot(id: string): Promise<ContainerSnapshotRecord> {

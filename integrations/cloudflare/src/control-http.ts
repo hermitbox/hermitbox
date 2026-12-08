@@ -841,6 +841,7 @@ export async function handleControlRequest(
         const updated: StoredSandbox = {
           ...latest,
           state: handle.state,
+          guarantees: { ...handle.guarantees },
           updatedAt: new Date().toISOString(),
         }
         await store.putSandbox(updated)
@@ -989,6 +990,9 @@ export async function handleControlRequest(
             secrets: undefined,
             ...(body.network === 'none' ? { egress: undefined } : {}),
           })
+          if (await backend.inspect(id)) {
+            await backend.updateEgress(id, policy, record.generation)
+          }
           const latest = await store.getSandbox(id)
           if (!latest) {
             throw new ContainerBackendError(
