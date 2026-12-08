@@ -32,6 +32,7 @@ const TOKEN_SECRET = 'hbx-test-secret'
 function createMinimalControlHarness(options?: {
   configuredInstanceType?: () => CloudflareInstanceTypeName | undefined
   omitLogs?: boolean
+  onStart?: () => Promise<void> | void
   onWaitForPorts?: () => Promise<void>
   onRestore?: () => Promise<void>
   onPutIdempotent?: () => Promise<void>
@@ -56,6 +57,7 @@ function createMinimalControlHarness(options?: {
       readRecord: async () => inspections.get(id) ?? null,
       startWithGeneration: async (generation, config) => {
         bootStarts += 1
+        await options?.onStart?.()
         const rec: ContainerInspection = {
           id,
           generation,
@@ -494,5 +496,133 @@ describe('Cloudflare control and agent edge cases', () => {
     expect(failedCreate.status).toBe(StatusCodes.INTERNAL_SERVER_ERROR)
     expect(idempHarness.inspections.size).toBe(0)
     expect(idempHarness.sandboxes.size).toBe(0)
+  })
+
+  test('restores snapshot data before checking application port readiness', async () => {
+    const order: string[] = []
+    const harness = createMinimalControlHarness({
+      onStart: () => {
+        order.push('start')
+      },
+      onRestore: async () => {
+        order.push('restore')
+      },
+      onWaitForPorts: async () => {
+        order.push('waitForPorts')
+      },
+    })
+    const donorRes = await harness.request('/v1/sandboxes', {
+      image: 'node',
+    })
+    const donor = (await donorRes.json()) as { id: string }
+    const snapRes = await harness.request(
+      `/v1/sandboxes/${donor.id}/snapshots`,
+      {},
+    )
+    const snap = (await snapRes.json()) as { id: string }
+
+    order.length = 0
+    const forkedRes = await harness.request(
+      `/v1/snapshots/${snap.id}/sandboxes`,
+      {
+        image: 'node',
+        ports: [{ name: 'web', port: 8080, audience: 'public' }],
+      },
+    )
+    expect(forkedRes.status).toBe(StatusCodes.CREATED)
+    expect(order).toEqual(['start', 'restore', 'waitForPorts'])
+  })
+
+  test('explicitly refuses user, processes, and other unsupported MakeRequest options', async () => {
+    const harness = createMinimalControlHarness()
+    const rejectedCases: Array<{
+      body: Record<string, unknown>
+      code: string
+    }> = [
+      {
+        body: { image: 'node', user: '1000:1000' },
+        code: 'unsupported_capability',
+      },
+      {
+        body: {
+          image: 'node',
+          processes: [{ name: 'worker', command: ['node', 'worker.js'] }],
+        },
+        code: 'unsupported_capability',
+      },
+      {
+        body: { image: 'node', template: 'node-24' },
+        code: 'unsupported_capability',
+      },
+      {
+        body: { image: 'node', storage: { mountPath: '/persist', sizeGb: 5 } },
+        code: 'unsupported_capability',
+      },
+      {
+        body: { image: 'node', sparePorts: 2 },
+        code: 'unsupported_capability',
+      },
+      {
+        body: {
+          image: 'node',
+          restart: { policy: 'on-failure', maxRetries: 2 },
+        },
+        code: 'unsupported_capability',
+      },
+      {
+        body: { image: 'node', autoDelete: true },
+        code: 'unsupported_capability',
+      },
+      {
+        body: { image: 'node', region: 'eu-west' },
+        code: 'unsupported_capability',
+      },
+      {
+        body: { image: 'node', resources: { memoryMb: 256, pidsLimit: 64 } },
+        code: 'unsupported_resources',
+      },
+      {
+        body: {
+          image: 'node',
+          resources: { memoryMb: 256, cpuReservationMillis: 100 },
+        },
+        code: 'unsupported_resources',
+      },
+      {
+        body: {
+          image: 'node',
+          ports: [
+            { name: 'dns', port: 5353, protocol: 'udp', audience: 'public' },
+          ],
+        },
+        code: 'unsupported_capability',
+      },
+      {
+        body: {
+          image: 'node',
+          ports: [
+            { name: 'tls-web', port: 8443, front: 'tls', audience: 'public' },
+          ],
+        },
+        code: 'unsupported_capability',
+      },
+      {
+        body: {
+          image: 'node',
+          ports: [
+            { name: 'web', port: 8080, alias: 'custom', audience: 'public' },
+          ],
+        },
+        code: 'unsupported_capability',
+      },
+    ]
+
+    for (const item of rejectedCases) {
+      const res = await harness.request('/v1/sandboxes', item.body)
+      expect(res.status).toBe(StatusCodes.UNPROCESSABLE_ENTITY)
+      const err = (await res.json()) as { error: { code: string } }
+      expect(err.error.code).toBe(item.code)
+    }
+    expect(harness.bootStartCount()).toBe(0)
   })
 })

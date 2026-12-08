@@ -44,8 +44,10 @@ import {
   parseCloudflareInstanceType,
 } from '../src/capabilities.ts'
 import {
+  buildBootEntrypoint,
   createNoFollowFallbackFiles,
   executeContainerCommand,
+  RESTORE_READY_MARKER,
   spawnContainerCommand,
 } from '../src/sandbox-exec.ts'
 import { sealSecrets, unsealSecrets } from '../src/tokens.ts'
@@ -227,10 +229,17 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
         ? await sealSecrets(tokenSecretFor(this.env), id, config.secrets)
         : existing?.sealedSecrets
 
+    const bootEntrypoint = buildBootEntrypoint(config.entrypoint, {
+      workdir: config.workdir,
+      waitForRestoreMarker: config.snapshotId
+        ? RESTORE_READY_MARKER
+        : undefined,
+    })
+
     this.interceptHttps = config.egress.interceptHttps
     this.enableInternet = config.egress.enableInternet
     this.envVars = bootEnv
-    this.entrypoint = config.entrypoint
+    this.entrypoint = bootEntrypoint
     this.labels = config.labels
     if (config.idleSeconds !== undefined) {
       this.sleepAfter = `${config.idleSeconds}s`
@@ -253,7 +262,7 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
           instance: config.instanceType,
           enableInternet: config.egress.enableInternet,
           env: bootEnv,
-          entrypoint: config.entrypoint,
+          entrypoint: bootEntrypoint,
           labels: config.labels,
         })
         if (config.egress.allowedHosts !== undefined) {
@@ -274,7 +283,7 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
         await this.start({
           enableInternet: config.egress.enableInternet,
           envVars: bootEnv,
-          entrypoint: config.entrypoint,
+          entrypoint: bootEntrypoint,
           labels: config.labels,
         })
       }
@@ -385,7 +394,11 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
   }
 
   async runExec(request: ContainerExecRequest): Promise<ContainerExecResult> {
-    return executeContainerCommand(this.requireContainer(), request)
+    const meta = this.loadMeta()
+    return executeContainerCommand(this.requireContainer(), {
+      ...request,
+      cwd: request.cwd ?? meta?.config.workdir,
+    })
   }
 
   async readContainerLogs(): Promise<string> {
@@ -530,6 +543,28 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
     }
   }
 
+  private async signalRestoreReady(
+    container: NonNullable<Container['ctx']['container']>,
+  ): Promise<void> {
+    const proc = await container.exec(
+      [
+        'sh',
+        '-c',
+        'mkdir -p "$(dirname "$1")" && : > "$1"',
+        'hermitbox-restore-ready',
+        RESTORE_READY_MARKER,
+      ],
+      { stdout: 'ignore', stderr: 'pipe' },
+    )
+    const out = await proc.output()
+    if (out.exitCode !== 0) {
+      throw new ContainerBackendError(
+        'backend_failed',
+        `Restore completion marker failed: ${new TextDecoder().decode(out.stderr)}`,
+      )
+    }
+  }
+
   async restoreData(snapshotId: string): Promise<void> {
     const bucket = this.env.SNAPSHOTS
     if (!bucket) {
@@ -551,6 +586,7 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
         { binding: 'SNAPSHOTS', prefix: SNAPSHOT_PREFIX },
       )
       await backup.restore(record, { dir: SANDBOX_DATA_DIR })
+      await this.signalRestoreReady(container)
       return
     }
 
@@ -573,6 +609,7 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
         `Snapshot restore failed: ${new TextDecoder().decode(out.stderr)}`,
       )
     }
+    await this.signalRestoreReady(container)
   }
 
   async forwardPort(port: number, request: Request): Promise<Response> {
@@ -614,7 +651,11 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
         request,
         {
           exec: (req) => this.runExec(req),
-          spawn: (req) => spawnContainerCommand(this.requireContainer(), req),
+          spawn: (req) =>
+            spawnContainerCommand(this.requireContainer(), {
+              ...req,
+              cwd: req.cwd ?? meta.config.workdir,
+            }),
           files: this.fileBridge(),
           ports: async () =>
             (meta.config.ports ?? []).map((port) => ({

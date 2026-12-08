@@ -158,11 +158,18 @@ export class CloudflareContainerBackend implements ContainerBackend {
       bootConfig,
     )
     try {
+      if (spec.snapshotId) {
+        if (!runtime.restore) {
+          throw new ContainerBackendError(
+            'unsupported_capability',
+            'Container host does not support snapshot restoration',
+            'snapshots',
+          )
+        }
+        await runtime.restore(spec.id, spec.snapshotId, spec.generation)
+      }
       if (portNumbers.length > 0) {
         await runtime.waitForPorts(portNumbers, { timeoutMs: DEFAULT_WAIT_MS })
-      }
-      if (spec.snapshotId && runtime.restore) {
-        await runtime.restore(spec.id, spec.snapshotId, spec.generation)
       }
 
       const endpoints = await this.endpointsFor(runtime, portNumbers)

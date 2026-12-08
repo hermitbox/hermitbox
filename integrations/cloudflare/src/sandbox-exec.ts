@@ -699,3 +699,36 @@ export function createNoFollowFallbackFiles(
     },
   }
 }
+
+export const RESTORE_READY_MARKER = '/tmp/.hermitbox-restored'
+
+export function buildBootEntrypoint(
+  entrypoint: readonly string[] | undefined,
+  options?: { workdir?: string; waitForRestoreMarker?: string },
+): string[] | undefined {
+  if (!entrypoint?.length) return undefined
+  const waitForRestoreMarker = options?.waitForRestoreMarker
+  const workdir = options?.workdir
+  if (!waitForRestoreMarker && !workdir) return [...entrypoint]
+  const parts = ['set -e']
+  const args: string[] = []
+  if (waitForRestoreMarker) {
+    parts.push(
+      'marker="$1"; shift; while [ ! -f "$marker" ]; do sleep 0.05; done; rm -f "$marker"',
+    )
+    args.push(waitForRestoreMarker)
+  }
+  if (workdir) {
+    parts.push('workdir="$1"; shift; cd "$workdir"')
+    args.push(workdir)
+  }
+  parts.push('exec "$@"')
+  return [
+    'sh',
+    '-c',
+    parts.join('; '),
+    'hermitbox-boot',
+    ...args,
+    ...entrypoint,
+  ]
+}

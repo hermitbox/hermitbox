@@ -20,6 +20,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ContainerBackendError } from 'hermitbox/backend'
 import {
+  buildBootEntrypoint,
   createNoFollowFallbackFiles,
   type ExecCapableContainer,
   executeContainerCommand,
@@ -284,5 +285,41 @@ describe('sandbox-exec fallback files and live execution', () => {
     const result = await handle.promise
     expect(result.killed).toBe(true)
     expect(result.stdout).toContain('ready\n')
+  })
+
+  test('buildBootEntrypoint gates startup on restore marker and preserves workdir and argv', async () => {
+    expect(buildBootEntrypoint(undefined, { workdir: '/data' })).toBeUndefined()
+    expect(buildBootEntrypoint(['echo', 'ok'])).toEqual(['echo', 'ok'])
+
+    const { dataDir, outsideDir } = await makeTempSandboxDirs()
+    const markerPath = join(outsideDir, 'nested', '.hermitbox-restored')
+    const direct = buildBootEntrypoint(['sh', '-c', 'pwd'], {
+      workdir: dataDir,
+    })
+    expect(direct).toBeDefined()
+    const directProc = Bun.spawn(direct ?? [], {
+      stdout: 'pipe',
+      stderr: 'pipe',
+    })
+    expect(await directProc.exited).toBe(0)
+    expect((await new Response(directProc.stdout).text()).trim()).toBe(dataDir)
+
+    const gated = buildBootEntrypoint(
+      ['sh', '-c', 'printf "%s|%s" "$(pwd)" "$1"', 'arg0', 'value with spaces'],
+      { workdir: dataDir, waitForRestoreMarker: markerPath },
+    )
+    expect(gated).toBeDefined()
+    const gatedProc = Bun.spawn(gated ?? [], {
+      stdout: 'pipe',
+      stderr: 'pipe',
+    })
+    await Bun.sleep(100)
+    await mkdir(join(outsideDir, 'nested'), { recursive: true })
+    await writeFile(markerPath, '')
+    expect(await gatedProc.exited).toBe(0)
+    expect(await new Response(gatedProc.stdout).text()).toBe(
+      `${dataDir}|value with spaces`,
+    )
+    await expect(readFile(markerPath)).rejects.toThrow()
   })
 })
