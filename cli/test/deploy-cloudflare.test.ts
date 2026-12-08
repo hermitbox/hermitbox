@@ -30,6 +30,7 @@ import { clientConfigPath, readClientConfig } from 'hermitbox'
 import { StatusCodes } from 'http-status-codes'
 import { CLOUDFLARE_MANAGED_IMAGE } from '../../integrations/cloudflare/src/capabilities.ts'
 import {
+  buildInstallEnv,
   type CommandResult,
   deploy,
   extractWorkersDevUrl,
@@ -590,6 +591,8 @@ describe('hermitbox deploy cloudflare', () => {
       const dir = join(root, 'template')
       mkdirSync(join(dir, 'generated'), { recursive: true })
       writeFileSync(join(dir, 'package.json'), '{}')
+      writeFileSync(join(dir, 'bun.lock'), '{}')
+      writeFileSync(join(dir, 'package-lock.json'), '{}')
       writeFileSync(join(dir, 'wrangler.jsonc'), '{}')
       writeFileSync(join(dir, 'Dockerfile'), 'FROM scratch\n')
       symlinkSync(outside, join(dir, 'generated', 'worker.mjs'))
@@ -656,5 +659,103 @@ describe('hermitbox deploy cloudflare', () => {
     ].map((match) => match[1] as string)
     expect(keyed.length).toBeGreaterThan(0)
     expect(coveredBy(keyed)).toEqual([])
+  })
+
+  test('buildInstallEnv strips credentials while preserving registry operational vars', () => {
+    const clean = buildInstallEnv({
+      PATH: '/usr/local/bin:/usr/bin',
+      HOME: '/home/user',
+      HTTPS_PROXY: 'http://proxy.internal:8080',
+      SSL_CERT_FILE: '/etc/ssl/cert.pem',
+      CLOUDFLARE_API_TOKEN: 'cf-secret',
+      CLOUDFLARE_ACCOUNT_ID: 'acct-123',
+      HERMITBOX_API_KEY: 'hb-secret',
+      HERMITBOX_OPERATOR_TOKEN: 'op-secret',
+      GITHUB_TOKEN: 'gh-secret',
+      NPM_TOKEN: 'npm-secret',
+      AWS_SECRET_ACCESS_KEY: 'aws-secret',
+    })
+    expect(clean).toEqual({
+      PATH: '/usr/local/bin:/usr/bin',
+      HOME: '/home/user',
+      HTTPS_PROXY: 'http://proxy.internal:8080',
+      SSL_CERT_FILE: '/etc/ssl/cert.pem',
+    })
+  })
+
+  test('fresh install uses frozen lockfile with --ignore-scripts and strips secrets from install env (bun and npm fallback)', async () => {
+    await withTempSandbox(async (root) => {
+      for (const tool of ['bun', 'npm'] as const) {
+        const stageDir = join(root, `stage-${tool}`)
+        const recorded: Array<{
+          cmd: string[]
+          env: Record<string, string | undefined>
+        }> = []
+
+        await deploy(
+          [
+            'cloudflare',
+            '--name',
+            `fresh-${tool}`,
+            '--dir',
+            stageDir,
+            '--no-save-config',
+          ],
+          {
+            env: {
+              HOME: root,
+              XDG_CONFIG_HOME: join(root, 'cfg'),
+              PATH: process.env.PATH,
+              HTTPS_PROXY: 'http://proxy.internal:3128',
+              CLOUDFLARE_API_TOKEN: 'cf-top-secret',
+              CLOUDFLARE_ACCOUNT_ID: 'acct-id',
+              HERMITBOX_API_KEY: 'hb-api-secret',
+              AWS_SECRET_ACCESS_KEY: 'aws-secret',
+            },
+            hasCommand: (name) => name === tool,
+            run: async (command, options) => {
+              recorded.push({ cmd: command, env: options.env })
+              if (command[0] === 'bun' || command[0] === 'npm') {
+                preinstalledNodeModules(stageDir)
+                return { exitCode: 0, stdout: 'installed', stderr: '' }
+              }
+              if (command.includes('deploy')) {
+                return {
+                  exitCode: 0,
+                  stdout: `https://fresh-${tool}.example-acct.workers.dev\n`,
+                  stderr: '',
+                }
+              }
+              return { exitCode: 0, stdout: '', stderr: '' }
+            },
+            fetcher: (async () =>
+              Response.json(
+                { status: 'ok' },
+                { status: StatusCodes.OK },
+              )) as unknown as typeof fetch,
+            sleep: async () => undefined,
+          },
+        )
+
+        expect(existsSync(join(stageDir, 'bun.lock'))).toBe(true)
+        expect(existsSync(join(stageDir, 'package-lock.json'))).toBe(true)
+
+        const installCall = recorded[0]
+        expect(installCall?.cmd).toEqual(
+          tool === 'bun'
+            ? ['bun', 'install', '--frozen-lockfile', '--ignore-scripts']
+            : ['npm', 'ci', '--ignore-scripts', '--no-audit', '--no-fund'],
+        )
+        expect(installCall?.env.CLOUDFLARE_API_TOKEN).toBeUndefined()
+        expect(installCall?.env.CLOUDFLARE_ACCOUNT_ID).toBeUndefined()
+        expect(installCall?.env.HERMITBOX_API_KEY).toBeUndefined()
+        expect(installCall?.env.AWS_SECRET_ACCESS_KEY).toBeUndefined()
+        expect(installCall?.env.HOME).toBe(root)
+        expect(installCall?.env.HTTPS_PROXY).toBe('http://proxy.internal:3128')
+
+        const deployCall = recorded.find((c) => c.cmd.includes('deploy'))
+        expect(deployCall?.env.CLOUDFLARE_API_TOKEN).toBe('cf-top-secret')
+      }
+    })
   })
 })

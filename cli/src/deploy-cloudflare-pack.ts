@@ -19,6 +19,8 @@ export type CloudflareTemplateFile = {
 
 export const CLOUDFLARE_TEMPLATE_FILES = [
   'package.json',
+  'bun.lock',
+  'package-lock.json',
   'wrangler.jsonc',
   'generated/worker.mjs',
   'Dockerfile',

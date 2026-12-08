@@ -507,6 +507,56 @@ async function waitForHealthz(
   )
 }
 
+const INSTALL_ENV_KEYS = [
+  'PATH',
+  'HOME',
+  'USER',
+  'LOGNAME',
+  'SHELL',
+  'TERM',
+  'LANG',
+  'LC_ALL',
+  'LC_CTYPE',
+  'TZ',
+  'TMPDIR',
+  'TMP',
+  'TEMP',
+  'XDG_CACHE_HOME',
+  'XDG_CONFIG_HOME',
+  'XDG_DATA_HOME',
+  'XDG_STATE_HOME',
+  'BUN_INSTALL',
+  'BUN_INSTALL_CACHE_DIR',
+  'npm_config_cache',
+  'HTTP_PROXY',
+  'HTTPS_PROXY',
+  'NO_PROXY',
+  'http_proxy',
+  'https_proxy',
+  'no_proxy',
+  'SSL_CERT_FILE',
+  'SSL_CERT_DIR',
+  'NODE_EXTRA_CA_CERTS',
+  'SYSTEMROOT',
+  'COMSPEC',
+  'APPDATA',
+  'LOCALAPPDATA',
+  'USERPROFILE',
+] as const
+
+export function buildInstallEnv(
+  env: NodeJS.ProcessEnv,
+): Record<string, string | undefined> {
+  const sanitized: Record<string, string | undefined> = {}
+  for (const key of INSTALL_ENV_KEYS) {
+    const value = env[key]
+    if (value !== undefined) {
+      sanitized[key] = value
+    }
+  }
+  return sanitized
+}
+
 function buildWranglerEnv(
   env: NodeJS.ProcessEnv,
 ): Record<string, string | undefined> {
@@ -549,9 +599,10 @@ export async function deploy(args: string[], deps: DeployDeps = {}) {
         { item: 'stage Cloudflare Worker template', needed: true },
         {
           item: 'install Cloudflare packages',
-          needed: !existsSync(
-            join(dir, 'node_modules', '@cloudflare', 'containers'),
-          ),
+          needed:
+            !existsSync(
+              join(dir, 'node_modules', '@cloudflare', 'containers'),
+            ) || !existsSync(join(dir, 'node_modules', '.bin', 'wrangler')),
         },
         {
           item: 'sign in to Cloudflare',
@@ -618,11 +669,14 @@ export async function deploy(args: string[], deps: DeployDeps = {}) {
   const onProgress =
     deps.onProgress ?? ((line: string) => console.error(`  ${line}`))
 
-  if (!existsSync(join(dir, 'node_modules', '@cloudflare', 'containers'))) {
+  if (
+    !existsSync(join(dir, 'node_modules', '@cloudflare', 'containers')) ||
+    !existsSync(join(dir, 'node_modules', '.bin', 'wrangler'))
+  ) {
     const installCmd = hasCommand('bun')
-      ? ['bun', 'install', '--no-save']
+      ? ['bun', 'install', '--frozen-lockfile', '--ignore-scripts']
       : hasCommand('npm')
-        ? ['npm', 'install', '--no-audit', '--no-fund']
+        ? ['npm', 'ci', '--ignore-scripts', '--no-audit', '--no-fund']
         : undefined
     if (!installCmd) {
       throw new Error(
@@ -630,7 +684,10 @@ export async function deploy(args: string[], deps: DeployDeps = {}) {
       )
     }
     onProgress(`Installing Cloudflare packages in ${dir}`)
-    const installed = await run(installCmd, { cwd: dir, env: wranglerEnv })
+    const installed = await run(installCmd, {
+      cwd: dir,
+      env: buildInstallEnv(env),
+    })
     if (installed.exitCode !== 0) {
       throw new Error(
         `Package installation failed (${installed.exitCode}): ${installed.stderr.trim() || installed.stdout.trim()}`,
