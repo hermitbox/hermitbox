@@ -8,6 +8,16 @@ use super::{Entry, ProcessRuntime, RuntimeError, journal, observe};
 // pid_namespaces(7): the first process in a new PID namespace has PID 1.
 const NAMESPACED_AGENT_PID: u32 = 1;
 
+/// The PID a live supervisor's agent signs as its own, given the host's PID of the entry: the
+/// host's for a plain launch, and 1 for a namespaced one, where it is PID 1 of its own namespace.
+pub(super) fn signed_agent_pid(entry: &Entry, host: u32) -> u32 {
+    if entry.namespaced.is_some() {
+        NAMESPACED_AGENT_PID
+    } else {
+        host
+    }
+}
+
 impl ProcessRuntime {
     pub(super) fn legacy_boot_uncertain(&self) -> bool {
         journal::network_boot_uncertain(&self.state.root, crate::host::boot_id().as_deref())
@@ -59,13 +69,7 @@ impl ProcessRuntime {
         let Some(agent) = &entry.spec.agent else {
             return false;
         };
-        let Some(pid) = entry.pid.map(|pid| {
-            if entry.namespaced.is_some() {
-                NAMESPACED_AGENT_PID
-            } else {
-                pid
-            }
-        }) else {
+        let Some(pid) = entry.pid.map(|pid| signed_agent_pid(entry, pid)) else {
             return false;
         };
         let Some(key) = entry
