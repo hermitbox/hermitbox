@@ -39,8 +39,10 @@ async function collect(
 class MemoryBucket implements Bucket {
   objects = new Map<string, Uint8Array<ArrayBuffer>>()
   puts = 0
+  afterHeadMiss?: (key: string) => void
   async head(key: string) {
     const found = this.objects.get(key)
+    if (!found) this.afterHeadMiss?.(key)
     return found ? { size: found.byteLength } : null
   }
   async get(key: string) {
@@ -55,7 +57,11 @@ class MemoryBucket implements Bucket {
   async put(
     key: string,
     value: ReadableStream<Uint8Array> | Uint8Array | string,
-    options?: { sha256?: string },
+    options?: {
+      sha256?: string
+      httpMetadata?: { contentType: string }
+      onlyIf?: Headers
+    },
   ) {
     this.puts += 1
     const bytes =
@@ -66,6 +72,12 @@ class MemoryBucket implements Bucket {
           : new Uint8Array(value)
     if (options?.sha256 && sha256(bytes) !== options.sha256)
       throw new Error('put: The SHA-256 checksum you specified did not match')
+    if (
+      options?.onlyIf?.get('If-None-Match')?.trim() === '*' &&
+      this.objects.has(key)
+    ) {
+      return null
+    }
     this.objects.set(key, bytes)
     return {}
   }
@@ -678,4 +690,159 @@ test('content-addressed build chunks and manifests verify digests and restrict w
     env,
   )
   expect(releaseSession.status).toBe(StatusCodes.FORBIDDEN)
+})
+
+test('build manifests are write-once and preserve existing bytes on races', async () => {
+  const buildsBucket = new MemoryBucket()
+  const sessionKey = 'test-session-secret-key-32-bytes-minimum'
+  const env = {
+    INPUTS: bucket,
+    SCCACHE: new MemoryBucket(),
+    BUILDS: buildsBucket,
+    SESSION_KEY: sessionKey,
+  }
+  const session = (
+    (await (
+      await worker.fetch(
+        new Request(`${ORIGIN}/token`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${await token()}` },
+        }),
+        env,
+      )
+    ).json()) as { token: string }
+  ).token
+
+  const inputHash = 'a'.repeat(64)
+  const makeManifest = (bytesLength: number, digestChar: string) => ({
+    version: 1,
+    kind: 'process-tools',
+    inputHash,
+    files: [
+      {
+        name: 'hermitbox-process-tools-linux-x64.tar.gz',
+        sha256: digestChar.repeat(64),
+        bytes: bytesLength,
+        chunks: [{ sha256: digestChar.repeat(64), bytes: bytesLength }],
+      },
+    ],
+  })
+
+  const first = makeManifest(921170250, '1')
+  const second = makeManifest(921169620, '2')
+  const path = `${ORIGIN}/builds/manifests/process-tools/${inputHash}.json`
+
+  const initialPut = await worker.fetch(
+    new Request(path, {
+      method: 'PUT',
+      body: JSON.stringify(first),
+      headers: {
+        Authorization: `Bearer ${session}`,
+        'If-None-Match': '*',
+      },
+    }),
+    env,
+  )
+  expect(initialPut.status).toBe(StatusCodes.OK)
+
+  const repeatWithPrecondition = await worker.fetch(
+    new Request(path, {
+      method: 'PUT',
+      body: JSON.stringify(second),
+      headers: {
+        Authorization: `Bearer ${session}`,
+        'If-None-Match': '*',
+      },
+    }),
+    env,
+  )
+  expect(repeatWithPrecondition.status).toBe(StatusCodes.PRECONDITION_FAILED)
+
+  const repeatWithoutPrecondition = await worker.fetch(
+    new Request(path, {
+      method: 'PUT',
+      body: JSON.stringify(second),
+      headers: { Authorization: `Bearer ${session}` },
+    }),
+    env,
+  )
+  expect(repeatWithoutPrecondition.status).toBe(StatusCodes.CONFLICT)
+
+  const badOnExisting = await worker.fetch(
+    new Request(path, {
+      method: 'PUT',
+      body: JSON.stringify({ ...second, version: 999 }),
+      headers: {
+        Authorization: `Bearer ${session}`,
+        'If-None-Match': '*',
+      },
+    }),
+    env,
+  )
+  expect(badOnExisting.status).toBe(StatusCodes.BAD_REQUEST)
+
+  const unauthOnExisting = await worker.fetch(
+    new Request(path, {
+      method: 'PUT',
+      body: JSON.stringify(second),
+      headers: { 'If-None-Match': '*' },
+    }),
+    env,
+  )
+  expect(unauthOnExisting.status).toBe(StatusCodes.UNAUTHORIZED)
+
+  const stored = await worker.fetch(new Request(path), env)
+  expect(stored.status).toBe(StatusCodes.OK)
+  expect(await stored.json()).toEqual(first)
+
+  // Simultaneous race: head returns null, then another writer commits before put.
+  const raceHash = 'b'.repeat(64)
+  const racePath = `${ORIGIN}/builds/manifests/process-tools/${raceHash}.json`
+  const raceWinner = { ...makeManifest(111, '3'), inputHash: raceHash }
+  const raceLoser = makeManifest(222, '4')
+  const raceWinnerBytes = new TextEncoder().encode(JSON.stringify(raceWinner))
+  buildsBucket.afterHeadMiss = (key) => {
+    buildsBucket.afterHeadMiss = undefined
+    buildsBucket.objects.set(key, raceWinnerBytes)
+  }
+
+  const racePrecondition = await worker.fetch(
+    new Request(racePath, {
+      method: 'PUT',
+      body: JSON.stringify({ ...raceLoser, inputHash: raceHash }),
+      headers: {
+        Authorization: `Bearer ${session}`,
+        'If-None-Match': '*',
+      },
+    }),
+    env,
+  )
+  expect(racePrecondition.status).toBe(StatusCodes.PRECONDITION_FAILED)
+
+  const raceConflictHash = 'c'.repeat(64)
+  buildsBucket.afterHeadMiss = (key) => {
+    buildsBucket.afterHeadMiss = undefined
+    buildsBucket.objects.set(
+      key,
+      new TextEncoder().encode(
+        JSON.stringify({ ...raceWinner, inputHash: raceConflictHash }),
+      ),
+    )
+  }
+  const raceConflict = await worker.fetch(
+    new Request(
+      `${ORIGIN}/builds/manifests/process-tools/${raceConflictHash}.json`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ ...raceLoser, inputHash: raceConflictHash }),
+        headers: { Authorization: `Bearer ${session}` },
+      },
+    ),
+    env,
+  )
+  expect(raceConflict.status).toBe(StatusCodes.CONFLICT)
+
+  const winnerAfterRace = await worker.fetch(new Request(racePath), env)
+  expect(winnerAfterRace.status).toBe(StatusCodes.OK)
+  expect(await winnerAfterRace.json()).toEqual(raceWinner)
 })

@@ -2,9 +2,12 @@
 # SPDX-FileCopyrightText: 2026 The Hermitbox Authors
 # SPDX-License-Identifier: AGPL-3.0-only
 """Tests for scripts/build-artifact-cache.py against an in-process HTTP stand-in."""
+import contextlib
 import hashlib
+from http import HTTPStatus
 import http.server
 import importlib.util
+import io
 import json
 from pathlib import Path
 import tempfile
@@ -24,6 +27,12 @@ class FakeCacheServer:
         self.manifests: dict[str, bytes] = {}
         self.truncate_once: set[str] = set()
         self.get_counts: dict[str, int] = {}
+        self.chunk_puts: list[str] = []
+        self.manifest_puts: list[str] = []
+        self.token_requests = 0
+        self.fail_next_manifest_put_after_commit = False
+        self.on_chunk_put = None
+        self.on_manifest_put = None
         outer = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -40,6 +49,11 @@ class FakeCacheServer:
                 self.end_headers()
 
             def do_GET(self):
+                if self.path.startswith('/oidc'):
+                    outer.token_requests += 1
+                    self.send_response(HTTPStatus.INTERNAL_SERVER_ERROR)
+                    self.end_headers()
+                    return
                 if self.path.startswith('/builds/chunks/'):
                     digest = self.path.removeprefix('/builds/chunks/')
                     outer.get_counts[digest] = outer.get_counts.get(digest, 0) + 1
@@ -81,13 +95,33 @@ class FakeCacheServer:
                         self.send_response(400)
                         self.end_headers()
                         return
+                    outer.chunk_puts.append(digest)
                     outer.chunks[digest] = body
+                    if outer.on_chunk_put is not None:
+                        outer.on_chunk_put(digest)
                     self.send_response(200)
                     self.end_headers()
                     return
                 if self.path.startswith('/builds/manifests/'):
                     key = self.path.removeprefix('/builds/manifests/')
+                    outer.manifest_puts.append(key)
+                    if outer.on_manifest_put is not None:
+                        outer.on_manifest_put(key)
+                    if key in outer.manifests:
+                        status = (
+                            HTTPStatus.PRECONDITION_FAILED
+                            if self.headers.get('If-None-Match') == '*'
+                            else HTTPStatus.CONFLICT
+                        )
+                        self.send_response(status)
+                        self.end_headers()
+                        return
                     outer.manifests[key] = body
+                    if outer.fail_next_manifest_put_after_commit:
+                        outer.fail_next_manifest_put_after_commit = False
+                        self.send_response(HTTPStatus.BAD_GATEWAY)
+                        self.end_headers()
+                        return
                     self.send_response(200)
                     self.end_headers()
                     return
@@ -703,6 +737,181 @@ class BuildArtifactCacheTest(unittest.TestCase):
                 self.assertFalse(bad_dest.exists())
         finally:
             mod.time.sleep = orig_sleep
+            cache.close()
+
+    def test_publish_keeps_existing_manifest_without_uploading_chunks(self):
+        cache = FakeCacheServer()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                first = root / 'first'
+                first.mkdir()
+                first_file = first / 'hermitbox-process-tools-linux-x64.tar.gz'
+                first_file.write_bytes(b'original-reproducible-archive-v1')
+
+                second = root / 'second'
+                second.mkdir()
+                second_file = second / 'hermitbox-process-tools-linux-x64.tar.gz'
+                second_file.write_bytes(b'rebuilt-non-reproducible-archive-v2')
+
+                input_hash = 'e' * 64
+                initial, created = mod.publish_if_absent(
+                    cache.base, 'process-tools', input_hash, [first_file], 'test-session'
+                )
+                self.assertTrue(created)
+                chunk_puts_after_first = len(cache.chunk_puts)
+                manifest_puts_after_first = len(cache.manifest_puts)
+
+                kept, created_second = mod.publish_if_absent(
+                    cache.base, 'process-tools', input_hash, [second_file], 'test-session'
+                )
+                self.assertFalse(created_second)
+                self.assertEqual(kept, initial)
+                self.assertEqual(len(cache.chunk_puts), chunk_puts_after_first)
+                self.assertEqual(len(cache.manifest_puts), manifest_puts_after_first)
+                self.assertEqual(mod.publish_files(cache.base, 'process-tools', input_hash, [second_file], 'test-session'), initial)
+
+                restored = root / 'restored'
+                self.assertTrue(mod.fetch_files(cache.base, 'process-tools', input_hash, restored))
+                self.assertEqual(
+                    (restored / 'hermitbox-process-tools-linux-x64.tar.gz').read_bytes(),
+                    b'original-reproducible-archive-v1',
+                )
+        finally:
+            cache.close()
+
+    def test_publish_mid_upload_race_keeps_winner_without_manifest_put(self):
+        cache = FakeCacheServer()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                winner_dir = root / 'winner'
+                loser_dir = root / 'loser'
+                winner_dir.mkdir()
+                loser_dir.mkdir()
+                winner_file = winner_dir / 'hermitbox-process-tools-linux-x64.tar.gz'
+                loser_file = loser_dir / 'hermitbox-process-tools-linux-x64.tar.gz'
+                winner_file.write_bytes(b'winner-archive-bytes')
+                loser_file.write_bytes(b'loser-archive-bytes')
+                input_hash = '1' * 64
+                winner_manifest: dict = {}
+
+                def _race(_digest: str) -> None:
+                    cache.on_chunk_put = None
+                    winner_manifest['doc'], created = mod.publish_if_absent(
+                        cache.base, 'process-tools', input_hash, [winner_file], 'test-session'
+                    )
+                    self.assertTrue(created)
+
+                cache.on_chunk_put = _race
+                result, created_loser = mod.publish_if_absent(
+                    cache.base, 'process-tools', input_hash, [loser_file], 'test-session'
+                )
+                self.assertFalse(created_loser)
+                self.assertEqual(result, winner_manifest['doc'])
+                self.assertEqual(cache.manifest_puts, [f'process-tools/{input_hash}.json'])
+
+                restored = root / 'restored'
+                self.assertTrue(mod.fetch_files(cache.base, 'process-tools', input_hash, restored))
+                self.assertEqual(
+                    (restored / 'hermitbox-process-tools-linux-x64.tar.gz').read_bytes(),
+                    b'winner-archive-bytes',
+                )
+        finally:
+            cache.close()
+
+    def test_publish_simultaneous_put_precondition_failed_keeps_winner(self):
+        cache = FakeCacheServer()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                winner_dir = root / 'winner'
+                loser_dir = root / 'loser'
+                winner_dir.mkdir()
+                loser_dir.mkdir()
+                winner_file = winner_dir / 'hermitbox-process-tools-linux-x64.tar.gz'
+                loser_file = loser_dir / 'hermitbox-process-tools-linux-x64.tar.gz'
+                winner_file.write_bytes(b'first-committer-bytes')
+                loser_file.write_bytes(b'second-committer-bytes')
+                input_hash = '2' * 64
+                winner_doc: dict = {}
+
+                def _commit_before_put(_key: str) -> None:
+                    cache.on_manifest_put = None
+                    winner_doc['doc'], created = mod.publish_if_absent(
+                        cache.base, 'process-tools', input_hash, [winner_file], 'test-session'
+                    )
+                    self.assertTrue(created)
+
+                cache.on_manifest_put = _commit_before_put
+                result, created_loser = mod.publish_if_absent(
+                    cache.base, 'process-tools', input_hash, [loser_file], 'test-session'
+                )
+                self.assertFalse(created_loser)
+                self.assertEqual(result, winner_doc['doc'])
+
+                restored = root / 'restored'
+                self.assertTrue(mod.fetch_files(cache.base, 'process-tools', input_hash, restored))
+                self.assertEqual(
+                    (restored / 'hermitbox-process-tools-linux-x64.tar.gz').read_bytes(),
+                    b'first-committer-bytes',
+                )
+        finally:
+            cache.close()
+
+    def test_publish_retry_after_commit_recognizes_own_manifest(self):
+        cache = FakeCacheServer()
+        orig_sleep = mod.time.sleep
+        mod.time.sleep = lambda _seconds: None
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                src = Path(tmp) / 'payload.bin'
+                src.write_bytes(b'committed-before-502')
+                input_hash = '3' * 64
+                cache.fail_next_manifest_put_after_commit = True
+
+                manifest, created = mod.publish_if_absent(
+                    cache.base, 'vm-artifacts', input_hash, [src], 'test-session'
+                )
+                self.assertTrue(created)
+                self.assertEqual(len(cache.manifest_puts), 2)
+                self.assertEqual(json.loads(cache.manifests[f'vm-artifacts/{input_hash}.json'].decode('utf-8')), manifest)
+        finally:
+            mod.time.sleep = orig_sleep
+            cache.close()
+
+    def test_cli_publish_skips_oidc_when_manifest_exists(self):
+        cache = FakeCacheServer()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                archive = Path(tmp) / 'archive.bin'
+                archive.write_bytes(b'cli-test-bytes')
+                input_hash = mod.compute_input_hash('process-tools')
+                initial, created = mod.publish_if_absent(
+                    cache.base, 'process-tools', input_hash, [archive], 'test-session'
+                )
+                self.assertTrue(created)
+                manifest_puts_before = len(cache.manifest_puts)
+
+                stdout = io.StringIO()
+                with contextlib.redirect_stdout(stdout):
+                    code = mod.main(
+                        ['publish', 'process-tools', str(archive)],
+                        environ={
+                            'HERMITBOX_BUILD_CACHE': cache.base,
+                            'ACTIONS_ID_TOKEN_REQUEST_URL': f'{cache.base}/oidc',
+                            'ACTIONS_ID_TOKEN_REQUEST_TOKEN': 'oidc-secret',
+                        },
+                    )
+                self.assertEqual(code, 0)
+                self.assertEqual(cache.token_requests, 0)
+                self.assertEqual(len(cache.manifest_puts), manifest_puts_before)
+                self.assertIn('Keeping existing process-tools', stdout.getvalue())
+                self.assertEqual(
+                    json.loads(cache.manifests[f'process-tools/{input_hash}.json'].decode('utf-8')),
+                    initial,
+                )
+        finally:
             cache.close()
 
 
