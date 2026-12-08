@@ -68,14 +68,16 @@ export class Gate extends DurableObject {
   /** Gives a copy a place to run, all requests in turn: the `running`
    * copies Hermitbox lists plus the places held must be under the cap, and
    * an `address` (none for a copy starting again, or our own checks) must
-   * have room in its hour. The token is handed back to `placed`. */
+   * have room in its hour. The token is handed back to `placed`, and goes
+   * on the copy's labels, which `heldBy` lists for the running ones. */
   async place(
     address: string | undefined,
     running: string[],
     limits: Limits,
+    heldBy: string[] = [],
     now = Date.now(),
   ): Promise<{ place: Place; token?: string }> {
-    if (taken(this.#copies, running, now) >= limits.copies)
+    if (taken(this.#copies, running, now, undefined, heldBy) >= limits.copies)
       return { place: 'full' }
     if (address) {
       const key = `copy:${await digest(address)}`

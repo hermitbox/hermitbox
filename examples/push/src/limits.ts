@@ -122,18 +122,23 @@ export type Hold = { at: number; sandbox?: string }
 /** Places taken: sandboxes Hermitbox lists as running, plus places held
  * for starts it doesn't list yet, leaving out `freed`, a sandbox about to
  * be deleted whose place is being reused. A hold ends once Hermitbox lists
- * its sandbox, so a stop after that frees the place at once; holds past
+ * its sandbox, known by its id or by the hold's token in its labels
+ * (`heldBy`), so a sandbox listed before its id reached the gate is counted
+ * once, and a stop after that frees the place at once; holds past
  * `STARTING_MS` are dropped. */
 export function taken(
   holds: Map<string, Hold>,
   running: string[],
   now: number,
   freed?: string,
+  heldBy: Iterable<string> = [],
 ) {
   const listed = new Set(running)
+  const listedTokens = new Set(heldBy)
   for (const [token, hold] of holds)
     if (
       hold.at < now - STARTING_MS ||
+      listedTokens.has(token) ||
       (hold.sandbox && listed.has(hold.sandbox))
     )
       holds.delete(token)

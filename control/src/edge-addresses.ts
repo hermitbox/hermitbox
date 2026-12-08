@@ -12,6 +12,10 @@ import { HTTP_FRONT_PORT, TLS_FRONT_PORT } from './edge-headers.ts'
 import { SandboxError } from './sandboxes.ts'
 import { lock, one, rows } from './sql.ts'
 export const DEFAULT_EDGE_PORT_RANGE = [20000, 20100] as const
+/** A sandbox's own names: its agent at `<id>.<domain>` and its ports at `<id>-<port>.<domain>`.
+ * Sandbox ids are UUIDs (`randomUUID`), so an alias in this shape could name another sandbox. */
+const SANDBOX_NAME =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:-|$)/
 export interface PublicAddress {
   name: string
   hostname: string
@@ -46,8 +50,22 @@ export async function addresses(
         continue
       const front = p.front ?? (p.tls ? 'tls' : 'http'),
         hostname = `${p.alias ?? id}.${domain}`.toLowerCase()
+      if (p.alias && SANDBOX_NAME.test(p.alias))
+        throw new SandboxError(
+          'invalid_request',
+          'An alias in the form of a sandbox id is reserved for that sandbox',
+        )
       let port =
         front === 'http' ? HTTP_FRONT_PORT : p.tls ? p.port : TLS_FRONT_PORT
+      if (
+        front === 'tls' &&
+        port !== TLS_FRONT_PORT &&
+        (port < range[0] || port > range[1])
+      )
+        throw new SandboxError(
+          'invalid_request',
+          `A TLS port of its own is published within the edge's public port range, ${range[0]}-${range[1]}`,
+        )
       if (front === 'port') {
         const chosen = await one<{ port: number }>(
           t,
@@ -62,8 +80,9 @@ export async function addresses(
       }
       const collision = await one(
         t,
-        sql`SELECT 1 FROM edge_addresses WHERE (hostname=${hostname} AND front=${front} AND public_port=${port}) OR (public_port=${port} AND (front='port' OR ${front}='port'))`,
+        sql`SELECT 1 FROM edge_addresses WHERE (hostname=${hostname} AND (sandbox<>${id} OR (front=${front} AND public_port=${port}))) OR (public_port=${port} AND (front='port' OR ${front}='port'))`,
       )
+      // One hostname answers for one sandbox, on every front: another can't take its TLS or HTTP.
       if (collision)
         throw new SandboxError(
           'invalid_request',
