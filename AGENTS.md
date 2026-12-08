@@ -245,11 +245,30 @@ pull requests to it.
 
 ## Code Review Rules
 
-Only what was checked against the code and is wrong:
+Only what was checked against the code and is wrong, and only what a user of hermitbox would meet.
+Every finding the review has goes in that one review, none held for the next. One finding per
+cause: the same fault in several places is one finding that names them all. Each says the request,
+setting or sequence that reaches it.
+
+### Severity
+- **P0:** data lost or overwritten, a copy of a sandbox that could run twice, a sandbox that reaches
+  the host or another sandbox, a secret exposed, or installing or releasing broken for everyone.
+- **P1:** wrong on an ordinary path. A verb that fails or does the wrong thing. A requested
+  isolation, capability or limit dropped or weakened without a refusal. An error swallowed, so the
+  caller is told it worked. A resource that is never freed.
+- **P2:** real, but only through a race between requests, a setting nobody sets by default, or a
+  failure while recovering from another. Reported only when it does what a P0 does; otherwise
+  left out.
+- Nothing else: style, naming, comments, wording, a test that could be added, a refactor, a fault
+  with no path that reaches it, or anything CI already reports.
+
+### Where the bar is higher
+- `examples/`, `templates/` and `docs/`: P0 and P1 on what the example is there to show. A demo's
+  limits, cookies, timers and fallbacks under rare timing are left out.
 
 ### Bugs
-- Wrong behaviour, broken edge cases, races, errors swallowed. A verb that stopped being
-  idempotent. A retry of a verb that isn't safe to repeat (kill, delete, fence, exec, transfers).
+- Wrong behaviour on an ordinary path, an error swallowed. A verb that stopped being idempotent. A
+  retry of a verb that isn't safe to repeat (kill, delete, fence, exec, transfers).
 
 ### Security
 - Anything a spec can relax of the host's policy (the hardening is the host's, never the
@@ -270,4 +289,10 @@ Only what was checked against the code and is wrong:
   refusal. Something hand-written that a maintained open-source project already does, or a
   dependency used before its licence is recorded.
 
-Never: praise, a summary of the diff, style, or anything CI already reports.
+### On a review after new commits
+- Review the commits since the last review, not the whole pull request again: P0 and P1 in what
+  they changed, and P0 anywhere.
+- Never raise again what a thread already raised, answered or resolved, under another title or
+  with more evidence.
+
+Never: praise, a summary of the diff, or a finding below the bar to fill a review.
