@@ -19,12 +19,13 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join, relative } from 'node:path'
 import { clientConfigPath, readClientConfig } from 'hermitbox'
 import { StatusCodes } from 'http-status-codes'
 import { CLOUDFLARE_MANAGED_IMAGE } from '../../integrations/cloudflare/src/capabilities.ts'
@@ -32,6 +33,7 @@ import {
   type CommandResult,
   deploy,
   extractWorkersDevUrl,
+  persistedSecretsPath,
   renderWranglerConfig,
 } from '../src/deploy-cloudflare.ts'
 import {
@@ -119,6 +121,7 @@ describe('hermitbox deploy cloudflare', () => {
       const calls: Array<{
         cmd: string[]
         interactive?: boolean
+        secretsFile?: string
         secretsSeen?: Record<string, string>
       }> = []
       let healthzHits = 0
@@ -133,6 +136,7 @@ describe('hermitbox deploy cloudflare', () => {
             const entry: {
               cmd: string[]
               interactive?: boolean
+              secretsFile?: string
               secretsSeen?: Record<string, string>
             } = {
               cmd: command,
@@ -141,7 +145,22 @@ describe('hermitbox deploy cloudflare', () => {
             const sfIdx = command.indexOf('--secrets-file')
             if (sfIdx >= 0) {
               const sfPath = command[sfIdx + 1] ?? ''
+              entry.secretsFile = sfPath
+              const relToStage = relative(
+                realpathSync(stageDir),
+                realpathSync(sfPath),
+              )
+              expect(
+                relToStage.startsWith('..') || isAbsolute(relToStage),
+              ).toBe(true)
               expect(lstatSync(sfPath).mode & 0o777).toBe(0o600)
+              expect(
+                readdirSync(stageDir).some(
+                  (f) =>
+                    f === '.hermitbox-secrets.json' ||
+                    f.startsWith('.deploy-secrets-'),
+                ),
+              ).toBe(false)
               entry.secretsSeen = JSON.parse(readFileSync(sfPath, 'utf8'))
             }
             calls.push(entry)
@@ -211,14 +230,35 @@ describe('hermitbox deploy cloudflare', () => {
       expect(deploySecrets?.HERMITBOX_API_KEY).not.toBe(
         deploySecrets?.HERMITBOX_TOKEN_SECRET,
       )
+      expect(existsSync(calls[3]?.secretsFile ?? '')).toBe(false)
 
-      // Temporary --secrets-file deleted cleanly; persisted secrets stay mode 0600.
+      // No secret files ever sit inside the Docker build context; .dockerignore also excludes them.
       const stagedFiles = readdirSync(stageDir)
-      expect(stagedFiles.some((f) => f.startsWith('.deploy-secrets-'))).toBe(
-        false,
+      expect(
+        stagedFiles.some(
+          (f) =>
+            f === '.hermitbox-secrets.json' || f.startsWith('.deploy-secrets-'),
+        ),
+      ).toBe(false)
+      const dockerignore = readFileSync(join(stageDir, '.dockerignore'), 'utf8')
+      expect(dockerignore).toContain('.hermitbox-secrets.json')
+      expect(dockerignore).toContain('.deploy-secrets-*')
+
+      const stateSecretsDir = join(
+        realpathSync(root),
+        '.local',
+        'state',
+        'hermitbox',
+        'deploy',
+        'cloudflare',
       )
-      const persistedSecretsPath = join(stageDir, '.hermitbox-secrets.json')
-      expect(lstatSync(persistedSecretsPath).mode & 0o777).toBe(0o600)
+      expect(lstatSync(stateSecretsDir).mode & 0o777).toBe(0o700)
+      const persistedPath = persistedSecretsPath(
+        stateSecretsDir,
+        stageDir,
+        'hermitbox-test',
+      )
+      expect(lstatSync(persistedPath).mode & 0o777).toBe(0o600)
 
       // Result never exposes secrets; client config saves url + HERMITBOX_API_KEY.
       const summaryText = JSON.stringify(result)
@@ -336,11 +376,22 @@ describe('hermitbox deploy cloudflare', () => {
         ),
       ).toBeUndefined()
 
-      // Re-deploying reuses existing secrets instead of rotating keys.
-      const firstSecrets = readFileSync(
-        join(stageDir, '.hermitbox-secrets.json'),
-        'utf8',
+      // Re-deploying reuses existing secrets outside the build context instead of rotating keys.
+      const stateSecretsDir = join(
+        realpathSync(root),
+        '.local',
+        'state',
+        'hermitbox',
+        'deploy',
+        'cloudflare',
       )
+      const persistedPath = persistedSecretsPath(
+        stateSecretsDir,
+        stageDir,
+        'hb-edge',
+      )
+      const firstSecrets = readFileSync(persistedPath, 'utf8')
+      expect(existsSync(join(stageDir, '.hermitbox-secrets.json'))).toBe(false)
       await deploy(
         [
           'cloudflare',
@@ -367,9 +418,88 @@ describe('hermitbox deploy cloudflare', () => {
           sleep: async () => undefined,
         },
       )
-      expect(
-        readFileSync(join(stageDir, '.hermitbox-secrets.json'), 'utf8'),
-      ).toBe(firstSecrets)
+      expect(readFileSync(persistedPath, 'utf8')).toBe(firstSecrets)
+      expect(existsSync(join(stageDir, '.hermitbox-secrets.json'))).toBe(false)
+    })
+  })
+
+  test('refuses --dir overlapping Hermitbox state or config directories', async () => {
+    await withTempSandbox(async (root) => {
+      const cfgHome = join(root, 'cfg')
+      const stateHome = join(root, 'state')
+      const env = {
+        HOME: root,
+        XDG_CONFIG_HOME: cfgHome,
+        XDG_STATE_HOME: stateHome,
+      }
+      for (const badDir of [
+        root,
+        join(stateHome, 'hermitbox', 'deploy', 'cloudflare'),
+        join(cfgHome, 'hermitbox'),
+      ]) {
+        await expect(
+          deploy(['cloudflare', '--dir', badDir, '--check'], { env }),
+        ).rejects.toThrow('overlaps Hermitbox credentials')
+      }
+    })
+  })
+
+  test('migrates and deletes legacy .hermitbox-secrets.json before invoking Wrangler deploy', async () => {
+    await withTempSandbox(async (root) => {
+      const stageDir = join(root, 'stage')
+      preinstalledNodeModules(stageDir)
+      const legacySecrets = {
+        HERMITBOX_API_KEY: 'legacy-api-key',
+        HERMITBOX_TOKEN_SECRET: 'legacy-token-secret',
+      }
+      writeFileSync(
+        join(stageDir, '.hermitbox-secrets.json'),
+        JSON.stringify(legacySecrets),
+      )
+
+      let uploaded: Record<string, string> | undefined
+      await deploy(
+        [
+          'cloudflare',
+          '--name',
+          'legacy-box',
+          '--dir',
+          stageDir,
+          '--no-save-config',
+        ],
+        {
+          env: {
+            HOME: root,
+            XDG_CONFIG_HOME: join(root, 'cfg'),
+            CLOUDFLARE_API_TOKEN: 'cf-token',
+          },
+          run: async (command) => {
+            if (command.includes('deploy')) {
+              expect(
+                existsSync(join(stageDir, '.hermitbox-secrets.json')),
+              ).toBe(false)
+              const sfIdx = command.indexOf('--secrets-file')
+              const sfPath = command[sfIdx + 1] ?? ''
+              uploaded = JSON.parse(readFileSync(sfPath, 'utf8'))
+              return {
+                exitCode: 0,
+                stdout: 'https://legacy-box.demo.workers.dev\n',
+                stderr: '',
+              }
+            }
+            return { exitCode: 0, stdout: '', stderr: '' }
+          },
+          fetcher: (async () =>
+            Response.json(
+              { status: 'ok' },
+              { status: StatusCodes.OK },
+            )) as unknown as typeof fetch,
+          sleep: async () => undefined,
+        },
+      )
+
+      expect(uploaded).toEqual(legacySecrets)
+      expect(existsSync(join(stageDir, '.hermitbox-secrets.json'))).toBe(false)
     })
   })
 

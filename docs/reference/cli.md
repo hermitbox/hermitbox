@@ -612,7 +612,7 @@ hermitbox deploy cloudflare [--name <worker-name>] [--domain <hostname>] [--dock
 | `--name <worker-name>` | `hermitbox` | Worker name (`hermitbox` or custom name) and `<worker-name>-snapshots` R2 bucket prefix |
 | `--domain <hostname>` | `workers.dev` | Custom Cloudflare domain route (`custom_domain: true`) and `HERMITBOX_PUBLIC_ORIGIN` |
 | `--dockerfile <path>` | `cloudflare/debian-trixie` | Custom container image `Dockerfile` built by Wrangler |
-| `--dir <path>` | `~/.local/share/hermitbox/deploy/cloudflare/<name>` | Local staging directory for Wrangler config and secrets |
+| `--dir <path>` | `~/.local/share/hermitbox/deploy/cloudflare/<name>` | Local staging directory for Wrangler config (`--secrets-file` stays outside in XDG state) |
 | `--check` | Off | Print the deployment plan JSON without writing files or calling Cloudflare |
 | `--no-save-config` | Off | Do not save `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` to `client.json` |
 

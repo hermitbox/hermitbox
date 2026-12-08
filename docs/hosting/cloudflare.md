@@ -53,7 +53,7 @@ hermitbox doctor
 | `--name <worker-name>` | `hermitbox` | Worker name (`hermitbox-<name>` or custom subdomain/route name) and `<worker-name>-snapshots` R2 bucket prefix |
 | `--domain <hostname>` | `workers.dev` | Attach a Cloudflare custom domain route (`custom_domain: true`) and set `HERMITBOX_PUBLIC_ORIGIN` to `https://<hostname>` |
 | `--dockerfile <path>` | `cloudflare/debian-trixie` | Build sandboxes from a custom `Dockerfile` instead of the default Cloudflare managed image |
-| `--dir <path>` | `~/.local/share/hermitbox/deploy/cloudflare/<name>` | Directory where Wrangler files and local deployment secrets are staged |
+| `--dir <path>` | `~/.local/share/hermitbox/deploy/cloudflare/<name>` | Directory where Wrangler files are staged (`--secrets-file` is kept outside in `~/.local/state/hermitbox/deploy/cloudflare`) |
 | `--check` | Off | Print the deployment plan JSON without writing files or calling Cloudflare |
 | `--no-save-config` | Off | Skip updating `~/.config/hermitbox/client.json` |
 

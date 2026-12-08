@@ -13,7 +13,7 @@
  * databases (`db-cloud.ts`).
  */
 
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import {
   chmodSync,
   closeSync,
@@ -23,11 +23,13 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  realpathSync,
   renameSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { homedir } from 'node:os'
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { StatusCodes } from 'http-status-codes'
 import { SECOND_MS } from '../../control/src/durations.ts'
 import { CLOUDFLARE_MANAGED_IMAGE } from '../../integrations/cloudflare/src/capabilities.ts'
@@ -288,35 +290,144 @@ export function renderWranglerConfig(
   return `${JSON.stringify(parsed, null, 2)}\n`
 }
 
-function readOrCreateSecrets(dir: string): StoredSecrets {
-  const path = join(dir, '.hermitbox-secrets.json')
-  if (existsSync(path)) {
-    const stat = lstatSync(path)
-    if (stat.isSymbolicLink() || !stat.isFile()) {
-      throw new Error(`Secrets file must be a regular file: ${path}`)
+function deployHome(env: NodeJS.ProcessEnv): string {
+  const raw = env.HOME?.trim()
+  if (raw) {
+    if (!existsSync(raw)) return resolve(raw)
+    const stat = lstatSync(raw)
+    if (stat.isSymbolicLink() && !stat.isDirectory()) {
+      return resolve(raw)
     }
-    const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW)
+    return realpathSync(raw)
+  }
+  return realpathSync(homedir())
+}
+
+function isInsideDir(parentDir: string, candidate: string): boolean {
+  const rel = relative(resolve(parentDir), resolve(candidate))
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
+}
+
+function assertNoContextOverlap(
+  dirPath: string,
+  secretsDirPath: string,
+  configDirPath: string,
+) {
+  if (
+    isInsideDir(dirPath, secretsDirPath) ||
+    isInsideDir(secretsDirPath, dirPath) ||
+    isInsideDir(dirPath, configDirPath) ||
+    isInsideDir(configDirPath, dirPath)
+  ) {
+    throw new Error(
+      `Refusing --dir ${dirPath} because it overlaps Hermitbox credentials (${secretsDirPath} or ${configDirPath}); choose an isolated directory`,
+    )
+  }
+}
+
+function ensurePrivateDir(dir: string) {
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const stat = lstatSync(dir)
+  if (stat.isSymbolicLink() || !stat.isDirectory()) {
+    throw new Error(`Secrets directory must be a regular directory: ${dir}`)
+  }
+  chmodSync(dir, 0o700)
+}
+
+function readSecretsNoFollow(path: string): StoredSecrets | undefined {
+  if (!existsSync(path)) {
     try {
-      const parsed = JSON.parse(
-        readFileSync(fd, 'utf8'),
-      ) as Partial<StoredSecrets>
-      if (parsed.HERMITBOX_API_KEY && parsed.HERMITBOX_TOKEN_SECRET) {
-        chmodSync(path, 0o600)
-        return {
-          HERMITBOX_API_KEY: parsed.HERMITBOX_API_KEY,
-          HERMITBOX_TOKEN_SECRET: parsed.HERMITBOX_TOKEN_SECRET,
-        }
-      }
-    } finally {
-      closeSync(fd)
+      lstatSync(path)
+      throw new Error(`Secrets file must be a regular file: ${path}`)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+      throw error
     }
   }
+  const stat = lstatSync(path)
+  if (stat.isSymbolicLink() || !stat.isFile()) {
+    throw new Error(`Secrets file must be a regular file: ${path}`)
+  }
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW)
+  try {
+    const parsed = JSON.parse(
+      readFileSync(fd, 'utf8'),
+    ) as Partial<StoredSecrets>
+    if (parsed.HERMITBOX_API_KEY && parsed.HERMITBOX_TOKEN_SECRET) {
+      chmodSync(path, 0o600)
+      return {
+        HERMITBOX_API_KEY: parsed.HERMITBOX_API_KEY,
+        HERMITBOX_TOKEN_SECRET: parsed.HERMITBOX_TOKEN_SECRET,
+      }
+    }
+  } finally {
+    closeSync(fd)
+  }
+  return undefined
+}
+
+export function persistedSecretsPath(
+  secretsDir: string,
+  dir: string,
+  workerName: string,
+): string {
+  const dirDigest = createHash('sha256')
+    .update(resolve(dir))
+    .digest('hex')
+    .slice(0, 16)
+  return join(secretsDir, `${workerName}-${dirDigest}.secrets.json`)
+}
+
+function readOrCreateSecrets(
+  dir: string,
+  secretsDir: string,
+  workerName: string,
+): StoredSecrets {
+  ensurePrivateDir(secretsDir)
+  const targetPath = persistedSecretsPath(secretsDir, dir, workerName)
+  const legacyPath = join(dir, '.hermitbox-secrets.json')
+  let hasLegacy = false
+  try {
+    lstatSync(legacyPath)
+    hasLegacy = true
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  }
+  if (hasLegacy) {
+    let legacy: StoredSecrets | undefined
+    try {
+      legacy = readSecretsNoFollow(legacyPath)
+    } catch (error) {
+      throw new Error(
+        `Legacy secrets file inside build context must be fixed or removed (${legacyPath}): ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      )
+    }
+    if (!legacy) {
+      throw new Error(
+        `Legacy secrets file inside build context is incomplete; inspect and remove ${legacyPath} before deploying`,
+      )
+    }
+    if (!existsSync(targetPath)) {
+      writePrivateFile(
+        targetPath,
+        `${JSON.stringify(legacy, null, 2)}\n`,
+        'Cloudflare Worker secrets',
+      )
+    }
+    unlinkSync(legacyPath)
+  }
+
+  const existing = readSecretsNoFollow(targetPath)
+  if (existing) return existing
+
   const generated: StoredSecrets = {
     HERMITBOX_API_KEY: randomBytes(SECRET_BYTES).toString('base64url'),
     HERMITBOX_TOKEN_SECRET: randomBytes(SECRET_BYTES).toString('base64url'),
   }
   writePrivateFile(
-    path,
+    targetPath,
     `${JSON.stringify(generated, null, 2)}\n`,
     'Cloudflare Worker secrets',
   )
@@ -414,10 +525,13 @@ export async function deploy(args: string[], deps: DeployDeps = {}) {
   const customDockerfile = dockerfileRaw
     ? readRegularFileNoFollow(dockerfileRaw, 'Dockerfile')
     : undefined
+  const paths = userPaths(env, deployHome(env))
   const dir = resolve(
     flag.value(args, '--dir') ??
-      join(userPaths(env).data, 'deploy', 'cloudflare', workerName),
+      join(paths.data, 'deploy', 'cloudflare', workerName),
   )
+  const secretsDir = join(paths.state, 'deploy', 'cloudflare')
+  assertNoContextOverlap(dir, secretsDir, paths.config)
   const noSaveConfig = flag.has(args, '--no-save-config')
   const hasCommand = deps.hasCommand ?? defaultHasCommand
 
@@ -462,6 +576,12 @@ export async function deploy(args: string[], deps: DeployDeps = {}) {
   }
 
   ensureRealDir(dir)
+  ensurePrivateDir(secretsDir)
+  assertNoContextOverlap(
+    realpathSync(dir),
+    realpathSync(secretsDir),
+    existsSync(paths.config) ? realpathSync(paths.config) : paths.config,
+  )
   for (const file of template) {
     if (file.path === 'wrangler.jsonc') continue
     const content =
@@ -470,15 +590,17 @@ export async function deploy(args: string[], deps: DeployDeps = {}) {
         : file.text
     writeStagedFile(dir, file.path, content)
   }
+  const ignoredPatterns = [
+    'node_modules/',
+    '.wrangler/',
+    '.hermitbox-secrets.json',
+    '.deploy-secrets-*',
+  ]
+  writeStagedFile(dir, '.gitignore', `${ignoredPatterns.join('\n')}\n`)
   writeStagedFile(
     dir,
-    '.gitignore',
-    [
-      'node_modules/',
-      '.wrangler/',
-      '.hermitbox-secrets.json',
-      '.deploy-secrets-*',
-    ].join('\n') + '\n',
+    '.dockerignore',
+    `${['.git/', ...ignoredPatterns].join('\n')}\n`,
   )
   writeStagedFile(
     dir,
@@ -571,9 +693,9 @@ export async function deploy(args: string[], deps: DeployDeps = {}) {
     }
   }
 
-  const secrets = readOrCreateSecrets(dir)
+  const secrets = readOrCreateSecrets(dir, secretsDir, workerName)
   const tempSecretsPath = join(
-    dir,
+    secretsDir,
     `.deploy-secrets-${crypto.randomUUID()}.json`,
   )
   let deployResult: CommandResult
