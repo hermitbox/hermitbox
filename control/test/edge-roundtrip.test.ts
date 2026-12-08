@@ -42,6 +42,7 @@ describe.skipIf(!hasDatabase)('a visitor through the edge', () => {
   let sandbox: ReturnType<typeof Bun.serve>
   let edge: Awaited<ReturnType<typeof startEdge>>
   let visits = 0
+  let sessionReports = 0
 
   beforeAll(async () => {
     ctx = await publicContext()
@@ -84,7 +85,20 @@ describe.skipIf(!hasDatabase)('a visitor through the edge', () => {
       '/edge/v1',
       edgeApi(new EdgeService(ctx.db, ctx.boxes, 'sandboxes.test'), token),
     )
-    control = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: app.fetch })
+    control = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      // Each connect report arrives late, so a disconnect sent beside it would land first.
+      fetch: async (request) => {
+        if (new URL(request.url).pathname !== '/edge/v1/sessions')
+          return app.fetch(request)
+        const report = (await request.clone().json()) as { event: string }
+        if (report.event === 'connect') await Bun.sleep(SECOND_MS / 4)
+        const answer = await app.fetch(request)
+        sessionReports++
+        return answer
+      },
+    })
     edge = await startEdge(
       edgeConfig({
         HERMITBOX_CONTROL_URL: control.url.href,
@@ -142,6 +156,10 @@ describe.skipIf(!hasDatabase)('a visitor through the edge', () => {
     )
     expect(await kinds()).toEqual(
       expect.arrayContaining(['edge.connect', 'edge.disconnect', 'edge.idle']),
+    )
+    await until(
+      async () => sessionReports >= 2,
+      'both session reports to reach control',
     )
     await until(
       async () =>

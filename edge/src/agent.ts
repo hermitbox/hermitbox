@@ -37,6 +37,7 @@ export async function startEdge(config: EdgeConfig = edgeConfig()) {
   const abort = new AbortController(),
     listeners = new Map<string, Awaited<ReturnType<typeof front>>>()
   const sessions = new Map<string, EdgeRoute>()
+  const connecting = new Map<string, Promise<unknown>>()
   const tracing = new ServiceTracing('hermitbox-edge', config.tracesEndpoint)
   const send = async (
     path: string,
@@ -75,19 +76,27 @@ export async function startEdge(config: EdgeConfig = edgeConfig()) {
       }).catch(() => metrics.count('report_failures_total'))
     if (event === 'connect') sessions.set(id, route)
     else sessions.delete(id)
-    void send('/sessions', {
-      id,
-      sandbox: route.sandbox,
-      epoch: route.epoch,
-      event,
-    }).catch(() => metrics.count('report_failures_total'))
+    // A disconnect sent beside its connect can reach control first and leave the session behind.
+    const connected = event === 'disconnect' ? connecting.get(id) : undefined
+    connecting.delete(id)
+    const reported = (connected ?? Promise.resolve())
+      .then(() =>
+        send('/sessions', {
+          id,
+          sandbox: route.sandbox,
+          epoch: route.epoch,
+          event,
+        }),
+      )
+      .catch(() => metrics.count('report_failures_total'))
+    if (event === 'connect') connecting.set(id, reported)
     if (
       event === 'disconnect' &&
       ![...sessions.values()].some((r) => r.sandbox === route.sandbox)
     )
-      void send('/idle', { sandbox: route.sandbox }).catch(() =>
-        metrics.count('report_failures_total'),
-      )
+      void reported
+        .then(() => send('/idle', { sandbox: route.sandbox }))
+        .catch(() => metrics.count('report_failures_total'))
   }
   const hold = new Hold(async (route, signal) => {
     const r = await send('/wake', { route }, signal)
