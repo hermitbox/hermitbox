@@ -63,6 +63,10 @@ class Sandbox:
     @property
     def isolation(self):return self._view.isolation
     @property
+    def network_mode(self):
+        """The network policy it holds, internet or none, as last read."""
+        return self._view.network
+    @property
     def guarantees(self):return {} if isinstance(self._view.guarantees,Unset) else self._view.guarantees.to_dict()
     @property
     def backend(self):return None if isinstance(self._view.backend,Unset) else self._view.backend.to_dict()

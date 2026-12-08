@@ -11,7 +11,12 @@ import { sql } from 'drizzle-orm'
 import type pg from 'pg'
 import nodeSchema from '../../openapi/node-reads.openapi.json'
 import { savedAddressNetwork } from './address-policy.ts'
-import type { SleepTier, WakeSource, WakeTier } from './api-schemas.ts'
+import {
+  DEFAULT_NETWORK,
+  type SleepTier,
+  type WakeSource,
+  type WakeTier,
+} from './api-schemas.ts'
 import { type BackendView, workloadBackend } from './backend.ts'
 import { type Db, type Queryable, UNIQUE_VIOLATION } from './database.ts'
 import { MINUTE_S, SECOND_MS } from './durations.ts'
@@ -77,6 +82,7 @@ export interface Sandbox {
   autoDelete?: boolean
   exit?: NonNullable<WorkloadReport['exit']>
   isolation: Isolation
+  network: NonNullable<WorkloadSpec['network']>
   files?: boolean
   agent?: boolean
   id: string
@@ -395,6 +401,7 @@ export class Sandboxes {
       idle: row.spec.idle,
       autoDelete: row.spec.autoDelete,
       isolation: tier,
+      network: row.spec.network ?? DEFAULT_NETWORK,
       id: row.id,
       files: files || undefined,
       ...(ref?.agent ? { agent: true } : {}),
@@ -592,7 +599,7 @@ export class Sandboxes {
         )
       const spec = { ...row.spec, network }
       const next = runtimeSpec(spec)
-      if ((row.spec.network ?? 'internet') === network) return
+      if ((row.spec.network ?? DEFAULT_NETWORK) === network) return
       await this.db.execute(
         sql`UPDATE sandboxes SET spec=${jsonb(this.seal.stored({ record: 'sandbox', owner: row.project, id }, spec))}, state='failed', start_requested=${row.state === 'running'}, route_listed_version=NULL, updated_at=now() WHERE id=${id}`,
       )

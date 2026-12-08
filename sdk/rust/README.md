@@ -211,9 +211,9 @@ so the common path needs no boilerplate.
 | `webhook.delete()` | Delete this registration. |
 | `webhook.deadletters()` | Inspect exhausted deliveries. |
 
-Handles expose `id()`, `state()`, `isolation()`, `units()`, `preview_url()` and `files()`. Option
-and result models are exported at the crate root alongside the handles and `HermitboxError`. Wire
-models come from the committed OpenAPI documents. See
+Handles expose `id()`, `state()`, `isolation()`, `network_mode()`, `units()`, `preview_url()` and
+`files()`. Option and result models are exported at the crate root alongside the handles and
+`HermitboxError`. Wire models come from the committed OpenAPI documents. See
 [agent security](../../docs/reference/sandbox-agent.md) and [tiers](../../docs/reference/tiers.md).
 
 Git works in `repo` by default, and a clone changes that handle's path. Tokens go through a

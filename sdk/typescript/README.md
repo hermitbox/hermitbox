@@ -195,7 +195,7 @@ keeps the status, code and details. Credentials never enter serialized views.
 | `webhook.delete()`                          | Delete this registration.                                                                                                               |
 | `webhook.deadletters()`                     | Inspect exhausted deliveries.                                                                                                           |
 
-`Sandbox` exposes `id`, `state`, `isolation`, `units` and `files`. Result and option types are
+`Sandbox` exposes `id`, `state`, `isolation`, `networkMode`, `units` and `files`. Result and option types are
 exported with `Hermitbox`, `Sandbox`, `Snapshot`, `Process`, `Terminal`, `Files` and `HermitboxError`.
 See [agent security](../../docs/reference/sandbox-agent.md) and [tiers](../../docs/reference/tiers.md).
 

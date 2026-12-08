@@ -38,6 +38,7 @@ fn sandbox_json(state: &str) -> Value {
         "id": "sbx_one",
         "project": "prj_one",
         "isolation": "container",
+        "network": "internet",
         "backend": { "engine": "podman", "rootless": true },
         "state": state,
         "node": "node_one",
@@ -146,7 +147,9 @@ async fn start_fixture(output_body: String) -> (String, Recorder) {
             "/v1/sandboxes/{id}/network",
             post(|Json(body): Json<Value>| async move {
                 assert_eq!(body["network"], "none");
-                Json(sandbox_json("running"))
+                let mut view = sandbox_json("running");
+                view["network"] = json!("none");
+                Json(view)
             }),
         )
         .route(
@@ -296,7 +299,10 @@ async fn handles_normalize_durations_and_assign_one_command_identity() {
     assert_eq!(sandbox.state().await, SandboxState::Sleeping);
     sandbox.wake().await.expect("wake");
     assert_eq!(sandbox.state().await, SandboxState::Running);
-    sandbox.network(NetworkMode::None).await.expect("network");
+    assert_eq!(sandbox.network_mode().await, NetworkMode::Internet);
+    let changed = sandbox.network(NetworkMode::None).await.expect("network");
+    assert_eq!(changed.network, NetworkMode::None);
+    assert_eq!(sandbox.network_mode().await, NetworkMode::None);
     sandbox.keep_alive("5m").await.expect("keep_alive");
     sandbox.set_ttl("1h").await.expect("set_ttl");
     sandbox.set_idle("15m").await.expect("set_idle");

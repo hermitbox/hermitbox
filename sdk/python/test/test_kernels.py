@@ -15,7 +15,7 @@ class Peer:
         elif path.endswith('/health'): value={'kernelsVersion':KERNEL_DEFAULTS['version']}
         elif path.endswith('/execute'): return httpx.Response(HTTPStatus.OK,text=''.join(json.dumps(e)+'\n' for e in self.events))
         elif path=='/_hermitbox/kernels': value={'id':'kernel','pid':12,'processId':'process','context':'','language':'python','state':'idle'}
-        else: value={'id':'one','project':'default','state':'running','isolation':'container','node':None,'epoch':1,'agent':{'url':'http://agent.test'},'files':True,'endpoints':[],'usage':None,'issues':[],'createdAt':'','updatedAt':'','expiresAt':None}
+        else: value={'id':'one','project':'default','state':'running','isolation':'container','network':'internet','node':None,'epoch':1,'agent':{'url':'http://agent.test'},'files':True,'endpoints':[],'usage':None,'issues':[],'createdAt':'','updatedAt':'','expiresAt':None}
         return httpx.Response(HTTPStatus.OK,json=value)
 
 class Kernels(unittest.TestCase):

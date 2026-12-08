@@ -164,6 +164,10 @@ export class Sandbox {
   get isolation() {
     return this.view.isolation
   }
+  /** The network policy it holds, `internet` or `none`, as last read. */
+  get networkMode() {
+    return this.view.network
+  }
   get guarantees() {
     return this.view.guarantees
   }
