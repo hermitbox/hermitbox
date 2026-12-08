@@ -113,6 +113,7 @@ export const pageIcons: Record<string, TreeIcon> = {
   index: 'home',
   'get-started/quickstart': 'bolt',
   'get-started/install': 'download',
+  'get-started/nightly': 'branch',
   'get-started/agents': 'agent',
   'get-started/connect': 'signpost',
   'get-started/typescript': 'ts',

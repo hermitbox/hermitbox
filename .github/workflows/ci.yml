@@ -190,6 +190,7 @@ jobs:
           python3 scripts/build-artifact-cache-test.py
           python3 scripts/changed-suites-base-test.py
           python3 scripts/check-release-nightly-test.py
+          python3 scripts/nightly-version-test.py
           python3 -m unittest discover -s deploy -p 'bundle_test.py'
       - name: Rust from rust-toolchain.toml
         id: rust

@@ -128,3 +128,61 @@ test('only GET and HEAD are answered', async () => {
   expect(head.status).toBe(StatusCodes.OK)
   expect(await head.text()).toBe('')
 })
+
+test('nightly resolves the highest nightly tag from releases.atom without moving default', async () => {
+  const atom = `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry><link rel="alternate" href="${REPOSITORY}/releases/tag/v0.3.5" /></entry>
+  <entry><link rel="alternate" href="${REPOSITORY}/releases/tag/v0.3.5-nightly.20261208.1" /></entry>
+  <entry><link rel="alternate" href="${REPOSITORY}/releases/tag/v0.3.5-nightly.20261208.10" /></entry>
+  <entry><link rel="alternate" href="${REPOSITORY}/releases/tag/v0.3.5-nightly.20261208.2" /></entry>
+</feed>`
+  releases({
+    [`${REPOSITORY}/releases.atom`]: atom,
+    [`${REPOSITORY}/releases/latest/download/install.sh`]:
+      '#!/bin/sh\necho stable\n',
+    [`${REPOSITORY}/releases/download/v0.3.5-nightly.20261208.10/install.sh`]:
+      '#!/bin/sh\necho nightly-10\n',
+  })
+
+  for (const path of ['/nightly', '/nightly/install.sh']) {
+    const answer = await curl(path)
+    expect(answer.status).toBe(StatusCodes.OK)
+    expect(answer.headers.get('content-type')).toStartWith('text/x-shellscript')
+    expect(await answer.text()).toBe('#!/bin/sh\necho nightly-10\n')
+  }
+
+  const head = await curl('/nightly', 'HEAD')
+  expect(head.status).toBe(StatusCodes.OK)
+  expect(await head.text()).toBe('')
+
+  const stable = await curl('/')
+  expect(await stable.text()).toBe('#!/bin/sh\necho stable\n')
+
+  const browser = await worker.fetch(
+    new Request('https://hbx.sh/nightly', {
+      headers: { 'user-agent': 'Mozilla/5.0', accept: 'text/html,*/*' },
+    }),
+  )
+  expect(browser.status).toBe(StatusCodes.MOVED_TEMPORARILY)
+  expect(browser.headers.get('location')).toBe(REPOSITORY)
+})
+
+test('nightly fails with a shell message when no nightly exists or upstream errors', async () => {
+  releases({
+    [`${REPOSITORY}/releases.atom`]: `<feed><entry><link href="${REPOSITORY}/releases/tag/v0.3.4"/></entry></feed>`,
+  })
+  const missing = await curl('/nightly')
+  expect(missing.status).toBe(StatusCodes.OK)
+  expect(await missing.text()).toBe(absent('there is no nightly release yet'))
+
+  globalThis.fetch = (async () =>
+    new Response('busy', {
+      status: StatusCodes.BAD_GATEWAY,
+    })) as unknown as typeof fetch
+  const error = await curl('/nightly')
+  expect(error.headers.get('cache-control')).toBe('no-store')
+  expect(await error.text()).toBe(
+    absent('the release host answered an error; try again'),
+  )
+})

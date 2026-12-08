@@ -8,6 +8,10 @@ import {
   type IsolationDefault,
   isIsolationDefault,
 } from '../../control/src/isolation.ts'
+import {
+  isReleaseVersion,
+  type ReleaseChannel,
+} from '../../control/src/release-version.ts'
 import type { ImageRuntime } from '../../deploy/image-tier.ts'
 import { createPrivateFile, readOwnedJson } from '../../deploy/private-file.ts'
 import {
@@ -28,6 +32,7 @@ export type LocalInstallation = {
   runtime: ImageRuntime
   engineSocket?: string
   defaultIsolation?: IsolationDefault
+  channel?: ReleaseChannel
   apiUrl: string
   clientConfig: string
   paths: LocalPaths
@@ -61,8 +66,12 @@ export function readInstallation(paths: LocalPaths) {
         /[\0\r\n]/.test(record.engineSocket))) ||
     (record.defaultIsolation !== undefined &&
       !isIsolationDefault(record.defaultIsolation)) ||
+    (record.channel !== undefined &&
+      record.channel !== 'stable' &&
+      record.channel !== 'nightly') ||
     !/^[a-f0-9]{64}$/.test(record.digest) ||
-    !/^\d+\.\d+\.\d+$/.test(record.version) ||
+    typeof record.version !== 'string' ||
+    !isReleaseVersion(record.version) ||
     JSON.stringify(record.paths) !== JSON.stringify(paths) ||
     record.clientConfig !== paths.client ||
     (record.pendingUserUnit !== undefined &&

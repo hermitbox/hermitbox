@@ -5,13 +5,14 @@ import nodeSchema from '../../openapi/node-writes.openapi.json' with {
   type: 'json',
 }
 import { HERMITBOX_VERSION } from './generated/release.ts'
+import { isReleaseVersion } from './release-version.ts'
 import type { UpgradeOffer } from './wire.ts'
 
 export type BootstrapOffer = UpgradeOffer
 export const bootstrapHash = (value: string | Uint8Array) =>
   createHash('sha256').update(value).digest('hex')
 export function bootstrapStatement(version: string, sha256: string) {
-  if (!/^\d+\.\d+\.\d+$/.test(version) || !/^[a-f0-9]{64}$/.test(sha256))
+  if (!isReleaseVersion(version) || !/^[a-f0-9]{64}$/.test(sha256))
     throw new Error('Invalid bootstrap release statement')
   return `hermitbox join bootstrap\n${version}\n${sha256}\n`
 }

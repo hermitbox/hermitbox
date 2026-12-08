@@ -78,7 +78,8 @@ whether the managed service supports [process memory and CPU limits](../referenc
 
 - `hermitbox upgrade` authenticates the latest release and keeps state and credentials.
   Deployment requirements stay in place across user-manager restarts and upgrades. A backend
-  change needs an explicit data migration.
+  change needs an explicit data migration. For daily builds from `main`, see the
+  [nightly channel](./nightly.md).
 - `hermitbox down` stops the service and its retained compute, and keeps data.
 - `hermitbox down --purge` also removes the managed bundle, configuration, state, cache,
   bootstrap, CLI shortcut, exact `PATH` block and user unit. It prints the removed paths. It

@@ -23,7 +23,7 @@ export const UP_FLAGS = [
 export const UP_INTERNAL_FLAGS = ['--preflight', '--run-installed'] as const
 /** The flags `down` and `upgrade` read. */
 export const DOWN_FLAGS = ['--preset', '--purge'] as const
-export const UPGRADE_FLAGS = ['--preset', '--from-dir'] as const
+export const UPGRADE_FLAGS = ['--preset', '--from-dir', '--channel'] as const
 export function selectPreset(
   override: string | undefined,
   facts = {

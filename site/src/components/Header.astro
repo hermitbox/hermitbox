@@ -5,16 +5,20 @@
 import Search from 'virtual:starlight/components/Search'
 import SiteTitle from 'virtual:starlight/components/SiteTitle'
 import ThemeSelect from 'virtual:starlight/components/ThemeSelect'
-import { version } from '../../tools/settings.ts'
+import { channel, versionLabel } from '../../tools/settings.ts'
 import { icon } from '../art.ts'
 
 const { hasSidebar } = Astro.locals.starlightRoute
+const versionTitle =
+  channel === 'nightly'
+    ? 'Hermitbox nightly documentation from main'
+    : 'The Hermitbox release these pages describe'
 ---
 <div class="hb-dhead__brand"><SiteTitle /><small>docs</small></div>
 {hasSidebar && <button class="hb-btn hb-btn--secondary hb-btn--sm hb-dmenu" type="button" popovertarget="hb-tree" aria-label="Menu"><Fragment set:html={icon('menu')} />menu</button>}
 <Search />
 <div class="hb-dhead__end">
-  <span class="hb-dver" title="The Hermitbox release these pages describe">v{version}</span>
+  <span class="hb-dver" title={versionTitle}>{versionLabel}</span>
   <a href="https://github.com/hermitbox/hermitbox">github <Fragment set:html={icon('external')} /></a>
   <ThemeSelect />
 </div>

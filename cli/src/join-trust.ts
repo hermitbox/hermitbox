@@ -10,6 +10,10 @@ import {
   RELEASE_SIGNATURE_BYTES,
   signedByReleaseKey,
 } from '../../control/src/release-signature.ts'
+import {
+  compareReleaseVersion,
+  isReleaseVersion,
+} from '../../control/src/release-version.ts'
 import releaseKeys from '../../deploy/release-keys.pem' with { type: 'text' }
 
 export function joinTarget(token: string) {
@@ -48,11 +52,6 @@ export function joinTarget(token: string) {
     throw new Error('Join endpoint must be canonical HTTPS')
   return { url: url.href.replace(/\/+$/, ''), hash: payload.h }
 }
-const versionParts = (value: string) => {
-  if (value.length > 64 || !/^\d+\.\d+\.\d+$/.test(value))
-    throw new Error('Invalid bootstrap version')
-  return value.split('.').map(BigInt)
-}
 export function verifyBootstrapOffer(
   value: unknown,
   trustedKeys = releaseKeys,
@@ -67,13 +66,10 @@ export function verifyBootstrapOffer(
     !/^[a-f0-9]+$/i.test(offer.signature)
   )
     throw new Error('Bootstrap has no valid release signature')
-  const offered = versionParts(offer.version),
-    minimum = versionParts(HERMITBOX_VERSION)
-  for (let i = 0; i < minimum.length; i++) {
-    if ((offered[i] ?? 0n) < (minimum[i] ?? 0n))
-      throw new Error('Bootstrap release is older than this CLI')
-    if ((offered[i] ?? 0n) > (minimum[i] ?? 0n)) break
-  }
+  if (!isReleaseVersion(offer.version) || !isReleaseVersion(HERMITBOX_VERSION))
+    throw new Error('Invalid bootstrap version')
+  if (compareReleaseVersion(offer.version, HERMITBOX_VERSION) < 0)
+    throw new Error('Bootstrap release is older than this CLI')
   const statement = Buffer.from(bootstrapStatement(offer.version, offer.sha256))
   const valid = signedByReleaseKey(
     trustedKeys,

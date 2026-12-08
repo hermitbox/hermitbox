@@ -20,7 +20,7 @@ import {
 import { writeLlms } from './llms.ts'
 import { checkLogos } from './logos.ts'
 import { writeNotices } from './notices.ts'
-import { address, base, version } from './settings.ts'
+import { address, base, dirName, version } from './settings.ts'
 import { root, site } from './sources.ts'
 
 checkLogos()
@@ -34,7 +34,7 @@ const child = Bun.spawn(['bun', 'run', 'build'], {
   stderr: 'inherit',
 })
 if (await child.exited) throw new Error('Static site build failed')
-const directory = join(site, 'dist', `v${version}`)
+const directory = join(site, 'dist', dirName)
 const pages: Page[] = JSON.parse(
   readFileSync(join(site, '.build/sources.json'), 'utf8'),
 )

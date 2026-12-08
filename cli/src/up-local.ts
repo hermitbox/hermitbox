@@ -4,7 +4,15 @@
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { HTTP_FRONT_PORT } from '../../control/src/edge-headers.ts'
-import { newerRelease, selectedRelease } from './bundle-download.ts'
+import {
+  compareReleaseVersion,
+  isNightlyVersion,
+} from '../../control/src/release-version.ts'
+import {
+  newerRelease,
+  type ReleaseChannel,
+  selectedRelease,
+} from './bundle-download.ts'
 import {
   type BundleMetadata,
   retainBundle,
@@ -104,6 +112,7 @@ export async function upLocal(
   args: string[],
   preset: 'user' | 'container',
   upgrading = false,
+  explicitChannel?: ReleaseChannel,
 ) {
   const paths = localPaths(preset)
   const port = configuredPort()
@@ -152,9 +161,15 @@ export async function upLocal(
     // place, installs its own release: rerunning the install command upgrades.
     const offered =
       previous && !upgrading ? await selectedRelease(false, source) : undefined
+    const switchingChannel =
+      previous &&
+      offered &&
+      (previous.channel === 'nightly' || isNightlyVersion(previous.version)) &&
+      !isNightlyVersion(offered.version)
     if (
       previous &&
       offered &&
+      !switchingChannel &&
       !newerRelease(offered.version, previous.version)
     ) {
       const engineSocket =
@@ -179,7 +194,29 @@ export async function upLocal(
       }
     } else {
       localDirectories(paths)
-      const selected = offered ?? (await selectedRelease(upgrading, source))
+      const effectiveChannel: ReleaseChannel =
+        explicitChannel ??
+        (upgrading &&
+        previous &&
+        (previous.channel === 'nightly' || isNightlyVersion(previous.version))
+          ? 'nightly'
+          : 'stable')
+      const selected =
+        offered ?? (await selectedRelease(upgrading, source, effectiveChannel))
+      if (
+        previous &&
+        upgrading &&
+        !(
+          (previous.channel === 'nightly' ||
+            isNightlyVersion(previous.version)) &&
+          effectiveChannel === 'stable' &&
+          !isNightlyVersion(selected.version)
+        ) &&
+        compareReleaseVersion(selected.version, previous.version) < 0
+      )
+        throw new Error(
+          `Refusing downgrade from ${previous.version} to ${selected.version}`,
+        )
       const staged = await stageBundle(paths, { source, ...selected })
       const installing = streamProgress().step(
         'Installing Hermitbox',
@@ -203,6 +240,11 @@ export async function upLocal(
         const bundle = retainBundle(paths, staged)
         if (previous?.userUnit) await stopUserUnit(paths, false)
         if (previous) await stopLocal(previous)
+        const channel: ReleaseChannel | undefined =
+          isNightlyVersion(staged.metadata.version) ||
+          (explicitChannel !== 'stable' && effectiveChannel === 'nightly')
+            ? 'nightly'
+            : undefined
         record = {
           version: staged.metadata.version,
           digest: staged.digest,
@@ -213,6 +255,7 @@ export async function upLocal(
             ? { engineSocket: checked.engineSocket }
             : {}),
           runtime: checked.runtime,
+          ...(channel ? { channel } : {}),
           apiUrl:
             previous?.apiUrl ?? `http://127.0.0.1:${await localPort(port)}`,
           clientConfig: paths.client,
