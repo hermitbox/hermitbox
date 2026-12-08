@@ -19,12 +19,15 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ContainerBackendError } from 'hermitbox/backend'
+import { StatusCodes } from 'http-status-codes'
 import { SDK_DEFAULTS } from '../../../sdk/typescript/src/generated/defaults.ts'
 import {
   buildBootEntrypoint,
   createNoFollowFallbackFiles,
   type ExecCapableContainer,
   executeContainerCommand,
+  handleAgentRequest,
+  ProcessRegistry,
   spawnContainerCommand,
 } from '../src/index.ts'
 
@@ -407,5 +410,204 @@ describe('sandbox-exec fallback files and live execution', () => {
     const bufferedResult = await buffered.promise
     expect(bufferedResult.code).toBe(0)
     expect(bufferedResult.stdout).toBe('buffered-ok')
+  })
+
+  test('fences agent mutations at execution time when generation advances mid-body', async () => {
+    const delayedRequest = (
+      url: string,
+      method: string,
+      payload: string | Uint8Array,
+      beforeBody: () => void,
+    ) => {
+      const bytes =
+        typeof payload === 'string'
+          ? new TextEncoder().encode(payload)
+          : payload
+      let sent = false
+      const body = new ReadableStream<Uint8Array>({
+        async pull(controller) {
+          if (!sent) {
+            sent = true
+            await Promise.resolve()
+            beforeBody()
+            controller.enqueue(bytes)
+            controller.close()
+          }
+        },
+      })
+      return new Request(url, { method, body })
+    }
+
+    let currentGeneration = 1
+    let spawnCalls = 0
+    let writeFileCalls = 0
+    let mkdirCalls = 0
+    let signalCalls = 0
+    let resolveProc: (() => void) | undefined
+
+    const { dataDir } = await makeTempSandboxDirs()
+    try {
+      const registry = new ProcessRegistry()
+      const baseFiles = createNoFollowFallbackFiles(
+        createBunExecContainer(),
+        dataDir,
+      )
+      const runtimeFor = (expectedGeneration: number) => ({
+        exec: async () => {
+          throw new Error('unexpected exec call')
+        },
+        spawn: async () => {
+          spawnCalls += 1
+          return {
+            view: {
+              id: `proc-${spawnCalls}`,
+              command: 'sleep',
+              status: 'running' as const,
+            },
+            promise: new Promise<{
+              code: number
+              stdout: string
+              stderr: string
+              timedOut: boolean
+              killed: boolean
+              durationMs: number
+            }>((resolve) => {
+              resolveProc = () =>
+                resolve({
+                  code: 0,
+                  stdout: '',
+                  stderr: '',
+                  timedOut: false,
+                  killed: false,
+                  durationMs: 0,
+                })
+            }),
+            writeStdin: async () => {},
+            closeStdin: async () => {},
+            signal: async () => {
+              signalCalls += 1
+            },
+          }
+        },
+        files: {
+          ...baseFiles,
+          writeFile: async () => {
+            writeFileCalls += 1
+          },
+          mkdir: async () => {
+            mkdirCalls += 1
+          },
+        },
+        guardMutation: async <T>(fn: () => Promise<T>): Promise<T> => {
+          if (currentGeneration !== expectedGeneration) {
+            throw new ContainerBackendError(
+              'generation_fenced',
+              'Sandbox generation advanced before execution',
+            )
+          }
+          return fn()
+        },
+      })
+
+      const initialSpawn = await handleAgentRequest(
+        new Request('http://container/_hermitbox/processes', {
+          method: 'POST',
+          body: JSON.stringify({ command: ['sleep', '10'] }),
+        }),
+        runtimeFor(1),
+        registry,
+      )
+      expect(initialSpawn.status).toBe(StatusCodes.OK)
+      const started = (await initialSpawn.json()) as { id: string }
+      expect(spawnCalls).toBe(1)
+
+      const okWrite = await handleAgentRequest(
+        delayedRequest(
+          'http://container/_hermitbox/files/content?path=matched.txt',
+          'PUT',
+          'ok',
+          () => {},
+        ),
+        runtimeFor(1),
+        registry,
+      )
+      expect(okWrite.status).toBe(StatusCodes.NO_CONTENT)
+      expect(writeFileCalls).toBe(1)
+
+      const fencedSpawn = await handleAgentRequest(
+        delayedRequest(
+          'http://container/_hermitbox/processes',
+          'POST',
+          JSON.stringify({ command: ['echo', 'fenced'] }),
+          () => {
+            currentGeneration = 2
+          },
+        ),
+        runtimeFor(1),
+        registry,
+      )
+      expect(fencedSpawn.status).toBe(StatusCodes.CONFLICT)
+      expect(
+        ((await fencedSpawn.json()) as { error: { code: string } }).error.code,
+      ).toBe('generation_fenced')
+      expect(spawnCalls).toBe(1)
+
+      currentGeneration = 2
+      const fencedWrite = await handleAgentRequest(
+        delayedRequest(
+          'http://container/_hermitbox/files/content?path=stale.txt',
+          'PUT',
+          'stale',
+          () => {
+            currentGeneration = 3
+          },
+        ),
+        runtimeFor(2),
+        registry,
+      )
+      expect(fencedWrite.status).toBe(StatusCodes.CONFLICT)
+      expect(
+        ((await fencedWrite.json()) as { error: { code: string } }).error.code,
+      ).toBe('generation_fenced')
+      expect(writeFileCalls).toBe(1)
+
+      const fencedMkdir = await handleAgentRequest(
+        delayedRequest(
+          'http://container/_hermitbox/files/mkdir',
+          'POST',
+          JSON.stringify({ path: 'stale-dir' }),
+          () => {
+            currentGeneration = 4
+          },
+        ),
+        runtimeFor(3),
+        registry,
+      )
+      expect(fencedMkdir.status).toBe(StatusCodes.CONFLICT)
+      expect(
+        ((await fencedMkdir.json()) as { error: { code: string } }).error.code,
+      ).toBe('generation_fenced')
+      expect(mkdirCalls).toBe(0)
+
+      const fencedSignal = await handleAgentRequest(
+        delayedRequest(
+          `http://container/_hermitbox/processes/${started.id}/signal`,
+          'POST',
+          JSON.stringify({ signal: 'TERM' }),
+          () => {
+            currentGeneration = 5
+          },
+        ),
+        runtimeFor(4),
+        registry,
+      )
+      expect(fencedSignal.status).toBe(StatusCodes.CONFLICT)
+      expect(
+        ((await fencedSignal.json()) as { error: { code: string } }).error.code,
+      ).toBe('generation_fenced')
+      expect(signalCalls).toBe(0)
+    } finally {
+      resolveProc?.()
+    }
   })
 })

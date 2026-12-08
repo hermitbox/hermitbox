@@ -724,12 +724,27 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
     return this.containerFetch(request, port)
   }
 
+  private runAtGeneration<T>(
+    expectedGeneration: number,
+    fn: () => Promise<T>,
+  ): Promise<T> {
+    return this.withLifecycleLock(async () => {
+      this.assertGeneration(this.loadMeta(), expectedGeneration)
+      return fn()
+    })
+  }
+
   override async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url)
     if (url.pathname.startsWith('/_hermitbox/')) {
       const meta = this.loadMeta()
       const epoch = request.headers.get('x-hermitbox-epoch')
-      if (!meta || Number(epoch) !== meta.generation) {
+      const expectedGeneration = epoch ? Number(epoch) : Number.NaN
+      if (
+        !meta ||
+        !Number.isInteger(expectedGeneration) ||
+        expectedGeneration !== meta.generation
+      ) {
         return Response.json(
           {
             error: {
@@ -744,18 +759,27 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
         request,
         {
           exec: (req) => this.runExec(req),
-          spawn: (req) =>
-            spawnContainerCommand(this.requireContainer(), {
+          spawn: (req) => {
+            const currentMeta = this.loadMeta()
+            return spawnContainerCommand(this.requireContainer(), {
               ...req,
-              cwd: req.cwd ?? meta.config.workdir,
-            }),
+              cwd:
+                req.cwd ?? currentMeta?.config.workdir ?? meta.config.workdir,
+            })
+          },
           files: this.fileBridge(),
-          ports: async () =>
-            (meta.config.ports ?? []).map((port) => ({
+          guardMutation: (fn) => this.runAtGeneration(expectedGeneration, fn),
+          ports: async () => {
+            const currentMeta = this.loadMeta()
+            if (!currentMeta) {
+              return []
+            }
+            return (currentMeta.config.ports ?? []).map((port) => ({
               port,
               slot: port,
-              url: `${url.origin}/_ports/${encodeURIComponent(meta.id)}/${port}`,
-            })),
+              url: `${url.origin}/_ports/${encodeURIComponent(currentMeta.id)}/${port}`,
+            }))
+          },
         },
         this.registry,
       )

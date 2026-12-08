@@ -84,6 +84,7 @@ export type AgentRuntime = {
   exec(request: ContainerExecRequest): Promise<ContainerExecResult>
   spawn?(request: SpawnCommandRequest): Promise<SpawnedContainerProcess>
   files: ContainerFileBridge
+  guardMutation?<T>(fn: () => Promise<T>): Promise<T>
   ports?(): Promise<AgentPortView[]>
   exposePort?(port: number): Promise<AgentPortView>
   unexposePort?(port: number): Promise<void>
@@ -426,7 +427,7 @@ function mapFileError(error: unknown): Response {
     const status =
       error.code === 'not_found'
         ? StatusCodes.NOT_FOUND
-        : error.code === 'not_running'
+        : error.code === 'not_running' || error.code === 'generation_fenced'
           ? StatusCodes.CONFLICT
           : error.code === 'unsupported_capability'
             ? StatusCodes.UNPROCESSABLE_ENTITY
@@ -490,6 +491,8 @@ export async function handleAgentRequest(
   const url = new URL(request.url)
   const path = url.pathname
   const method = request.method.toUpperCase()
+  const runGuarded = <T>(fn: () => Promise<T>): Promise<T> =>
+    runtime.guardMutation ? runtime.guardMutation(fn) : fn()
 
   try {
     if (method === 'GET' && path === '/_hermitbox/health') {
@@ -516,6 +519,7 @@ export async function handleAgentRequest(
         ? await processFingerprint(body)
         : undefined
       if (idempotencyKey && fingerprint) {
+        await runGuarded(async () => undefined)
         const cached = registry.getIdempotent(idempotencyKey)
         if (cached) {
           if (cached.fingerprint !== fingerprint) {
@@ -577,17 +581,22 @@ export async function handleAgentRequest(
           env: body.env,
           timeoutSeconds: body.timeout ?? undefined,
         }
-        const started = runtime.spawn
-          ? registry.startSpawned(
-              await runtime.spawn({
-                ...execReq,
-                command,
-                stdinPipe: Boolean(body.stdin),
-                onOutput,
-              }),
-              earlyChunks,
+        const spawn = runtime.spawn
+        const started = spawn
+          ? await runGuarded(async () =>
+              registry.startSpawned(
+                await spawn({
+                  ...execReq,
+                  command,
+                  stdinPipe: Boolean(body.stdin),
+                  onOutput,
+                }),
+                earlyChunks,
+              ),
             )
-          : registry.start(command, execReq, (req) => runtime.exec(req))
+          : await runGuarded(async () =>
+              registry.start(command, execReq, (req) => runtime.exec(req)),
+            )
         attached = started
         return started
       })()
@@ -624,7 +633,9 @@ export async function handleAgentRequest(
     }
 
     if (method === 'POST' && path === '/_hermitbox/processes/kill-all') {
-      return Response.json({ killed: await registry.killAll() })
+      return Response.json({
+        killed: await runGuarded(() => registry.killAll()),
+      })
     }
 
     const procMatch =
@@ -645,7 +656,8 @@ export async function handleAgentRequest(
         return Response.json(await proc.promise)
       }
       if (method === 'POST' && action === 'stdin') {
-        if (!proc.writeStdin) {
+        const writeStdin = proc.writeStdin
+        if (!writeStdin) {
           throw new ContainerBackendError(
             'unsupported_capability',
             'Process stdin piping was not enabled for this process',
@@ -653,25 +665,27 @@ export async function handleAgentRequest(
           )
         }
         const bytes = new Uint8Array(await request.arrayBuffer())
-        await proc.writeStdin(bytes)
+        await runGuarded(() => writeStdin(bytes))
         return new Response(null, { status: StatusCodes.NO_CONTENT })
       }
       if (method === 'DELETE' && action === 'stdin') {
-        if (!proc.closeStdin) {
+        const closeStdin = proc.closeStdin
+        if (!closeStdin) {
           throw new ContainerBackendError(
             'unsupported_capability',
             'Process stdin piping was not enabled for this process',
             'stdin',
           )
         }
-        await proc.closeStdin()
+        await runGuarded(() => closeStdin())
         return new Response(null, { status: StatusCodes.NO_CONTENT })
       }
       if (method === 'POST' && action === 'signal') {
         if (!proc.view.running) {
           return new Response(null, { status: StatusCodes.NO_CONTENT })
         }
-        if (!proc.signal) {
+        const signalProcess = proc.signal
+        if (!signalProcess) {
           throw new ContainerBackendError(
             'unsupported_capability',
             'Process signaling is unavailable on this runtime',
@@ -679,7 +693,7 @@ export async function handleAgentRequest(
           )
         }
         const { signal } = (await request.json()) as { signal?: string }
-        await proc.signal(signal ?? 'TERM')
+        await runGuarded(() => signalProcess(signal ?? 'TERM'))
         return new Response(null, { status: StatusCodes.NO_CONTENT })
       }
       if (method === 'GET' && action === 'output') {
@@ -749,11 +763,11 @@ export async function handleAgentRequest(
       }
       if (method === 'PUT') {
         const bytes = new Uint8Array(await request.arrayBuffer())
-        await runtime.files.writeFile(target, bytes)
+        await runGuarded(() => runtime.files.writeFile(target, bytes))
         return new Response(null, { status: StatusCodes.NO_CONTENT })
       }
       if (method === 'DELETE') {
-        await runtime.files.removeFile(target)
+        await runGuarded(() => runtime.files.removeFile(target))
         return new Response(null, { status: StatusCodes.NO_CONTENT })
       }
     }
@@ -770,15 +784,17 @@ export async function handleAgentRequest(
 
     if (method === 'POST' && path === '/_hermitbox/files/mkdir') {
       const body = (await request.json()) as { path: string }
-      await runtime.files.mkdir(resolveSandboxPath(body.path))
+      await runGuarded(() => runtime.files.mkdir(resolveSandboxPath(body.path)))
       return new Response(null, { status: StatusCodes.NO_CONTENT })
     }
 
     if (method === 'POST' && path === '/_hermitbox/files/move') {
       const body = (await request.json()) as { from: string; to: string }
-      await runtime.files.move(
-        resolveSandboxPath(body.from),
-        resolveSandboxPath(body.to),
+      await runGuarded(() =>
+        runtime.files.move(
+          resolveSandboxPath(body.from),
+          resolveSandboxPath(body.to),
+        ),
       )
       return new Response(null, { status: StatusCodes.NO_CONTENT })
     }
@@ -788,25 +804,27 @@ export async function handleAgentRequest(
     }
     if (method === 'POST' && path === '/_hermitbox/ports') {
       const body = (await request.json()) as { port: number }
-      if (!runtime.exposePort) {
+      const exposePort = runtime.exposePort
+      if (!exposePort) {
         throw new ContainerBackendError(
           'unsupported_capability',
           'Dynamic port exposure requires declared ports at sandbox creation on Cloudflare Containers',
           'ports',
         )
       }
-      return Response.json(await runtime.exposePort(body.port))
+      return Response.json(await runGuarded(() => exposePort(body.port)))
     }
     const deletePort = /^\/_hermitbox\/ports\/(\d+)$/.exec(path)
     if (method === 'DELETE' && deletePort) {
-      if (!runtime.unexposePort) {
+      const unexposePort = runtime.unexposePort
+      if (!unexposePort) {
         throw new ContainerBackendError(
           'unsupported_capability',
           'Dynamic port unexposure is unavailable on Cloudflare Containers; declared public ports remain fixed for the sandbox lifetime',
           'ports',
         )
       }
-      await runtime.unexposePort(Number(deletePort[1]))
+      await runGuarded(() => unexposePort(Number(deletePort[1])))
       return new Response(null, { status: StatusCodes.NO_CONTENT })
     }
 
