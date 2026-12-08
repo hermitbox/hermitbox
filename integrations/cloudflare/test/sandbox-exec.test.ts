@@ -290,6 +290,9 @@ describe('sandbox-exec fallback files and live execution', () => {
 
   test('buildBootEntrypoint gates startup on restore marker and preserves workdir and argv', async () => {
     expect(buildBootEntrypoint(undefined, { workdir: '/data' })).toBeUndefined()
+    expect(() =>
+      buildBootEntrypoint(undefined, { waitForRestoreMarker: '/tmp/marker' }),
+    ).toThrow(/explicit entrypoint/)
     expect(buildBootEntrypoint(['echo', 'ok'])).toEqual(['echo', 'ok'])
 
     const { dataDir, outsideDir } = await makeTempSandboxDirs()

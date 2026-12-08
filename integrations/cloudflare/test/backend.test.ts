@@ -307,6 +307,7 @@ describe('CloudflareContainerBackend', () => {
         generation: 1,
         isolation: 'container',
         image: 'python',
+        entrypoint: ['python3', 'app.py'],
         snapshotId: 'snap-1',
       },
       declared,
@@ -319,10 +320,24 @@ describe('CloudflareContainerBackend', () => {
     expect(() =>
       validateCloudflareSpec(
         {
+          id: 'fork-missing-entrypoint',
+          generation: 1,
+          isolation: 'container',
+          image: 'python',
+          snapshotId: 'snap-1',
+        },
+        declared,
+      ),
+    ).toThrow(/explicit entrypoint/)
+
+    expect(() =>
+      validateCloudflareSpec(
+        {
           id: 'fork-2',
           generation: 1,
           isolation: 'container',
           image: 'missing:latest',
+          entrypoint: ['node', 'app.js'],
           snapshotId: 'snap-1',
         },
         declared,
@@ -482,5 +497,211 @@ describe('CloudflareContainerBackend', () => {
     )
     expect(nextExt).toBe(extended.nowMs + 30_000)
     expect(extended.sandboxes.get('exp-1')?.generation).toBe(2)
+  })
+
+  test('refuses HTTP snapshot forks without an explicit entrypoint', async () => {
+    const fake = createFakeHost()
+    const sandboxes = new Map<string, StoredSandbox>()
+    const snapshots = new Map<
+      string,
+      {
+        id: string
+        sandbox: string
+        project: string
+        sizeBytes: number
+        at: string
+        spec: StoredSandbox['spec']
+      }
+    >()
+    snapshots.set('snap-no-entry', {
+      id: 'snap-no-entry',
+      sandbox: 'sb-donor',
+      project: 'default',
+      sizeBytes: 128,
+      at: new Date().toISOString(),
+      spec: {
+        id: 'sb-donor',
+        generation: 1,
+        isolation: 'container',
+        image: 'default',
+      },
+    })
+    const store: ControlStore = {
+      getSandbox: async (id) => sandboxes.get(id) ?? null,
+      findSandboxByName: async () => null,
+      listSandboxes: async () => [...sandboxes.values()],
+      putSandbox: async (rec) => {
+        sandboxes.set(rec.id, rec)
+      },
+      deleteSandbox: async (id) => sandboxes.delete(id),
+      getSnapshot: async (id) => snapshots.get(id) ?? null,
+      listSnapshots: async () => [...snapshots.values()],
+      putSnapshot: async () => undefined,
+      deleteSnapshot: async () => false,
+      getIdempotent: async () => null,
+      putIdempotent: async () => undefined,
+    }
+    const backend = new CloudflareContainerBackend(fake.host)
+    const res = await handleControlRequest(
+      new Request('https://cf.example/v1/sandboxes', {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer k',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ snapshot: 'snap-no-entry' }),
+      }),
+      { apiKey: 'k', tokenSecret: 's', backend, store },
+    )
+    expect(res.status).toBe(StatusCodes.UNPROCESSABLE_ENTITY)
+    const err = (await res.json()) as {
+      error: { code: string; details?: { missing?: string } }
+    }
+    expect(err.error.code).toBe('unsupported_capability')
+    expect(err.error.details?.missing).toBe('entrypoint')
+    expect(fake.instances.size).toBe(0)
+  })
+
+  test('guards reconcileRuntimeState writes against concurrent network updates, lifetime extensions, and deletions', async () => {
+    const fake = createFakeHost()
+    const sandboxes = new Map<string, StoredSandbox>()
+    let releaseInspect: (() => void) | undefined
+    let enteredInspect: (() => void) | undefined
+    let interceptId: string | undefined
+    let interceptSnapshot: {
+      generation: number
+      state: 'running' | 'stopped'
+    } = {
+      generation: 1,
+      state: 'stopped',
+    }
+    const baseInstance = fake.host.instance.bind(fake.host)
+    const host: CloudflareContainerHost = {
+      ...fake.host,
+      instance: (id) => {
+        const rt = baseInstance(id)
+        return {
+          ...rt,
+          readRecord: async () => {
+            if (interceptId === id && enteredInspect) {
+              const notify = enteredInspect
+              enteredInspect = undefined
+              notify()
+              await new Promise<void>((resolve) => {
+                releaseInspect = resolve
+              })
+              return {
+                id,
+                generation: interceptSnapshot.generation,
+                state: interceptSnapshot.state,
+                backend: { engine: 'cloudflare', rootless: true },
+                isolation: 'container',
+                guarantees: {
+                  'memory-limit': true,
+                  'cpu-limit': true,
+                  'private-network': true,
+                  'private-pids': true,
+                  'host-firewall': false,
+                  'own-kernel': false,
+                  'memory-sleep': false,
+                  'separate-users': false,
+                  'browser-sandbox': false,
+                },
+                image: 'registry.cloudflare.com/acc/hermitbox-node:24',
+              }
+            }
+            return rt.readRecord()
+          },
+        }
+      },
+    }
+    const store: ControlStore = {
+      getSandbox: async (id) => sandboxes.get(id) ?? null,
+      findSandboxByName: async () => null,
+      listSandboxes: async (proj) =>
+        [...sandboxes.values()].filter((s) => s.project === proj),
+      putSandbox: async (rec) => {
+        sandboxes.set(rec.id, rec)
+      },
+      deleteSandbox: async (id) => sandboxes.delete(id),
+      getSnapshot: async () => null,
+      listSnapshots: async () => [],
+      putSnapshot: async () => undefined,
+      deleteSnapshot: async () => false,
+      getIdempotent: async () => null,
+      putIdempotent: async () => undefined,
+    }
+    const backend = new CloudflareContainerBackend(host)
+    const call = (
+      method: 'GET' | 'POST' | 'DELETE',
+      path: string,
+      body?: unknown,
+    ) =>
+      handleControlRequest(
+        new Request(`https://cf.example${path}`, {
+          method,
+          headers: {
+            authorization: 'Bearer k',
+            ...(body ? { 'content-type': 'application/json' } : {}),
+          },
+          body: body ? JSON.stringify(body) : undefined,
+        }),
+        { apiKey: 'k', tokenSecret: 's', backend, store },
+      )
+
+    const createRes = await call('POST', '/v1/sandboxes', {
+      image: 'node:24-bookworm-slim',
+    })
+    expect(createRes.status).toBe(StatusCodes.CREATED)
+    const created = (await createRes.json()) as { id: string }
+
+    interceptId = created.id
+    interceptSnapshot = { generation: 1, state: 'stopped' }
+    const inspectStarted1 = new Promise<void>((resolve) => {
+      enteredInspect = resolve
+    })
+    const staleGet = call('GET', `/v1/sandboxes/${created.id}`)
+    await inspectStarted1
+    const netRes = await call('POST', `/v1/sandboxes/${created.id}/network`, {
+      network: 'none',
+    })
+    expect(netRes.status).toBe(StatusCodes.OK)
+    releaseInspect?.()
+    const getAfterNet = await staleGet
+    expect(getAfterNet.status).toBe(StatusCodes.OK)
+    expect(sandboxes.get(created.id)?.generation).toBe(2)
+    expect(sandboxes.get(created.id)?.spec.network).toBe('none')
+
+    interceptSnapshot = { generation: 2, state: 'stopped' }
+    const inspectStarted2 = new Promise<void>((resolve) => {
+      enteredInspect = resolve
+    })
+    const staleList = call('GET', '/v1/sandboxes')
+    await inspectStarted2
+    const lifeRes = await call('POST', `/v1/sandboxes/${created.id}/lifetime`, {
+      ttl: 600,
+    })
+    expect(lifeRes.status).toBe(StatusCodes.OK)
+    const extendedView = (await lifeRes.json()) as { expiresAt: string }
+    releaseInspect?.()
+    const listAfterLife = await staleList
+    expect(listAfterLife.status).toBe(StatusCodes.OK)
+    expect(sandboxes.get(created.id)?.expiresAt).toBe(extendedView.expiresAt)
+    expect(sandboxes.get(created.id)?.state).toBe('stopped')
+    expect(sandboxes.get(created.id)?.spec.network).toBe('none')
+
+    interceptSnapshot = { generation: 2, state: 'running' }
+    const inspectStarted3 = new Promise<void>((resolve) => {
+      enteredInspect = resolve
+    })
+    const staleGetDel = call('GET', `/v1/sandboxes/${created.id}`)
+    await inspectStarted3
+    interceptId = undefined
+    const delRes = await call('DELETE', `/v1/sandboxes/${created.id}`)
+    expect(delRes.status).toBe(StatusCodes.OK)
+    releaseInspect?.()
+    const getAfterDel = await staleGetDel
+    expect(getAfterDel.status).toBe(StatusCodes.NOT_FOUND)
+    expect(sandboxes.has(created.id)).toBe(false)
   })
 })

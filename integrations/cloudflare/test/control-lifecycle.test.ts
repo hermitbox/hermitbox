@@ -470,6 +470,7 @@ describe('Cloudflare control and agent edge cases', () => {
     })
     const donorRes = await restoreHarness.request('/v1/sandboxes', {
       image: 'node',
+      entrypoint: ['node', 'app.js'],
     })
     const donor = (await donorRes.json()) as { id: string }
     const snapRes = await restoreHarness.request(
@@ -527,6 +528,7 @@ describe('Cloudflare control and agent edge cases', () => {
     })
     const donorRes = await harness.request('/v1/sandboxes', {
       image: 'node',
+      entrypoint: ['node', 'app.js'],
     })
     const donor = (await donorRes.json()) as { id: string }
     const snapRes = await harness.request(
@@ -946,6 +948,7 @@ describe('Cloudflare agent, network, and process retention edge cases', () => {
     const harness = createMinimalControlHarness()
     const createRes = await harness.request('/v1/sandboxes', {
       image: 'node',
+      entrypoint: ['node', 'app.js'],
       egress: {
         allow: ['registry.npmjs.org'],
         deny: ['blocked.example'],

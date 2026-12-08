@@ -14,17 +14,23 @@
 import {
   ContainerBackendError,
   type ContainerStartSpec,
-  type Guarantee,
 } from 'hermitbox/backend'
 import { StatusCodes } from 'http-status-codes'
 import type { components } from '../../../sdk/typescript/src/generated/api.ts'
 import { SDK_DEFAULTS } from '../../../sdk/typescript/src/generated/defaults.ts'
 import type { CloudflareContainerBackend } from './backend.ts'
-
-type MakeRequest = components['schemas']['MakeRequest']
-type SandboxView = components['schemas']['Sandbox']
-
 import { cloudflareGuaranteesFor } from './capabilities.ts'
+import {
+  type ControlStore,
+  destroyExpiredRecord,
+  type IdempotentEntry,
+  isExpired,
+  reapExpiredSandboxes,
+  reconcileRuntimeState,
+  requireOwnedSandbox,
+  type StoredSandbox,
+  type StoredSnapshot,
+} from './control-store.ts'
 import {
   encodeBase64,
   sealSecrets,
@@ -32,6 +38,18 @@ import {
   timingSafeEqualText,
   unsealSecrets,
 } from './tokens.ts'
+
+export {
+  type ControlStore,
+  type IdempotentEntry,
+  isExpired,
+  reapExpiredSandboxes,
+  type StoredSandbox,
+  type StoredSnapshot,
+}
+
+type MakeRequest = components['schemas']['MakeRequest']
+type SandboxView = components['schemas']['Sandbox']
 
 const TOKEN_TTL_SECONDS = 300
 const HTTP_PORT = 80
@@ -42,140 +60,6 @@ export type ExtendedMakeRequest = MakeRequest & {
   metadata?: Record<string, unknown>
   autoDelete?: boolean
   localBinds?: ContainerStartSpec['localBinds']
-}
-
-export type StoredSandbox = {
-  id: string
-  project: string
-  generation: number
-  name?: string
-  labels?: Record<string, string>
-  metadata?: Record<string, unknown>
-  autoDelete?: boolean
-  spec: Omit<ContainerStartSpec, 'env'> & { env?: Record<string, string> }
-  sealedSecrets?: string
-  state: SandboxView['state']
-  guarantees: Record<Guarantee, boolean>
-  idle?: number
-  ttl?: number
-  createdAt: string
-  updatedAt: string
-  expiresAt: string | null
-}
-
-export type StoredSnapshot = {
-  id: string
-  sandbox: string
-  project: string
-  sizeBytes: number
-  at: string
-  spec: StoredSandbox['spec']
-}
-
-export type IdempotentEntry = {
-  fingerprint: string
-  response: SandboxView
-}
-
-export interface ControlStore {
-  getSandbox(id: string): Promise<StoredSandbox | null>
-  findSandboxByName(
-    project: string,
-    name: string,
-  ): Promise<StoredSandbox | null>
-  listSandboxes(project: string): Promise<StoredSandbox[]>
-  listAllSandboxes?(): Promise<StoredSandbox[]>
-  putSandbox(record: StoredSandbox): Promise<void>
-  deleteSandbox(id: string): Promise<boolean>
-  syncExpirationAlarm?(): Promise<void>
-  getSnapshot(id: string): Promise<StoredSnapshot | null>
-  listSnapshots(sandboxId: string): Promise<StoredSnapshot[]>
-  putSnapshot(record: StoredSnapshot): Promise<void>
-  deleteSnapshot(sandboxId: string, snapshotId: string): Promise<boolean>
-  getIdempotent(project: string, key: string): Promise<IdempotentEntry | null>
-  putIdempotent(
-    project: string,
-    key: string,
-    entry: IdempotentEntry,
-  ): Promise<void>
-}
-
-export function isExpired(record: StoredSandbox, nowMs = Date.now()): boolean {
-  return record.expiresAt !== null && Date.parse(record.expiresAt) <= nowMs
-}
-
-async function destroyExpiredRecord(
-  record: StoredSandbox,
-  store: ControlStore,
-  backend: CloudflareContainerBackend,
-  nowMs = Date.now(),
-): Promise<StoredSandbox | null> {
-  let target = record
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    try {
-      await backend.destroy(target.id, target.generation)
-      await store.deleteSandbox(target.id)
-      return null
-    } catch (error) {
-      if (!(error instanceof ContainerBackendError)) throw error
-      if (error.code === 'not_found') {
-        await store.deleteSandbox(target.id)
-        return null
-      }
-      if (error.code !== 'generation_fenced') throw error
-      const latest = await store.getSandbox(target.id)
-      if (!latest) return null
-      if (!isExpired(latest, nowMs)) return latest
-      const live = await backend.inspect(target.id)
-      if (!live) {
-        await store.deleteSandbox(target.id)
-        return null
-      }
-      const reconciled: StoredSandbox =
-        live.generation > latest.generation
-          ? {
-              ...latest,
-              generation: live.generation,
-              state: live.state,
-              updatedAt: new Date(nowMs).toISOString(),
-            }
-          : latest
-      if (reconciled !== latest) await store.putSandbox(reconciled)
-      if (attempt === 1 || reconciled.generation <= target.generation) {
-        return reconciled
-      }
-      target = reconciled
-    }
-  }
-  return target
-}
-
-export async function reapExpiredSandboxes(
-  store: ControlStore,
-  backend: CloudflareContainerBackend,
-  nowMs = Date.now(),
-): Promise<number | null> {
-  if (!store.listAllSandboxes) return null
-  const all = await store.listAllSandboxes()
-  let nextExpiryMs: number | null = null
-  for (const record of all) {
-    if (record.expiresAt === null) continue
-    const expiryMs = Date.parse(record.expiresAt)
-    if (!Number.isFinite(expiryMs)) continue
-    if (expiryMs <= nowMs) {
-      const kept = await destroyExpiredRecord(record, store, backend, nowMs)
-      const keptMs = kept?.expiresAt ? Date.parse(kept.expiresAt) : Number.NaN
-      if (Number.isFinite(keptMs)) {
-        const retryAt = Math.max(keptMs, nowMs + SDK_DEFAULTS.secondMs)
-        if (nextExpiryMs === null || retryAt < nextExpiryMs) {
-          nextExpiryMs = retryAt
-        }
-      }
-    } else if (nextExpiryMs === null || expiryMs < nextExpiryMs) {
-      nextExpiryMs = expiryMs
-    }
-  }
-  return nextExpiryMs
 }
 
 export type ControlHttpOptions = {
@@ -757,53 +641,6 @@ async function performCreateSandbox(
   }
 }
 
-async function requireOwnedSandbox(
-  store: ControlStore,
-  backend: CloudflareContainerBackend,
-  id: string,
-  project: string,
-): Promise<StoredSandbox> {
-  const record = await store.getSandbox(id)
-  if (!record || record.project !== project) {
-    throw new ContainerBackendError('not_found', `No such sandbox ${id}`, id)
-  }
-  if (isExpired(record)) {
-    const kept = await destroyExpiredRecord(record, store, backend)
-    await store.syncExpirationAlarm?.()
-    if (!kept) {
-      throw new ContainerBackendError(
-        'not_found',
-        `Sandbox ${id} has expired`,
-        id,
-      )
-    }
-    return kept
-  }
-  return record
-}
-
-async function reconcileRuntimeState(
-  record: StoredSandbox,
-  store: ControlStore,
-  backend: CloudflareContainerBackend,
-): Promise<StoredSandbox> {
-  const live = await backend.inspect(record.id).catch(() => null)
-  if (
-    !live ||
-    live.generation !== record.generation ||
-    live.state === record.state
-  ) {
-    return record
-  }
-  const updated: StoredSandbox = {
-    ...record,
-    state: live.state,
-    updatedAt: new Date().toISOString(),
-  }
-  await store.putSandbox(updated)
-  return updated
-}
-
 export async function handleControlRequest(
   request: Request,
   options: ControlHttpOptions,
@@ -890,9 +727,11 @@ export async function handleControlRequest(
       const candidates = active
         .filter((item) => !nameFilter || item.name === nameFilter)
         .filter((item) => labelsMatch(item.labels, parsedLabels))
-      const refreshed = await Promise.all(
-        candidates.map((item) => reconcileRuntimeState(item, store, backend)),
-      )
+      const refreshed = (
+        await Promise.all(
+          candidates.map((item) => reconcileRuntimeState(item, store, backend)),
+        )
+      ).filter((item): item is StoredSandbox => item !== null)
       const list = refreshed
         .filter((item) => !stateFilter || item.state === stateFilter)
         .map((item) => toView(item, origin, edgeDomain))
@@ -926,7 +765,15 @@ export async function handleControlRequest(
     let record = await requireOwnedSandbox(store, backend, id, project)
 
     if (method === 'GET' && !action && !deleteSnapId && !dataOp) {
-      record = await reconcileRuntimeState(record, store, backend)
+      const refreshed = await reconcileRuntimeState(record, store, backend)
+      if (!refreshed) {
+        throw new ContainerBackendError(
+          'not_found',
+          `No such sandbox ${id}`,
+          id,
+        )
+      }
+      record = refreshed
       return Response.json(toView(record, origin, edgeDomain))
     }
 

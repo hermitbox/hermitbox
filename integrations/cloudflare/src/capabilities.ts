@@ -356,6 +356,14 @@ export function validateCloudflareSpec(
     assertCloudflareInstanceFits(instance.name, fixedInstanceType)
   }
   const image = resolveCloudflareImage(spec.image, declaredImages, aliases)
+  if (spec.snapshotId && !spec.entrypoint?.length) {
+    throw new ContainerBackendError(
+      'unsupported_capability',
+      'Snapshot restoration on Cloudflare Containers requires an explicit entrypoint so the container waits for /data restoration before starting',
+      'entrypoint',
+      'Pass an explicit entrypoint (the Hermitbox SDK supplies one automatically) or run on a Hermitbox Linux host for pre-start snapshot mounts.',
+    )
+  }
 
   return { policy, instance, image }
 }

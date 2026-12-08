@@ -738,7 +738,17 @@ export function buildBootEntrypoint(
   entrypoint: readonly string[] | undefined,
   options?: { workdir?: string; waitForRestoreMarker?: string },
 ): string[] | undefined {
-  if (!entrypoint?.length) return undefined
+  if (!entrypoint?.length) {
+    if (options?.waitForRestoreMarker) {
+      throw new ContainerBackendError(
+        'unsupported_capability',
+        'Snapshot restoration on Cloudflare Containers requires an explicit entrypoint so the container waits for /data restoration before starting',
+        'entrypoint',
+        'Pass an explicit entrypoint (the Hermitbox SDK supplies one automatically) or run on a Hermitbox Linux host for pre-start snapshot mounts.',
+      )
+    }
+    return undefined
+  }
   const waitForRestoreMarker = options?.waitForRestoreMarker
   const workdir = options?.workdir
   if (!waitForRestoreMarker && !workdir) return [...entrypoint]
