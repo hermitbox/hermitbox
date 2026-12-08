@@ -620,8 +620,11 @@ hermitbox deploy cloudflare [--name <worker-name>] [--domain <hostname>] [--dock
 
 Without `CLOUDFLARE_API_TOKEN`, `deploy cloudflare` opens interactive `wrangler login`. Once
 authenticated, it prepares R2 (when enabled on the account), uploads `HERMITBOX_API_KEY` and
-`HERMITBOX_TOKEN_SECRET` via `wrangler deploy --secrets-file`, polls `/healthz`, and configures the
-CLI. See [Hermitbox on Cloudflare](../hosting/cloudflare.md).
+`HERMITBOX_TOKEN_SECRET` via `wrangler deploy --secrets-file`, polls `/healthz` until the Worker
+answers eight times in a row, and configures the CLI. Its result lists, as `remove`, the commands
+that take the deploy off Cloudflare: `wrangler delete`, then `wrangler containers delete <id>` for
+the Container application, which deleting the Worker leaves running and billing. See
+[Hermitbox on Cloudflare](../hosting/cloudflare.md).
 
 ```sh
 hermitbox deploy cloudflare

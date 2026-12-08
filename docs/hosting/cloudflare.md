@@ -38,8 +38,11 @@ browser. When signed in, it:
    directory backups cleanly if R2 is not enabled yet).
 3. Generates random `HERMITBOX_API_KEY` and `HERMITBOX_TOKEN_SECRET` values, uploads them atomically
    with `wrangler deploy --secrets-file`, and never logs or commits them.
-4. Waits for `https://<worker-url>/healthz` to return `"status":"ok"` twice in a row and saves the
-   endpoint and API key for subsequent `hermitbox` commands (unless `--no-save-config` is passed).
+4. Waits for `https://<worker-url>/healthz` to return `"status":"ok"` eight times in a row, a
+   second apart, and saves the endpoint and API key for subsequent `hermitbox` commands (unless
+   `--no-save-config` is passed). For a few seconds after a deploy, workers.dev answers some
+   requests with Cloudflare's plain-text `error code: 1042` while the new route reaches every edge;
+   the wait outlasts it.
 
 Verify the live deployment and inspect capabilities:
 
@@ -72,7 +75,8 @@ the deploy completes:
 curl -fsS https://<worker-url>/healthz
 ```
 
-Once it answers `"status":"ok"`, point the CLI at it:
+Once it answers `"status":"ok"` (an `error code: 1042` in the first seconds means Cloudflare is
+still publishing the route; try again), point the CLI at it:
 
 ```sh
 export HERMITBOX_API_URL=https://<worker-url>
@@ -92,10 +96,25 @@ truthfully without falling back to a weaker guarantee:
 | Memory, CPU, network, PID limits | On | Mapped to fixed Cloudflare Container instance types (`memory-limit`, `cpu-limit`, `private-network`, `private-pids`) |
 | `host-firewall` guarantee | Conditional | Reported `true` only when an outbound hostname allowlist/policy or `network: "none"` is enforced via `ContainerProxy` |
 | Own kernel, memory sleep, separate users, browser sandbox | Off | `own-kernel`, `memory-sleep`, `separate-users`, and `browser-sandbox` are refused by name |
-| Command execution, files, TCP ports, inactivity sleep | On | HTTP/WebSocket command execution, file read/write/transfer, container TCP port forwarding, and automatic inactivity sleep |
-| Directory snapshots and forks | Conditional | Backed by R2 via `SNAPSHOTS` and `DirectoryBackup` when R2 is enabled and the sandbox image ships `sandbox-shim` |
+| Command execution, files, TCP ports | On | HTTP/WebSocket command execution, file read/write/transfer, and container TCP port forwarding |
+| Sleep and wake | Conditional | A sleep sends the workload `SIGTERM`, waits up to 10 seconds for it to exit (then kills it), saves `/data` to R2 with whatever the workload wrote on its way out, and destroys the container; a wake restores `/data` before the entrypoint runs. The boot shell stays PID 1 and runs the entrypoint as its child so the container outlives the workload until `/data` is saved. A sleep needs R2 and an explicit entrypoint (the Hermitbox SDK supplies one): without R2, `sleep` is refused (`unsupported_capability`, missing `SNAPSHOTS`), without an entrypoint it is refused naming `entrypoint`, and in either case an inactivity sleep stops the container without keeping `/data`. Waking a running sandbox changes nothing |
+| Directory snapshots and forks | Conditional | Backed by R2 via `SNAPSHOTS` when R2 is enabled: `DirectoryBackup` when the sandbox image ships `sandbox-shim`, a `tar` archive of `/data` otherwise (as on `cloudflare/debian-trixie`) |
 | Host bind mounts, CIDR rules, arbitrary OCI images | Off | `localBinds`, CIDR egress filters, arbitrary undeclared registries, built-in tools, and interactive PTY streams are refused by name |
 | Container log streaming (`logs`) | Off | Read Worker and container output in Cloudflare Workers Logs / Observability (`observability.enabled`) |
+
+## Remove a deploy
+
+Deleting the Worker leaves its Container application running and billing, so remove both, from the
+staging directory (`--dir`, or `~/.local/share/hermitbox/deploy/cloudflare/<worker-name>`):
+
+```sh
+npx wrangler delete
+npx wrangler containers list                  # the id of hermitbox-sandbox
+npx wrangler containers delete <id>
+npx wrangler r2 bucket delete <worker-name>-snapshots   # once emptied in the dashboard
+```
+
+`hermitbox deploy cloudflare` prints the same commands as `remove` in its result.
 
 ## How this is verified
 
