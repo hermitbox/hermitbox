@@ -350,4 +350,59 @@ describe('sandbox-exec fallback files and live execution', () => {
     expect(stderrRes.stdoutTruncated).toBe(false)
     expect(stderrRes.stderrTruncated).toBe(true)
   })
+
+  test('preserves actual zero exit code after a handled signal in streaming and buffered modes', async () => {
+    const { dataDir } = await makeTempSandboxDirs()
+    const streaming = await spawnContainerCommand(createBunExecContainer(), {
+      command: [
+        'node',
+        '-e',
+        'process.on("SIGUSR1", () => { process.stdout.write("handled\\n"); process.exit(0) }); console.log("armed"); setTimeout(() => {}, 5000)',
+      ],
+      cwd: dataDir,
+      onOutput: (chunk) => {
+        if (chunk.stream === 'stdout') {
+          const text = new TextDecoder().decode(chunk.bytes)
+          if (text.includes('armed')) {
+            void streaming.signal('SIGUSR1')
+          }
+        }
+      },
+    })
+    const streamedResult = await streaming.promise
+    expect(streamedResult.code).toBe(0)
+    expect(streamedResult.stdout).toContain('handled')
+
+    let resolveOutput:
+      | ((out: {
+          exitCode: number
+          stdout: Uint8Array
+          stderr: Uint8Array
+        }) => void)
+      | undefined
+    const bufferedContainer: ExecCapableContainer = {
+      exec: async () => ({
+        pid: 42,
+        kill: () => {
+          resolveOutput?.({
+            exitCode: 0,
+            stdout: new TextEncoder().encode('buffered-ok'),
+            stderr: new Uint8Array(),
+          })
+        },
+        output: () =>
+          new Promise((resolve) => {
+            resolveOutput = resolve
+          }),
+      }),
+    }
+    const buffered = await spawnContainerCommand(bufferedContainer, {
+      command: ['mock'],
+      cwd: dataDir,
+    })
+    await buffered.signal('USR1')
+    const bufferedResult = await buffered.promise
+    expect(bufferedResult.code).toBe(0)
+    expect(bufferedResult.stdout).toBe('buffered-ok')
+  })
 })

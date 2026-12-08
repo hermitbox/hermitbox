@@ -337,12 +337,8 @@ export async function spawnContainerCommand(
           await Promise.all([outPump, errPump])
         }
         settled = true
-        const finalCode =
-          (killed || timedOut) && exitCode === 0
-            ? POSIX_SIGNAL_EXIT_BASE + (lastSignalNum ?? POSIX_SIGNALS.KILL)
-            : exitCode
         return {
-          code: finalCode,
+          code: exitCode,
           stdout: stdoutText,
           stderr: stderrText,
           stdoutTruncated,
@@ -371,12 +367,8 @@ export async function spawnContainerCommand(
       }
       appendCapture('stdout', decoder.decode(outBytes))
       appendCapture('stderr', decoder.decode(errBytes))
-      const rawCode =
-        (killed || timedOut) && out.exitCode === 0
-          ? POSIX_SIGNAL_EXIT_BASE + (lastSignalNum ?? POSIX_SIGNALS.KILL)
-          : out.exitCode
       return {
-        code: rawCode,
+        code: out.exitCode,
         stdout: stdoutText,
         stderr: stderrText,
         stdoutTruncated,

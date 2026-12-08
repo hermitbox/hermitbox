@@ -8,6 +8,8 @@
  */
 
 import { describe, expect, test } from 'bun:test'
+import { StatusCodes } from 'http-status-codes'
+import { SDK_DEFAULTS } from '../../../sdk/typescript/src/generated/defaults.ts'
 import {
   CloudflareContainerBackend,
   type CloudflareContainerHost,
@@ -15,8 +17,12 @@ import {
   ContainerBackendError,
   type ContainerInspection,
   type ContainerSnapshotRecord,
+  type ControlStore,
   cloudflareEgressPolicy,
+  handleControlRequest,
+  reapExpiredSandboxes,
   resolveCloudflareImage,
+  type StoredSandbox,
   selectCloudflareInstance,
   validateCloudflareSpec,
 } from '../src/index.ts'
@@ -322,5 +328,159 @@ describe('CloudflareContainerBackend', () => {
         declared,
       ),
     ).toThrow(/pre-built/)
+  })
+
+  test('preserves or reconciles expired control records when destroy is generation-fenced', async () => {
+    const buildHarness = (
+      mode: 'persist-fence' | 'retry-succeeds' | 'extended',
+    ) => {
+      const nowMs = 2_000_000
+      const sandboxes = new Map<string, StoredSandbox>()
+      const fake = createFakeHost()
+      const record: StoredSandbox = {
+        id: 'exp-1',
+        project: 'default',
+        generation: 1,
+        name: 'expiring-box',
+        spec: {
+          id: 'exp-1',
+          generation: 1,
+          isolation: 'container',
+          image: 'default',
+        },
+        state: 'running',
+        guarantees: {
+          'memory-limit': true,
+          'cpu-limit': true,
+          'private-network': true,
+          'private-pids': true,
+          'host-firewall': false,
+          'own-kernel': false,
+          'memory-sleep': false,
+          'separate-users': false,
+          'browser-sandbox': false,
+        },
+        ttl: 60,
+        createdAt: new Date(nowMs - 120_000).toISOString(),
+        updatedAt: new Date(nowMs - 120_000).toISOString(),
+        expiresAt: new Date(nowMs - 1_000).toISOString(),
+      }
+      sandboxes.set(record.id, record)
+
+      let liveGen = 2
+      fake.instances.set(record.id, {
+        id: record.id,
+        generation: liveGen,
+        state: 'running',
+        backend: { engine: 'cloudflare', rootless: true },
+        isolation: 'container',
+        guarantees: record.guarantees,
+        image: 'registry.cloudflare.com/acc/hermitbox-node:24',
+      })
+      const baseInstance = fake.host.instance.bind(fake.host)
+      const host: CloudflareContainerHost = {
+        ...fake.host,
+        instance: (id) => {
+          const rt = baseInstance(id)
+          return {
+            ...rt,
+            readRecord: async () => {
+              const cur = fake.instances.get(id)
+              return cur ? { ...cur, generation: liveGen } : null
+            },
+            destroy: async (expectedGen) => {
+              if (mode === 'extended') {
+                const stored = sandboxes.get(id)
+                if (stored) {
+                  sandboxes.set(id, {
+                    ...stored,
+                    generation: 2,
+                    expiresAt: new Date(nowMs + 30_000).toISOString(),
+                  })
+                }
+                throw new ContainerBackendError('generation_fenced', 'fenced')
+              }
+              if (expectedGen !== liveGen) {
+                throw new ContainerBackendError('generation_fenced', 'fenced')
+              }
+              if (mode === 'persist-fence') {
+                liveGen += 1
+                throw new ContainerBackendError('generation_fenced', 'raced')
+              }
+              await rt.destroy(expectedGen)
+            },
+          }
+        },
+      }
+      const store: ControlStore = {
+        getSandbox: async (id) => sandboxes.get(id) ?? null,
+        findSandboxByName: async (proj, name) =>
+          [...sandboxes.values()].find(
+            (s) => s.project === proj && s.name === name,
+          ) ?? null,
+        listSandboxes: async (proj) =>
+          [...sandboxes.values()].filter((s) => s.project === proj),
+        listAllSandboxes: async () => [...sandboxes.values()],
+        putSandbox: async (rec) => {
+          sandboxes.set(rec.id, rec)
+        },
+        deleteSandbox: async (id) => sandboxes.delete(id),
+        getSnapshot: async () => null,
+        listSnapshots: async () => [],
+        putSnapshot: async () => undefined,
+        deleteSnapshot: async () => false,
+        getIdempotent: async () => null,
+        putIdempotent: async () => undefined,
+      }
+      return {
+        nowMs,
+        sandboxes,
+        store,
+        backend: new CloudflareContainerBackend(host),
+      }
+    }
+
+    const persistent = buildHarness('persist-fence')
+    const retryAt = await reapExpiredSandboxes(
+      persistent.store,
+      persistent.backend,
+      persistent.nowMs,
+    )
+    expect(retryAt).toBe(persistent.nowMs + SDK_DEFAULTS.secondMs)
+    expect(persistent.sandboxes.get('exp-1')?.generation).toBe(3)
+    const listRes = await handleControlRequest(
+      new Request('https://cf.example/v1/sandboxes', {
+        headers: { authorization: 'Bearer k' },
+      }),
+      {
+        apiKey: 'k',
+        tokenSecret: 's',
+        backend: persistent.backend,
+        store: persistent.store,
+      },
+    )
+    expect(listRes.status).toBe(StatusCodes.OK)
+    const listed = (await listRes.json()) as {
+      sandboxes: Array<{ id: string }>
+    }
+    expect(listed.sandboxes.map((s) => s.id)).toEqual(['exp-1'])
+
+    const recovered = buildHarness('retry-succeeds')
+    const afterRetry = await reapExpiredSandboxes(
+      recovered.store,
+      recovered.backend,
+      recovered.nowMs,
+    )
+    expect(afterRetry).toBeNull()
+    expect(recovered.sandboxes.has('exp-1')).toBe(false)
+
+    const extended = buildHarness('extended')
+    const nextExt = await reapExpiredSandboxes(
+      extended.store,
+      extended.backend,
+      extended.nowMs,
+    )
+    expect(nextExt).toBe(extended.nowMs + 30_000)
+    expect(extended.sandboxes.get('exp-1')?.generation).toBe(2)
   })
 })

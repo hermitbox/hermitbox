@@ -108,20 +108,46 @@ async function destroyExpiredRecord(
   record: StoredSandbox,
   store: ControlStore,
   backend: CloudflareContainerBackend,
-): Promise<void> {
-  try {
-    await backend.destroy(record.id, record.generation)
-  } catch (error) {
-    if (
-      !(
-        error instanceof ContainerBackendError &&
-        (error.code === 'not_found' || error.code === 'generation_fenced')
-      )
-    ) {
-      throw error
+  nowMs = Date.now(),
+): Promise<StoredSandbox | null> {
+  let target = record
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      await backend.destroy(target.id, target.generation)
+      await store.deleteSandbox(target.id)
+      return null
+    } catch (error) {
+      if (!(error instanceof ContainerBackendError)) throw error
+      if (error.code === 'not_found') {
+        await store.deleteSandbox(target.id)
+        return null
+      }
+      if (error.code !== 'generation_fenced') throw error
+      const latest = await store.getSandbox(target.id)
+      if (!latest) return null
+      if (!isExpired(latest, nowMs)) return latest
+      const live = await backend.inspect(target.id)
+      if (!live) {
+        await store.deleteSandbox(target.id)
+        return null
+      }
+      const reconciled: StoredSandbox =
+        live.generation > latest.generation
+          ? {
+              ...latest,
+              generation: live.generation,
+              state: live.state,
+              updatedAt: new Date(nowMs).toISOString(),
+            }
+          : latest
+      if (reconciled !== latest) await store.putSandbox(reconciled)
+      if (attempt === 1 || reconciled.generation <= target.generation) {
+        return reconciled
+      }
+      target = reconciled
     }
   }
-  await store.deleteSandbox(record.id)
+  return target
 }
 
 export async function reapExpiredSandboxes(
@@ -137,7 +163,14 @@ export async function reapExpiredSandboxes(
     const expiryMs = Date.parse(record.expiresAt)
     if (!Number.isFinite(expiryMs)) continue
     if (expiryMs <= nowMs) {
-      await destroyExpiredRecord(record, store, backend)
+      const kept = await destroyExpiredRecord(record, store, backend, nowMs)
+      const keptMs = kept?.expiresAt ? Date.parse(kept.expiresAt) : Number.NaN
+      if (Number.isFinite(keptMs)) {
+        const retryAt = Math.max(keptMs, nowMs + SDK_DEFAULTS.secondMs)
+        if (nextExpiryMs === null || retryAt < nextExpiryMs) {
+          nextExpiryMs = retryAt
+        }
+      }
     } else if (nextExpiryMs === null || expiryMs < nextExpiryMs) {
       nextExpiryMs = expiryMs
     }
@@ -587,8 +620,10 @@ async function performCreateSandbox(
   if (body.name) {
     const existing = await store.findSandboxByName(project, body.name)
     if (existing) {
-      if (isExpired(existing)) {
-        await destroyExpiredRecord(existing, store, backend)
+      const kept = isExpired(existing)
+        ? await destroyExpiredRecord(existing, store, backend)
+        : existing
+      if (!kept) {
         await store.syncExpirationAlarm?.()
       } else {
         return {
@@ -733,13 +768,16 @@ async function requireOwnedSandbox(
     throw new ContainerBackendError('not_found', `No such sandbox ${id}`, id)
   }
   if (isExpired(record)) {
-    await destroyExpiredRecord(record, store, backend)
+    const kept = await destroyExpiredRecord(record, store, backend)
     await store.syncExpirationAlarm?.()
-    throw new ContainerBackendError(
-      'not_found',
-      `Sandbox ${id} has expired`,
-      id,
-    )
+    if (!kept) {
+      throw new ContainerBackendError(
+        'not_found',
+        `Sandbox ${id} has expired`,
+        id,
+      )
+    }
+    return kept
   }
   return record
 }
@@ -841,8 +879,9 @@ export async function handleControlRequest(
       let reaped = false
       for (const item of records) {
         if (isExpired(item)) {
-          await destroyExpiredRecord(item, store, backend)
+          const kept = await destroyExpiredRecord(item, store, backend)
           reaped = true
+          if (kept) active.push(kept)
         } else {
           active.push(item)
         }
