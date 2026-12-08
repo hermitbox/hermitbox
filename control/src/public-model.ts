@@ -153,6 +153,72 @@ function checkProcesses(spec: SandboxSpec) {
     )
 }
 
+/**
+ * The tier a request naming none runs on. One naming no image or package runs the default image
+ * on the first image tier that gives the required guarantees, where no tier without an image
+ * gives them (`withImage`); a template never does.
+ */
+async function chooseDefaultTier(
+  db: Db,
+  isolationChoice: Sandboxes['engine']['isolationChoice'],
+  defaultIsolation: IsolationDefault,
+  required: readonly import('./guarantees.ts').Guarantee[],
+  region?: string,
+  only?: string,
+  body: Partial<
+    Pick<Make, 'network' | 'image' | 'packages' | 'requiredTools' | 'processes'>
+  > = {},
+  withImage = true,
+): Promise<{ isolation: Isolation; image?: string }> {
+  if (typeof defaultIsolation === 'string')
+    return { isolation: defaultIsolation }
+  const order = defaultIsolation.filter(
+    (tier) =>
+      (body.image ? startsFromImage(tier) : !startsFromImage(tier)) &&
+      (!body.packages?.length || tier === 'wasm'),
+  )
+  const needs = openNeeds(body)
+  const tier = await isolationChoice.firstIsolation(
+    db,
+    order,
+    required,
+    region,
+    only,
+    needs,
+  )
+  if (tier) return { isolation: tier }
+  const imageTier =
+    withImage && !body.image && !body.packages?.length
+      ? await isolationChoice.firstIsolation(
+          db,
+          defaultIsolation.filter(startsFromImage),
+          required,
+          region,
+          only,
+          needs,
+        )
+      : undefined
+  if (imageTier) return { isolation: imageTier, image: DEFAULT_IMAGE }
+  if (
+    body.image &&
+    !(await isolationChoice.firstIsolation(db, order, [], region, only))
+  ) {
+    const native = await isolationChoice.firstIsolation(
+      db,
+      defaultIsolation,
+      required,
+      region,
+      only,
+      needs,
+    )
+    if (native) validateImage(native, body.image)
+  }
+  throw new SandboxError(
+    'no_room',
+    `No healthy node serves an eligible tier for this source (${defaultIsolation.join(', ')})${required.length ? ` with required guarantees: ${required.join(', ')}` : ''}${needs.length ? ` with required features: ${needs.join(', ')}` : ''}`,
+  )
+}
+
 export class PublicModel {
   prepareStack?: StackPreparation
   mounts?: NativeMounts
@@ -166,12 +232,7 @@ export class PublicModel {
     readonly publicOrigin?: string,
     readonly require: import('./guarantees.ts').Guarantee[] = [],
   ) {}
-  /**
-   * The tier a request naming none runs on. One naming no image or package runs the default image
-   * on the first image tier that gives the required guarantees, where no tier without an image
-   * gives them (`withImage`); a template never does.
-   */
-  private async defaultTier(
+  private defaultTier(
     required: readonly import('./guarantees.ts').Guarantee[],
     region?: string,
     only?: string,
@@ -183,58 +244,15 @@ export class PublicModel {
     > = {},
     withImage = true,
   ): Promise<{ isolation: Isolation; image?: string }> {
-    if (typeof this.defaultIsolation === 'string')
-      return { isolation: this.defaultIsolation }
-    const order = this.defaultIsolation.filter(
-      (tier) =>
-        (body.image ? startsFromImage(tier) : !startsFromImage(tier)) &&
-        (!body.packages?.length || tier === 'wasm'),
-    )
-    const needs = openNeeds(body)
-    const tier = await this.boxes.engine.isolationChoice.firstIsolation(
+    return chooseDefaultTier(
       this.db,
-      order,
+      this.boxes.engine.isolationChoice,
+      this.defaultIsolation,
       required,
       region,
       only,
-      needs,
-    )
-    if (tier) return { isolation: tier }
-    const imageTier =
-      withImage && !body.image && !body.packages?.length
-        ? await this.boxes.engine.isolationChoice.firstIsolation(
-            this.db,
-            this.defaultIsolation.filter(startsFromImage),
-            required,
-            region,
-            only,
-            needs,
-          )
-        : undefined
-    if (imageTier) return { isolation: imageTier, image: DEFAULT_IMAGE }
-    if (
-      body.image &&
-      !(await this.boxes.engine.isolationChoice.firstIsolation(
-        this.db,
-        order,
-        [],
-        region,
-        only,
-      ))
-    ) {
-      const native = await this.boxes.engine.isolationChoice.firstIsolation(
-        this.db,
-        this.defaultIsolation,
-        required,
-        region,
-        only,
-        needs,
-      )
-      if (native) validateImage(native, body.image)
-    }
-    throw new SandboxError(
-      'no_room',
-      `No healthy node serves an eligible tier for this source (${this.defaultIsolation.join(', ')})${required.length ? ` with required guarantees: ${required.join(', ')}` : ''}${needs.length ? ` with required features: ${needs.join(', ')}` : ''}`,
+      body,
+      withImage,
     )
   }
   async defaultIsolationView(): Promise<import('./isolation.ts').Isolation> {
