@@ -119,7 +119,12 @@ export async function reconcileNamespaceProfile(
     if (!existsSync(profile)) return false
     // One not loaded any more (unloaded by hand) refuses -R; either way the file goes, and the
     // profile, which only ever widened this helper, is gone by the next boot at the latest.
-    if (parser()) await run(unload(profile)).catch(() => {})
+    if (parser())
+      await run(unload(profile)).catch(
+        () =>
+          // Removing an absent profile on teardown is best-effort.
+          undefined,
+      )
     unlinkSync(profile)
     return true
   }

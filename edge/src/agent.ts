@@ -85,7 +85,9 @@ export async function startEdge(config: EdgeConfig = edgeConfig()) {
       event === 'disconnect' &&
       ![...sessions.values()].some((r) => r.sandbox === route.sandbox)
     )
-      void send('/idle', { sandbox: route.sandbox }).catch(() => {})
+      void send('/idle', { sandbox: route.sandbox }).catch(() =>
+        metrics.count('report_failures_total'),
+      )
   }
   const hold = new Hold(async (route, signal) => {
     const r = await send('/wake', { route }, signal)
@@ -202,9 +204,16 @@ export async function startEdge(config: EdgeConfig = edgeConfig()) {
   const timer = setInterval(() => {
     if (polling) return
     polling = true
-    void pollOnce().finally(() => {
-      polling = false
-    })
+    void pollOnce()
+      .catch((error) =>
+        console.error(
+          'Edge poll loop failed',
+          error instanceof Error ? error.name : 'error',
+        ),
+      )
+      .finally(() => {
+        polling = false
+      })
   }, SECOND_MS)
   const refresh = setInterval(() => {
     for (const [id, route] of sessions) report(id, route, 'connect')
@@ -257,6 +266,15 @@ if (import.meta.main) {
   const edge = await startEdge()
   for (const signal of ['SIGINT', 'SIGTERM'] as const)
     process.once(signal, () => {
-      void edge.stop().then(() => process.exit(0))
+      void edge.stop().then(
+        () => process.exit(0),
+        (error) => {
+          console.error(
+            'Edge stop failed',
+            error instanceof Error ? error.name : 'error',
+          )
+          process.exit(1)
+        },
+      )
     })
 }

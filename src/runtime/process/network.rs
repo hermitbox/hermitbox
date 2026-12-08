@@ -358,7 +358,9 @@ impl Network {
                 {
                     Ok(guard) => Some(guard),
                     Err(problem) => {
-                        let _ = programs.detach();
+                        if let Err(detach_error) = programs.detach() {
+                            tracing::warn!(error = %detach_error, "rollback bpf program detach failed");
+                        }
                         return Err(problem);
                     }
                 }

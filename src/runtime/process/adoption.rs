@@ -62,7 +62,9 @@ impl ProcessRuntime {
             return self;
         }
         // Address policy remains available when this service cannot query TCP routes for hostname gateways.
-        let _ = crate::runtime::egress::require_routes().await;
+        if let Err(error) = crate::runtime::egress::require_routes().await {
+            tracing::debug!(%error, "hostname egress TCP route lookup unavailable; address policy remains active");
+        }
         for name in self.names() {
             let Ok(entry) = self.entry(&name) else {
                 continue;

@@ -41,12 +41,13 @@ export type Progress = {
   transferred(name: string, bytes: number, ms: number, label?: string): void
 }
 
-const quietStep: Step = { advance() {}, done() {}, fail() {} }
+const noop = () => undefined
+const quietStep: Step = { advance: noop, done: noop, fail: noop }
 export const quietProgress: Progress = {
-  note() {},
+  note: noop,
   step: () => quietStep,
-  transfer() {},
-  transferred() {},
+  transfer: noop,
+  transferred: noop,
 }
 
 export function formatBytes(bytes: number) {

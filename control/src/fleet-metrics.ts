@@ -73,7 +73,13 @@ export class FleetMetrics {
   async collect() {
     // Permit a single outstanding query even if scrapers overlap while the pool is saturated.
     this.#reading ??= this.#refresh()
-      .catch(() => null)
+      .catch((error) => {
+        console.error(
+          'Fleet metrics refresh failed',
+          error instanceof Error ? error.name : 'error',
+        )
+        return null
+      })
       .finally(() => {
         this.#reading = undefined
       })

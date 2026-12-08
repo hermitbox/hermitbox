@@ -235,8 +235,10 @@ impl ContainerRuntime for ProcessRuntime {
         ))
     }
     async fn info(&self) -> Result<RuntimeInfo, RuntimeError> {
-        if self.network.is_some() {
-            let _ = super::egress::require_routes().await;
+        if self.network.is_some()
+            && let Err(error) = super::egress::require_routes().await
+        {
+            tracing::debug!(%error, "hostname egress TCP route lookup unavailable; address policy remains active");
         }
         let filesystem = hermitbox_agent::process_capabilities::probe()
             .filesystem

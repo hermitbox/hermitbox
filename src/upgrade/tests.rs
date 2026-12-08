@@ -383,3 +383,22 @@ async fn a_trial_ends_with_a_heartbeat_once_reconciled_or_puts_the_binary_before
     assert_eq!(version_of(&layout.bin).unwrap(), "0.2.0");
     assert_eq!(upgrader.failure().unwrap().version, ours.to);
 }
+
+#[test]
+fn corrupt_trial_and_failure_files_recover_without_panicking() {
+    let root = tempfile::tempdir().unwrap();
+    let layout = layout(root.path());
+    fs::create_dir_all(&layout.dir).unwrap();
+    fs::write(layout.trial(), b"{not json").unwrap();
+    assert_eq!(on_trial(&layout, "0.3.0"), None);
+    assert!(!layout.trial().exists(), "corrupt trial marker removed");
+
+    fs::write(layout.failed(), b"{not json").unwrap();
+    assert!(failure(&layout).is_none());
+
+    fs::write(layout.trial(), b"{not json").unwrap();
+    assert_eq!(
+        exited(&layout, Some("exit-code"), Some("exited"), Some("1")).unwrap(),
+        ""
+    );
+}

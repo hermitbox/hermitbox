@@ -14,7 +14,7 @@ export class RouteTable {
     awaitingRunning: boolean
     close: () => void
   }>()
-  constructor(readonly stale: () => void = () => {}) {}
+  constructor(readonly stale: () => void = () => undefined) {}
   apply(list: EdgeRoutes) {
     const wanted = new Set(list.routes.map((r) => r.id))
     for (const route of list.routes) {
@@ -94,7 +94,7 @@ export class RouteTable {
       held.epoch > epoch
     ) {
       close()
-      return () => {}
+      return () => undefined
     }
     const c = {
       route: route.id,

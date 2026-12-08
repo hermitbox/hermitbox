@@ -133,7 +133,11 @@ export class ProviderLedger {
         )
       })
       .finally(() => this.tasks.delete(id))
-    this.tail = task.catch(() => {})
+    this.tail = task.catch(
+      () =>
+        // Advance queue tail after a task rejects; callers observe the rejection via this.tasks.
+        undefined,
+    )
     this.tasks.set(id, task)
   }
   async settle() {

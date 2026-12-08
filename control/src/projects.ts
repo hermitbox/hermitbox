@@ -12,6 +12,7 @@ import {
 import {
   checkLimit,
   LIMIT_COLUMNS,
+  ProjectError,
   type ProjectLimits,
 } from './project-model.ts'
 import { SandboxError, type Sandboxes } from './sandboxes.ts'
@@ -165,7 +166,8 @@ export class Projects {
       ] as const) {
         try {
           checkLimit(project.limits, name, current)
-        } catch {
+        } catch (error) {
+          if (!(error instanceof ProjectError)) throw error
           over = true
         }
       }

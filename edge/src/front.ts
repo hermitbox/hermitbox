@@ -62,7 +62,7 @@ function dial(
     socket.once('connect', () => {
       signal.removeEventListener('abort', abort)
       socket.off('error', reject)
-      socket.on('error', () => {})
+      socket.on('error', () => socket.destroy())
       resolve(socket)
     })
   })
@@ -72,7 +72,13 @@ export async function front(options: FrontOptions) {
   const server = createServer((client) => {
     clients.add(client)
     client.once('close', () => clients.delete(client))
-    void arrival(client, options)
+    void arrival(client, options).catch((error) => {
+      console.error(
+        'Edge connection failed',
+        error instanceof Error ? error.name : 'error',
+      )
+      client.destroy()
+    })
   })
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject)

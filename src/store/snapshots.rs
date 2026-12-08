@@ -29,10 +29,26 @@ impl Store {
 
     /// A finished snapshot's description, if it exists.
     pub(crate) fn snapshot(&self, id: &WorkloadId, snapshot: &SnapshotId) -> Option<SnapshotView> {
-        let bytes = fs::read(self.snapshot_dir(id, snapshot).join("snapshot.json")).ok()?;
-        serde_json::from_slice::<SnapshotView>(&bytes)
-            .ok()
-            .filter(|v| v.id == *snapshot && v.workload == *id)
+        let path = self.snapshot_dir(id, snapshot).join("snapshot.json");
+        let bytes = match fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
+            Err(error) => {
+                tracing::warn!(path = %path.display(), %error, "unreadable snapshot metadata; ignored");
+                return None;
+            }
+        };
+        match serde_json::from_slice::<SnapshotView>(&bytes) {
+            Ok(view) if view.id == *snapshot && view.workload == *id => Some(view),
+            Ok(view) => {
+                tracing::warn!(path = %path.display(), expected = %snapshot, found = %view.id, "snapshot metadata mismatch; ignored");
+                None
+            }
+            Err(error) => {
+                tracing::warn!(path = %path.display(), %error, "corrupt snapshot metadata; ignored");
+                None
+            }
+        }
     }
 
     /// The workload's finished snapshots, oldest first.
@@ -148,5 +164,34 @@ mod tests {
         assert!(store.snapshot(&id, &snap).is_none());
         assert!(store.remove_snapshot(&id, &snap).unwrap());
         assert!(!store.remove_snapshot(&id, &snap).unwrap());
+    }
+
+    #[test]
+    fn corrupt_or_mismatched_snapshot_metadata_returns_none() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::open(tmp.path()).unwrap();
+        let id = WorkloadId::parse("w").unwrap();
+        let snap = SnapshotId::parse("0b6f1f2e-6a47-4c9a-9a39-2f4ac7e51f10").unwrap();
+        let dir = store.snapshot_dir(&id, &snap);
+        fs::create_dir_all(&dir).unwrap();
+        let meta = dir.join("snapshot.json");
+        fs::write(&meta, b"{bad json").unwrap();
+        assert!(store.snapshot(&id, &snap).is_none());
+        let other = SnapshotId::parse("1b6f1f2e-6a47-4c9a-9a39-2f4ac7e51f10").unwrap();
+        let mismatch = SnapshotView {
+            id: other,
+            workload: id.clone(),
+            epoch: None,
+            created_at: "2026-10-01T00:00:00Z".into(),
+            size_bytes: 1,
+            files: 1,
+            method: crate::protocol::Method::Copy,
+            quiesced: false,
+            spec_digest: "sha256:x".into(),
+            duration_ms: 1,
+            memory: None,
+        };
+        fs::write(&meta, serde_json::to_vec(&mismatch).unwrap()).unwrap();
+        assert!(store.snapshot(&id, &snap).is_none());
     }
 }

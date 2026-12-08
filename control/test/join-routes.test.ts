@@ -202,4 +202,17 @@ describe('the join routes', () => {
     )
     expect(await hermitboxdRelease(bin)).not.toHaveProperty('signature')
   })
+
+  test('non-ENOENT release artifact errors reject rather than masquerading as missing', async () => {
+    const file = join(dir, 'regular-file')
+    writeFileSync(file, 'x')
+    await expect(hermitboxdRelease(dir)).rejects.toThrow()
+    await expect(hermitboxdRelease(join(file, 'nested'))).rejects.toThrow()
+    expect((await get(dir, 'blocklyd')).status).toBe(
+      StatusCodes.INTERNAL_SERVER_ERROR,
+    )
+    expect((await get(dir, 'blocklyd.sha256')).status).toBe(
+      StatusCodes.INTERNAL_SERVER_ERROR,
+    )
+  })
 })

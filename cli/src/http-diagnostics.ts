@@ -17,12 +17,11 @@ export function diagnosticFetch(
     ) => {
       const request = ++sequence
       let scope = 'unknown'
-      try {
-        const path = new URL(
-          input instanceof Request ? input.url : input.toString(),
-        ).pathname
+      const raw = input instanceof Request ? input.url : input.toString()
+      if (URL.canParse(raw)) {
+        const path = new URL(raw).pathname
         scope = path.startsWith('/v1/') ? 'public' : 'agent'
-      } catch {}
+      }
       const supplied = (
         init?.method ?? (input instanceof Request ? input.method : 'GET')
       ).toUpperCase()

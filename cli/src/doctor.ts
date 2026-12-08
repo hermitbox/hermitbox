@@ -38,7 +38,12 @@ function configuredNode() {
   if (process.getuid?.() === 0) {
     try {
       candidates.unshift(join(containerPaths().config, IMAGE_NODE_CONFIG))
-    } catch {}
+    } catch (error) {
+      console.error(
+        'Could not inspect managed node configuration:',
+        error instanceof Error ? error.name : 'error',
+      )
+    }
   }
   return candidates.find((path) => {
     if (!path) return false

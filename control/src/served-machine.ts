@@ -26,7 +26,10 @@ const ELF_MACHINES: Readonly<Record<number, string | undefined>> = {
 
 /** The released machine an ELF executable is built for, as `uname -m` names it; null for any other file. */
 async function elfMachine(path: string): Promise<string | null> {
-  const file = await open(path, 'r').catch(() => null)
+  const file = await open(path, 'r').catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return null
+    throw error
+  })
   if (file === null) return null
   try {
     const header = Buffer.alloc(ELF_MACHINE + 2)

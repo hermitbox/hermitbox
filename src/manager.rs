@@ -845,8 +845,10 @@ impl Manager {
                 .last_failure
                 .insert(id.clone(), at);
         }
-        if let Ok(record) = self.record(&id) {
-            let _ = self.observe(&record).await;
+        if let Ok(record) = self.record(&id)
+            && let Err(error) = self.observe(&record).await
+        {
+            tracing::warn!(workload = %id, %error, "failed to observe workload after container event");
         }
     }
 }

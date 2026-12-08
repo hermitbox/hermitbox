@@ -24,10 +24,24 @@ impl Store {
     }
 
     pub(crate) fn load_resting_ports(&self) -> Vec<RestingPort> {
-        fs::read(self.root.join("ports.json"))
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default()
+        let path = self.root.join("ports.json");
+        let bytes = match fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Default::default();
+            }
+            Err(error) => {
+                tracing::warn!(path = %path.display(), %error, "unreadable port quarantine record; ignored");
+                return Default::default();
+            }
+        };
+        match serde_json::from_slice(&bytes) {
+            Ok(ports) => ports,
+            Err(error) => {
+                tracing::warn!(path = %path.display(), %error, "corrupt port quarantine record; ignored");
+                Default::default()
+            }
+        }
     }
 }
 
@@ -47,5 +61,17 @@ mod tests {
         }];
         store.save_resting_ports(&resting).unwrap();
         assert_eq!(store.load_resting_ports(), resting);
+    }
+
+    #[test]
+    fn corrupt_or_unreadable_quarantine_recovers_empty() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::open(tmp.path()).unwrap();
+        let path = store.root.join("ports.json");
+        fs::write(&path, b"{not json").unwrap();
+        assert!(store.load_resting_ports().is_empty());
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert!(store.load_resting_ports().is_empty());
     }
 }

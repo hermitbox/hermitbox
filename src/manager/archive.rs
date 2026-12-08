@@ -297,7 +297,17 @@ impl Manager {
         let made = match made {
             Ok(made) => made,
             Err(e) => {
-                let _ = blocking(move || std::fs::remove_dir_all(&restoring)).await;
+                match blocking(move || std::fs::remove_dir_all(&restoring)).await {
+                    Ok(Ok(())) => {}
+                    Ok(Err(remove_error))
+                        if remove_error.kind() == std::io::ErrorKind::NotFound => {}
+                    Ok(Err(remove_error)) => {
+                        tracing::warn!(workload = %id, error = %remove_error, "rollback restoring directory cleanup failed");
+                    }
+                    Err(join_error) => {
+                        tracing::warn!(workload = %id, error = %join_error, "rollback restoring directory cleanup task failed");
+                    }
+                }
                 return Err(e);
             }
         };
@@ -310,7 +320,9 @@ impl Manager {
             Err(e) => {
                 // Settled as a crash here would be at the next start: the old data or the new is
                 // in place, whole.
-                let _ = self.settle_restore(id).await;
+                if let Err(settle_error) = self.settle_restore(id).await {
+                    tracing::warn!(workload = %id, error = %settle_error, "failed to settle interrupted restore");
+                }
                 return Err(e.into());
             }
         };

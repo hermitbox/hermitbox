@@ -138,6 +138,7 @@ export class BoatProvider implements Provider {
       )
     const deadline = performance.now() + 10 * MINUTE_MS
     let probe: Command | undefined
+    let lastError: string | undefined
     while (performance.now() < deadline) {
       try {
         probe = await this.command(
@@ -146,13 +147,16 @@ export class BoatProvider implements Provider {
           DEFAULT_COMMAND_SECONDS,
         )
         if (probe.exitCode === 0) break
-      } catch {}
+        lastError = `exit ${probe.exitCode}`
+      } catch (error) {
+        lastError = error instanceof Error ? error.message : 'probe failed'
+      }
       await pause(SECOND_MS)
     }
     if (probe?.exitCode !== 0)
       throw new ProviderError(
         'uncertain',
-        'Boat VM did not prove Docker and systemd support; host retained for inspection',
+        `Boat VM did not prove Docker and systemd support (${lastError ?? 'timed out'}); host retained for inspection`,
       )
     const path = `/home/user/.hermitbox/bootstrap-${key}.sh`
     const runFile = async (script: string) => {

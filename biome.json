@@ -86,6 +86,16 @@
           }
         }
       }
+    },
+    {
+      "includes": ["control/src/**", "edge/src/**", "cli/src/**"],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noEmptyBlockStatements": "error"
+          }
+        }
+      }
     }
   ]
 }

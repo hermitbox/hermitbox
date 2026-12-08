@@ -373,11 +373,31 @@ fn swap(layout: &Layout, trial: &Trial) -> Result<(), UpgradeError> {
 /// The trial this binary, `version`, is on. A trial for another version is left from an upgrade
 /// that never ran, or was put back, and is dropped.
 pub(crate) fn on_trial(layout: &Layout, version: &str) -> Option<Trial> {
-    let text = fs::read(layout.trial()).ok()?;
+    let text = match fs::read(layout.trial()) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(error) => {
+            tracing::warn!(path = %layout.trial().display(), %error, "unreadable upgrade trial file");
+            return None;
+        }
+    };
     match serde_json::from_slice::<Trial>(&text) {
         Ok(trial) if trial.to == version => Some(trial),
-        _ => {
-            let _ = fs::remove_file(layout.trial());
+        Ok(_) => {
+            if let Err(error) = fs::remove_file(layout.trial())
+                && error.kind() != std::io::ErrorKind::NotFound
+            {
+                tracing::warn!(path = %layout.trial().display(), %error, "could not remove superseded upgrade trial file");
+            }
+            None
+        }
+        Err(error) => {
+            tracing::warn!(path = %layout.trial().display(), %error, "corrupt upgrade trial file; removing");
+            if let Err(remove_error) = fs::remove_file(layout.trial())
+                && remove_error.kind() != std::io::ErrorKind::NotFound
+            {
+                tracing::warn!(path = %layout.trial().display(), error = %remove_error, "could not remove corrupt upgrade trial file");
+            }
             None
         }
     }
@@ -385,7 +405,11 @@ pub(crate) fn on_trial(layout: &Layout, version: &str) -> Option<Trial> {
 
 /// The trial passed: the new binary stays, and `hermitboxd.prev` with it, for going back by hand.
 pub(crate) fn confirm(layout: &Layout) {
-    let _ = fs::remove_file(layout.trial());
+    if let Err(error) = fs::remove_file(layout.trial())
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::warn!(path = %layout.trial().display(), %error, "could not remove upgrade trial marker");
+    }
 }
 
 /// Puts `hermitboxd.prev` back for a trial that failed, and writes down why, for the heartbeats.
@@ -418,7 +442,21 @@ fn record_failure(layout: &Layout, version: &str, reason: &str) -> anyhow::Resul
 
 /// The last upgrade given up on, which every heartbeat reports until the next one is tried.
 pub(crate) fn failure(layout: &Layout) -> Option<UpgradeFailure> {
-    serde_json::from_slice(&fs::read(layout.failed()).ok()?).ok()
+    let text = match fs::read(layout.failed()) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(error) => {
+            tracing::warn!(path = %layout.failed().display(), %error, "unreadable upgrade failure file");
+            return None;
+        }
+    };
+    match serde_json::from_slice(&text) {
+        Ok(failure) => Some(failure),
+        Err(error) => {
+            tracing::warn!(path = %layout.failed().display(), %error, "corrupt upgrade failure file");
+            None
+        }
+    }
 }
 
 /// `hermitboxd.prev upgrade --exited`, the unit's `ExecStopPost`, after any stop: a binary on trial
@@ -430,11 +468,20 @@ pub fn exited(
     code: Option<&str>,
     status: Option<&str>,
 ) -> anyhow::Result<String> {
-    let Some(trial) = fs::read(layout.trial())
-        .ok()
-        .and_then(|t| serde_json::from_slice::<Trial>(&t).ok())
-    else {
-        return Ok(String::new());
+    let text = match fs::read(layout.trial()) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(String::new()),
+        Err(error) => {
+            tracing::warn!(path = %layout.trial().display(), %error, "unreadable upgrade trial file");
+            return Ok(String::new());
+        }
+    };
+    let trial = match serde_json::from_slice::<Trial>(&text) {
+        Ok(trial) => trial,
+        Err(error) => {
+            tracing::warn!(path = %layout.trial().display(), %error, "corrupt upgrade trial file");
+            return Ok(String::new());
+        }
     };
     let Some(how) = stopped::failure(result, code, status) else {
         return Ok(String::new());

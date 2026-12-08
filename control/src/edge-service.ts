@@ -21,7 +21,7 @@ import { decodeHandle } from './handle.ts'
 import { sshLeases } from './native-ssh.ts'
 import { agentViewSchema } from './node-contract.ts'
 import { fingerprint } from './operations.ts'
-import type { Sandboxes, SandboxRow } from './sandboxes.ts'
+import { SandboxError, type Sandboxes, type SandboxRow } from './sandboxes.ts'
 import { event, jsonb, lock, one, rows } from './sql.ts'
 /** A route's destination while its sandbox has no endpoint to dial. */
 export const NO_DESTINATION = '0.0.0.0:0'
@@ -178,7 +178,12 @@ export class EdgeService {
         .wake(route.sandbox, undefined, 'edge')
         .finally(() => this.wakes.delete(route.sandbox))
       this.wakes.set(route.sandbox, work)
-      work.catch(() => {})
+      work.catch((error) =>
+        console.error(
+          'Edge wake failed',
+          error instanceof Error ? error.name : 'error',
+        ),
+      )
     }
     return this.wakes.get(route.sandbox) as Promise<unknown>
   }
@@ -207,7 +212,14 @@ export class EdgeService {
       : { outcome: 'ready', destination: route.destination, epoch: route.epoch }
   }
   async session(edge: string, body: z.infer<typeof SessionEvent>) {
-    const b = await this.boxes.record(body.sandbox).catch(() => null)
+    const b = await this.boxes.record(body.sandbox).catch((error) => {
+      if (
+        error instanceof SandboxError &&
+        (error.code === 'not_found' || error.code === 'gone')
+      )
+        return null
+      throw error
+    })
     if (!b?.handle || decodeHandle(b.handle).epoch !== body.epoch) return
     const id = `${edge}:${body.id}`
     if (body.event === 'connect')
@@ -221,7 +233,14 @@ export class EdgeService {
     await this.boxes.touch(body.sandbox)
   }
   async idle(sandbox: string) {
-    const b = await this.boxes.record(sandbox).catch(() => null)
+    const b = await this.boxes.record(sandbox).catch((error) => {
+      if (
+        error instanceof SandboxError &&
+        (error.code === 'not_found' || error.code === 'gone')
+      )
+        return null
+      throw error
+    })
     if (!b) return
     await event(this.db, 'edge.idle', { workload: sandbox })
     await this.boxes.sleepIfIdle(sandbox)

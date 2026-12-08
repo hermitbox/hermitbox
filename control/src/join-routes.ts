@@ -44,6 +44,13 @@ import {
 import { RELEASE_SIGNATURE_BYTES } from './release-signature.ts'
 import type { UpgradeOffer } from './wire.ts'
 
+async function readOptionalFile(path: string): Promise<Buffer | null> {
+  return readFile(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return null
+    throw error
+  })
+}
+
 /**
  * The release's signature beside `bin` (`<bin>.sig`), in hex; null when there is none, saying so
  * when there is a file that isn't one.
@@ -52,7 +59,7 @@ async function signatureOf(
   bin: string,
   suffix = '.sig',
 ): Promise<string | null> {
-  const signature = await readFile(`${bin}${suffix}`).catch(() => null)
+  const signature = await readOptionalFile(`${bin}${suffix}`)
   if (signature === null) return null
   if (signature.length === RELEASE_SIGNATURE_BYTES)
     return signature.toString('hex')
@@ -69,7 +76,7 @@ async function signatureOf(
 export async function hermitboxdRelease(
   bin: string,
 ): Promise<UpgradeOffer | null> {
-  const binary = await readFile(bin).catch(() => null)
+  const binary = await readOptionalFile(bin)
   if (binary === null) return null
   const printed = await promisify(execFile)(bin, ['--version'], {
     timeout: 10 * SECOND_MS,
@@ -187,14 +194,14 @@ curl -fsS --cacert "$ca" "$url/fleet/v1/blocklyd.sha256" -o "$dir/hermitboxd.sha
         ),
   )
   app.get('/fleet/v1/blocklyd', async (c) => {
-    const binary = await readFile(options.hermitboxdBin).catch(() => null)
+    const binary = await readOptionalFile(options.hermitboxdBin)
     if (binary === null) return missing(c)
     return c.body(new Uint8Array(binary), 200, {
       'content-type': 'application/octet-stream',
     })
   })
   app.get('/fleet/v1/blocklyd.sha256', async (c) => {
-    const binary = await readFile(options.hermitboxdBin).catch(() => null)
+    const binary = await readOptionalFile(options.hermitboxdBin)
     if (binary === null) return missing(c)
     return c.text(
       `${createHash('sha256').update(binary).digest('hex')}  hermitboxd\n`,
@@ -207,7 +214,7 @@ curl -fsS --cacert "$ca" "$url/fleet/v1/blocklyd.sha256" -o "$dir/hermitboxd.sha
     app.get(
       `/fleet/v1/hermitbox-agent${checksum ? '.sha256' : ''}`,
       async (c) => {
-        const binary = await readFile(agentBin).catch(() => null)
+        const binary = await readOptionalFile(agentBin)
         if (binary === null)
           return c.text(
             'This control plane has no static agent; set HERMITBOX_AGENT_BIN.\n',

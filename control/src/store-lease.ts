@@ -158,7 +158,13 @@ export class StoreLeaseAuthority {
               p.node_id,
               p.workload,
               Number(p.epoch),
-            ).catch(() => {})
+            ).catch((error) =>
+              console.error(
+                'Store lease fence failed',
+                p.workload,
+                error instanceof Error ? error.name : 'error',
+              ),
+            )
             return
           }
           const generation = `fenced:${p.generation}`
@@ -200,8 +206,19 @@ export class StoreLeaseAuthority {
           })
           fenced = true
         })
-        .catch(() => {})
-      if (fenced) await this.boxes.relocate(p.workload).catch(() => {}) // A missing stored snapshot or target leaves it displaced and retained.
+        .catch((error) =>
+          console.error(
+            'Store lease fence failed',
+            p.workload,
+            error instanceof Error ? error.name : 'error',
+          ),
+        )
+      if (fenced)
+        await this.boxes.relocate(p.workload).catch(
+          () =>
+            // A missing stored snapshot or target leaves it displaced and retained.
+            undefined,
+        )
     }
   }
 }

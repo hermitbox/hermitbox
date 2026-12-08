@@ -217,19 +217,32 @@ export async function upImage(
   else await run(['systemctl', 'enable', '--now', 'hermitbox-image'])
   const deadline = Date.now() + 2 * MINUTE_MS
   let ready = false
+  let lastStatus: number | undefined
+  let lastError: string | undefined
   while (Date.now() < deadline) {
     try {
-      if ((await fetch(`${url}/healthz`)).ok) {
+      const response = await fetch(`${url}/healthz`)
+      if (response.ok) {
         ready = true
         break
       }
-    } catch {}
+      lastStatus = response.status
+      lastError = undefined
+    } catch (error) {
+      lastError = error instanceof Error ? error.name : 'error'
+    }
     await Bun.sleep(SECOND_MS)
   }
-  if (!ready)
+  if (!ready) {
+    const detail = lastError
+      ? ` (last ${lastError})`
+      : lastStatus !== undefined
+        ? ` (HTTP ${lastStatus})`
+        : ''
     throw new Error(
-      'Release image did not become healthy; inspect its service journal',
+      `Release image did not become healthy${detail}; inspect its service journal`,
     )
+  }
   await run([
     '/usr/local/lib/hermitbox/hermitboxd-host',
     'reserve-ports',

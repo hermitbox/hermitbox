@@ -187,3 +187,46 @@ test('shared and private address classes do not admit unrelated public space', (
   expect(privateIp('fd12::1')).toBe(true)
   expect(privateIp('2001:db8::1')).toBe(false)
 })
+test('Boat bootstrap failure reports the last probe exit code', async () => {
+  const send = (async (input) => {
+    const url = new URL(String(input))
+    if (url.pathname.endsWith('/commands'))
+      return Response.json({
+        exitCode: 7,
+        stdout: '',
+        stderr: '',
+        success: false,
+        timedOut: false,
+      })
+    return Response.json({})
+  }) as typeof fetch
+  const p = new BoatProvider({
+    token: 'test-provider-token',
+    deployment: 'test',
+    region: 'logical',
+    catalog: [shape],
+    networkSetup: 'echo network',
+    privateAddressCommand: 'private-address',
+    send,
+  })
+  const realNow = performance.now
+  let ticks = 0
+  performance.now = () => (ticks++ < 2 ? 0 : 1e9)
+  try {
+    await expect(
+      p.bootstrap(
+        {
+          id: 'bx_1',
+          region: 'logical',
+          address: '10.0.0.8',
+          requestKey: 'r',
+          shape: 'small',
+        },
+        { line: 'echo JOIN_SECRET', allowedImages: ['alpine:'] },
+        'req',
+      ),
+    ).rejects.toThrow('exit 7')
+  } finally {
+    performance.now = realNow
+  }
+})

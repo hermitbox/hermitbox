@@ -66,7 +66,11 @@ async function* lines(response: Response): AsyncGenerator<string> {
       }
     }
   } finally {
-    await reader.cancel().catch(() => {})
+    await reader.cancel().catch(
+      () =>
+        // Stream cancellation on downstream close is best-effort.
+        undefined,
+    )
     reader.releaseLock()
   }
 }

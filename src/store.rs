@@ -351,15 +351,35 @@ impl Store {
     /// What every workload keeps for suspending, by id. One that can't be read is logged and read
     /// as nothing kept: the workload then reads as running, never as suspended by mistake.
     pub(crate) fn load_suspends(&self) -> std::collections::HashMap<WorkloadId, SuspendRecord> {
-        let Ok(entries) = fs::read_dir(self.workloads_dir()) else {
-            return Default::default();
+        let entries = match fs::read_dir(self.workloads_dir()) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Default::default();
+            }
+            Err(error) => {
+                tracing::warn!(dir = %self.workloads_dir().display(), %error, "unreadable workloads dir while loading suspends");
+                return Default::default();
+            }
         };
         entries
-            .filter_map(Result::ok)
+            .filter_map(|entry| match entry {
+                Ok(entry) => Some(entry),
+                Err(error) => {
+                    tracing::warn!(dir = %self.workloads_dir().display(), %error, "unreadable entry while loading suspends");
+                    None
+                }
+            })
             .filter_map(|e| WorkloadId::parse(&e.file_name().to_string_lossy()).ok())
             .filter_map(|id| {
                 let path = self.suspend_path(&id);
-                let bytes = fs::read(&path).ok()?;
+                let bytes = match fs::read(&path) {
+                    Ok(bytes) => bytes,
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
+                    Err(error) => {
+                        tracing::warn!(path = %path.display(), %error, "unreadable suspend record; ignored");
+                        return None;
+                    }
+                };
                 match serde_json::from_slice::<SuspendRecord>(&bytes) {
                     Ok(suspend) => Some((id, suspend)),
                     Err(e) => {
@@ -523,9 +543,9 @@ impl Store {
             return Ok(None);
         }
         let to = self.rename_to_trash(id.as_str(), &from, now_unix)?;
-        File::open(self.workloads_dir())
-            .and_then(|d| d.sync_all())
-            .ok();
+        if let Err(error) = File::open(self.workloads_dir()).and_then(|d| d.sync_all()) {
+            tracing::warn!(dir = %self.workloads_dir().display(), %error, "failed to sync workloads dir after trashing");
+        }
         Ok(Some(to))
     }
 
@@ -878,5 +898,28 @@ pub(crate) mod tests {
         let orphans = store.inspect_records(&known).unwrap().orphan_dirs;
         assert_eq!(orphans.len(), 1);
         assert!(orphans[0].ends_with("lost"));
+    }
+
+    #[test]
+    fn load_suspends_ignores_unreadable_and_corrupt_records_without_dropping_valid_ones() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::open(tmp.path()).unwrap();
+        store.save(&record("good")).unwrap();
+        store.save(&record("bad-json")).unwrap();
+        store.save(&record("dir-suspend")).unwrap();
+        let good = WorkloadId::parse("good").unwrap();
+        let bad = WorkloadId::parse("bad-json").unwrap();
+        let dir = WorkloadId::parse("dir-suspend").unwrap();
+        let suspend = SuspendRecord {
+            resumes_on: Some("1.21.8".into()),
+            suspended_at: Some("2026-10-16T08:00:00Z".into()),
+            ..SuspendRecord::default()
+        };
+        store.save_suspend(&good, &suspend).unwrap();
+        fs::write(store.suspend_path(&bad), b"{not json").unwrap();
+        fs::create_dir(store.suspend_path(&dir)).unwrap();
+        let loaded = store.load_suspends();
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded.get(&good), Some(&suspend));
     }
 }
