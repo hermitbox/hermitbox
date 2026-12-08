@@ -81,13 +81,14 @@ sees the app and nothing of either.
 You need a Cloudflare account on the Workers Paid plan (Artifacts runs there), a domain on it, and
 Hermitbox on a Linux server the Worker can reach.
 
-1. Install Hermitbox on the server ([Hermitbox on a server](../hosting/server.md) has the details),
-   and keep the API URL and project key it prints:
+1. Install Hermitbox on the server as root, with the hostname its API will answer on
+   ([Hermitbox on a server](../hosting/server.md) has the details). The server preset gives the
+   container tier the previews run on and an address the Worker can reach. Keep the API URL and
+   project key it prints:
 
    ```sh
-   curl -fsSL https://hbx.sh | sh
-   export PATH="$HOME/.local/bin:$PATH"
-   hermitbox run -- echo ready
+   curl -fsSL https://hbx.sh | sudo HERMITBOX_DOMAIN=<api host> sh
+   hermitbox doctor
    ```
 
 2. Get the example on your own machine:
@@ -145,6 +146,12 @@ Each limit is a Worker variable or secret, and the default in `src/limits.ts` ho
 | `PUSH_COPIES_PER_ADDRESS` | 5 | Copies one address may make in an hour |
 | `PUSH_COPY_UNITS` | 1 | Each copy's size, in sandbox units |
 | `PUSH_COPY_IDLE_S` | 300 | Seconds without a request before a copy stops |
+
+The host decides how many of them fit. A unit is 512 MiB unless the host sets
+`HERMITBOX_UNIT_MEMORY_MB`, and the sandboxes placed on it, stopped copies included, may add up to
+four times the memory it can run unless it sets `HERMITBOX_MEMORY_OVERCOMMIT`. A host that serves
+many visitors' copies of small apps runs more of them with a smaller unit, and keeps more of them
+for their day with a larger overcommit, since a stopped copy holds only its files.
 
 A preview is made from at most 1000 files and folders. Pushes that make no branch, such as a tag or
 a delete, are refused, and the remote serves no fetches.

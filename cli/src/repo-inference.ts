@@ -355,33 +355,42 @@ export async function inferRepository(root: string, overrides: Overrides = {}) {
           throw new Error(
             'Set --start to the repository command that serves its preview',
           )
-        const wranglerBin =
-          'wrangler' in deps ? './node_modules/.bin/wrangler' : WRANGLER_BIN
-        const wranglerCmd = [
-          wranglerBin,
-          'dev',
-          ...(script.wranglerArgs ?? []),
-          '--ip',
-          '0.0.0.0',
-          '--port',
-          String(port),
-        ].join(' ')
+        const local = 'wrangler' in deps
         const setup = script.wranglerSetup ?? []
         const envVars = script.wranglerEnv ?? []
+        const wranglerCmd = (bin: string) =>
+          [
+            bin,
+            'dev',
+            ...(script.wranglerArgs ?? []),
+            '--ip',
+            '0.0.0.0',
+            '--port',
+            String(port),
+          ].join(' ')
         if (setup.length || envVars.length) {
           const envPrefix = envVars.length ? `env ${envVars.join(' ')} ` : ''
+          // Setup may change directory (`cd worker && ...`), so the package's
+          // binaries are resolved against the repository root before it runs.
           const pathPrefix =
-            setup.length && 'wrangler' in deps
-              ? ['export PATH="./node_modules/.bin:$PATH"']
+            setup.length && local
+              ? ['export PATH="$PWD/node_modules/.bin:$PATH"']
               : []
+          const bin = !local
+            ? WRANGLER_BIN
+            : setup.length
+              ? 'wrangler'
+              : './node_modules/.bin/wrangler'
           const chain = [
             ...pathPrefix,
             ...setup,
-            `exec ${envPrefix}${wranglerCmd}`,
+            `exec ${envPrefix}${wranglerCmd(bin)}`,
           ].join(' && ')
           start = `sh -c ${shellWord(chain)}`
         } else {
-          start = wranglerCmd
+          start = wranglerCmd(
+            local ? './node_modules/.bin/wrangler' : WRANGLER_BIN,
+          )
         }
       }
     } else {

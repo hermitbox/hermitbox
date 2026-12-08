@@ -7,8 +7,8 @@ description: Choose how strongly each sandbox is kept from your host, from confi
 
 You choose how strongly each sandbox is kept from your host and from other sandboxes, through the
 same API. There are five strengths, called tiers, from confined processes on the host's kernel to a
-virtual machine with its own kernel. A request that names a tier gets it, or a refusal that says
-what is missing.
+virtual machine with its own kernel. A request that names a tier gets it, or a refusal that names
+the tiers the host offers, and `hermitbox doctor` says what would turn the others on.
 
 The `process` and `wasm` tiers need no root. The others need Docker, Podman or KVM on the host, as
 the table shows.

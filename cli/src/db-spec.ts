@@ -77,7 +77,7 @@ const BRIDGE_POLL_MS = 200
 /** Why a local database can't be put in a sandbox, and what will turn it on. */
 export function localRefusal(database: DatabaseView) {
   return [
-    `postgres: ${database.name} is a database on this machine (${database.url}), and a sandbox never reaches this host's services, whatever its network: Hermitbox keeps sandboxes off the host.`,
+    `postgres: ${database.name} is a database on this machine (127.0.0.1:${database.port}), and a sandbox never reaches this host's services, whatever its network: Hermitbox keeps sandboxes off the host.`,
     'Missing: a relay that carries its connections from this host into the sandbox. Until it exists, use the DATABASE_URL from this machine, or put the database on Cloudflare: "postgres": { "name": "…", "on": "cloudflare" }.',
   ].join(' ')
 }

@@ -24,6 +24,7 @@ hostname hermitbox
 cat > /etc/profile.d/zz-hermitbox.sh <<'EOF'
 export PS1='\[\e[31m\]hermitbox\[\e[0m\]:\w\$ '
 hbx() { hermitbox "$@" 2>/dev/null; }
+sleep() { if [ $# -eq 0 ]; then hermitbox sleep 2>/dev/null; else command sleep "$@"; fi; }
 help() { hermitbox help; }
 about() { hermitbox about; }
 snapshot() { hermitbox snapshot "$@" 2>/dev/null; }

@@ -96,7 +96,7 @@ drain and release path.
 No Fly Machines adapter is shipped. Fly Machines have an exec API and private networking, but
 whether a Machine image supports the Docker daemon, kernel controls and systemd that `hermitboxd`
 uses as a fleet node is unverified. See [Machines API](https://fly.io/docs/machines/api/) and
-[remote builders](https://fly.io/docs/reference/remote-builder/).
+[builders](https://fly.io/docs/reference/builders/).
 
 ## Releases
 
