@@ -81,6 +81,7 @@ export class Rehoming {
     | 'forgetNodeCopies'
     | 'forkCopy'
     | 'localFork'
+    | 'assertCanDecrypt'
   >
   readonly #transfers: Pick<
     Transfers,
@@ -118,6 +119,7 @@ export class Rehoming {
       | 'forgetNodeCopies'
       | 'forkCopy'
       | 'localFork'
+      | 'assertCanDecrypt'
     >
     transfers: Pick<
       Transfers,
@@ -189,7 +191,10 @@ export class Rehoming {
         prefer,
         needs,
       )
+      const checkCapable = (nodeId: string) =>
+        assertRestoreCapable(t, this.#archives, from, nodeId, ref.key, needs)
       if (row.state === 'placed' && row.node_id !== null) {
+        await checkCapable(row.node_id)
         const to = {
           node: row.node_id,
           epoch: await nextEpoch(t, ref.key),
@@ -215,6 +220,7 @@ export class Rehoming {
           spec.isolation,
           spec.requiredTools,
         )
+      await checkCapable(decision.node.id)
       const to = {
         node: decision.node.id,
         epoch: await nextEpoch(t, ref.key),
@@ -670,6 +676,7 @@ export class Rehoming {
       ref.key,
       snap,
     )
+    if (source.encryption_algorithm !== null) this.#archives.assertCanDecrypt()
     await progress.step('storage')
     const rebuilt = await this.#db.transaction(async (t) => {
       await lockRegion(t, region)
@@ -897,6 +904,41 @@ async function restoreNeeds(
     return archiveNeeds(holder !== null && transfers.willEncryptFor(holder))
   }
   return []
+}
+
+async function assertRestoreCapable(
+  t: Tx,
+  archives: Pick<Archives, 'archiveOf' | 'localFork' | 'assertCanDecrypt'>,
+  from: RestoreSource,
+  nodeId: string,
+  targetWorkload: string,
+  needs: readonly string[],
+): Promise<void> {
+  if (!needs.includes(ENCRYPTED_ARCHIVES_FEATURE) || from.kind !== 'snapshot')
+    return
+  const archive = await archives.archiveOf(
+    decodeSnapshot(from.snapshot).archive,
+  )
+  if (
+    archive !== null &&
+    archive.workload === targetWorkload &&
+    archive.node_id === nodeId &&
+    archive.local_id !== null &&
+    archive.local_deleted_at === null
+  )
+    return
+  const targetNode = await getNode(t, nodeId)
+  if (
+    targetNode !== null &&
+    (await archives.localFork(from, targetNode, targetWorkload)) !== null
+  )
+    return
+  if (!targetNode?.features.includes(ENCRYPTED_ARCHIVES_FEATURE)) {
+    throw new Error(
+      `Target node ${nodeId} lacks ${ENCRYPTED_ARCHIVES_FEATURE} required to decrypt stored archive`,
+    )
+  }
+  archives.assertCanDecrypt()
 }
 
 async function findRebuildSnapshot(

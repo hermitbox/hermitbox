@@ -582,5 +582,29 @@ describe.skipIf(!hasDatabase)('fleet archive encryption', () => {
       state: 'placed',
       epoch: '1',
     })
+
+    // Restoring an encrypted stored snapshot in place onto a placed legacy node refuses BEFORE stopping or raising epoch.
+    await expect(
+      rehoming.restore(
+        legacyHandle,
+        { kind: 'snapshot', snapshot: snapHandle },
+        spec,
+        noopProgress,
+      ),
+    ).rejects.toThrow(ENCRYPTED_ARCHIVES_FEATURE)
+    expect(stopCalls).toEqual([srcNode.id])
+    const [legacyAfterRestoreAttempt] = await rows<{
+      node_id: string
+      state: string
+      epoch: string
+    }>(
+      db,
+      sql`SELECT node_id, state, epoch FROM fleet_placements WHERE workload = ${legacyWorkload}`,
+    )
+    expect(legacyAfterRestoreAttempt).toEqual({
+      node_id: legacyPeer.id,
+      state: 'placed',
+      epoch: '1',
+    })
   })
 })

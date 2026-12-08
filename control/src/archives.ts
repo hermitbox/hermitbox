@@ -402,6 +402,15 @@ export class Archives {
     }
   }
 
+  /** Refuse before committing a restore or rebuild when control lacks keys to unwrap ciphertext. */
+  assertCanDecrypt(): void {
+    if (!this.#archiveKeys || !this.#store.readPrefix) {
+      throw new Error(
+        'HERMITBOX_ARCHIVE_KEYS is required to unwrap encrypted stored archives',
+      )
+    }
+  }
+
   /**
    * Deleted archives whose copies couldn't all go when they were deleted: one in the store, which
    * keeps its key until the store lets it go, and one on a node, once its node can be asked.
