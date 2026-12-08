@@ -136,12 +136,16 @@ export async function spawnContainerCommand(
   let forceResolve: ((result: ContainerExecResult) => void) | undefined
   let stdoutText = ''
   let stderrText = ''
+  let stdoutTruncated = false
+  let stderrTruncated = false
   let cancelStreams: (() => void) | undefined
 
   const finishTimeoutOrKill = (): ContainerExecResult => ({
     code: POSIX_SIGNAL_EXIT_BASE + (lastSignalNum ?? POSIX_SIGNALS.KILL),
     stdout: stdoutText,
     stderr: stderrText,
+    stdoutTruncated,
+    stderrTruncated,
     timedOut,
     killed: killed || timedOut,
     durationMs: Math.max(0, Date.now() - startedAt),
@@ -261,11 +265,21 @@ export async function spawnContainerCommand(
     if (!text) return
     const cap = SDK_DEFAULTS.captureBytes
     if (stream === 'stdout') {
-      if (stdoutText.length < cap) {
-        stdoutText += text.slice(0, cap - stdoutText.length)
+      const remaining = cap - stdoutText.length
+      if (remaining > 0) {
+        stdoutText += text.slice(0, remaining)
       }
-    } else if (stderrText.length < cap) {
-      stderrText += text.slice(0, cap - stderrText.length)
+      if (remaining < text.length) {
+        stdoutTruncated = true
+      }
+    } else {
+      const remaining = cap - stderrText.length
+      if (remaining > 0) {
+        stderrText += text.slice(0, remaining)
+      }
+      if (remaining < text.length) {
+        stderrTruncated = true
+      }
     }
   }
 
@@ -318,6 +332,8 @@ export async function spawnContainerCommand(
           code: finalCode,
           stdout: stdoutText,
           stderr: stderrText,
+          stdoutTruncated,
+          stderrTruncated,
           timedOut,
           killed: killed || timedOut,
           durationMs: Math.max(0, Date.now() - startedAt),
@@ -340,8 +356,8 @@ export async function spawnContainerCommand(
       if (errBytes.byteLength > 0) {
         request.onOutput?.({ stream: 'stderr', bytes: errBytes })
       }
-      stdoutText = decoder.decode(outBytes)
-      stderrText = decoder.decode(errBytes)
+      appendCapture('stdout', decoder.decode(outBytes))
+      appendCapture('stderr', decoder.decode(errBytes))
       const rawCode =
         (killed || timedOut) && out.exitCode === 0
           ? POSIX_SIGNAL_EXIT_BASE + (lastSignalNum ?? POSIX_SIGNALS.KILL)
@@ -350,6 +366,8 @@ export async function spawnContainerCommand(
         code: rawCode,
         stdout: stdoutText,
         stderr: stderrText,
+        stdoutTruncated,
+        stderrTruncated,
         timedOut,
         killed: killed || timedOut,
         durationMs: Math.max(0, Date.now() - startedAt),

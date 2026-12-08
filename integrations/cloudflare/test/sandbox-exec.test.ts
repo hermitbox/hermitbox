@@ -19,6 +19,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ContainerBackendError } from 'hermitbox/backend'
+import { SDK_DEFAULTS } from '../../../sdk/typescript/src/generated/defaults.ts'
 import {
   buildBootEntrypoint,
   createNoFollowFallbackFiles,
@@ -321,5 +322,29 @@ describe('sandbox-exec fallback files and live execution', () => {
       `${dataDir}|value with spaces`,
     )
     await expect(readFile(markerPath)).rejects.toThrow()
+  })
+
+  test('reports stdoutTruncated and stderrTruncated beyond captureBytes in executeContainerCommand', async () => {
+    const { dataDir } = await makeTempSandboxDirs()
+    const container = createBunExecContainer()
+    const overBytes = SDK_DEFAULTS.captureBytes + 2048
+
+    const stdoutRes = await executeContainerCommand(container, {
+      command: ['node', '-e', `process.stdout.write("x".repeat(${overBytes}))`],
+      cwd: dataDir,
+    })
+    expect(stdoutRes.code).toBe(0)
+    expect(stdoutRes.stdout.length).toBe(SDK_DEFAULTS.captureBytes)
+    expect(stdoutRes.stdoutTruncated).toBe(true)
+    expect(stdoutRes.stderrTruncated).toBe(false)
+
+    const stderrRes = await executeContainerCommand(container, {
+      command: ['node', '-e', `process.stderr.write("e".repeat(${overBytes}))`],
+      cwd: dataDir,
+    })
+    expect(stderrRes.code).toBe(0)
+    expect(stderrRes.stderr.length).toBe(SDK_DEFAULTS.captureBytes)
+    expect(stderrRes.stdoutTruncated).toBe(false)
+    expect(stderrRes.stderrTruncated).toBe(true)
   })
 })

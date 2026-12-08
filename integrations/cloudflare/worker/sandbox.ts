@@ -565,7 +565,8 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
     }
   }
 
-  async restoreData(snapshotId: string): Promise<void> {
+  async restoreData(snapshotId: string, generation?: number): Promise<void> {
+    this.assertGeneration(this.loadMeta(), generation)
     const bucket = this.env.SNAPSHOTS
     if (!bucket) {
       throw new ContainerBackendError(
@@ -580,12 +581,14 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
     )
     if (metaObj && this.env.DIRECTORY_BACKUP_GATEWAY) {
       const record = (await metaObj.json()) as DirectoryBackupRecord
+      this.assertGeneration(this.loadMeta(), generation)
       const backup = new DirectoryBackup(
         container,
         this.env.DIRECTORY_BACKUP_GATEWAY,
         { binding: 'SNAPSHOTS', prefix: SNAPSHOT_PREFIX },
       )
       await backup.restore(record, { dir: SANDBOX_DATA_DIR })
+      this.assertGeneration(this.loadMeta(), generation)
       await this.signalRestoreReady(container)
       return
     }
@@ -598,6 +601,7 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
         snapshotId,
       )
     }
+    this.assertGeneration(this.loadMeta(), generation)
     const proc = await container.exec(
       ['tar', '-xzf', '-', '-C', SANDBOX_DATA_DIR],
       { stdin: tarObj.body, stdout: 'ignore', stderr: 'pipe' },
@@ -609,6 +613,7 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
         `Snapshot restore failed: ${new TextDecoder().decode(out.stderr)}`,
       )
     }
+    this.assertGeneration(this.loadMeta(), generation)
     await this.signalRestoreReady(container)
   }
 

@@ -1136,7 +1136,7 @@ export async function handleControlRequest(
           JSON.stringify({
             type: 'stdout',
             data: res.stdout,
-            truncated: false,
+            truncated: Boolean(res.stdoutTruncated),
           }),
         )
       }
@@ -1145,7 +1145,7 @@ export async function handleControlRequest(
           JSON.stringify({
             type: 'stderr',
             data: res.stderr,
-            truncated: false,
+            truncated: Boolean(res.stderrTruncated),
           }),
         )
       }

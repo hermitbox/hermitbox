@@ -264,7 +264,8 @@ export class HermitboxControl extends DurableObject<
           setInactivityTimeout: (idleSeconds) =>
             stub.setInactivity(idleSeconds),
           snapshot: (sandboxId) => stub.snapshotData(sandboxId),
-          restore: (_sandboxId, snapshotId) => stub.restoreData(snapshotId),
+          restore: (_sandboxId, snapshotId, generation) =>
+            stub.restoreData(snapshotId, generation),
         }
       },
       deleteSnapshot: async (snapshotId) => {

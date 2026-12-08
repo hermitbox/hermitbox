@@ -798,4 +798,79 @@ describe('Cloudflare control and agent edge cases', () => {
         .sandboxes,
     ).toHaveLength(0)
   })
+
+  test('propagates exec output truncation flags in /v1/sandboxes/:id/exec NDJSON', async () => {
+    const harness = createMinimalControlHarness()
+    const created = await harness.request('/v1/sandboxes', { image: 'node' })
+    const { id } = (await created.json()) as { id: string }
+
+    harness.backend.exec = async () => ({
+      code: 0,
+      stdout: 'cut-out',
+      stderr: 'full-err',
+      stdoutTruncated: true,
+      stderrTruncated: false,
+      timedOut: false,
+      killed: false,
+      durationMs: 4,
+    })
+
+    const res = await harness.request(`/v1/sandboxes/${id}/exec`, {
+      command: ['sh', '-c', 'echo cut-out'],
+    })
+    expect(res.status).toBe(StatusCodes.OK)
+    const events = (await res.text())
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as { type: string; truncated?: boolean })
+    expect(events.find((e) => e.type === 'stdout')?.truncated).toBe(true)
+    expect(events.find((e) => e.type === 'stderr')?.truncated).toBe(false)
+  })
+
+  test('forwards expected generation to runtime.restore and rejects stale generations', async () => {
+    const received: Array<{ id: string; snap: string; gen?: number }> = []
+    let currentGen = 2
+    const backend = new CloudflareContainerBackend({
+      declaredImages: () => ({ default: 'node:24' }),
+      instance: (id) => ({
+        readRecord: async () => ({
+          id,
+          generation: currentGen,
+          state: 'running',
+          backend: { engine: 'cloudflare', rootless: true },
+          isolation: 'container',
+          guarantees: CLOUDFLARE_CAPABILITIES.guarantees,
+        }),
+        startWithGeneration: async () => {
+          throw new Error('unused')
+        },
+        endpoint: async () => {
+          throw new Error('unused')
+        },
+        waitForPorts: async () => undefined,
+        signal: async () => undefined,
+        sleep: async () => undefined,
+        wake: async () => {
+          throw new Error('unused')
+        },
+        destroy: async () => undefined,
+        exec: async () => {
+          throw new Error('unused')
+        },
+        setInactivityTimeout: async () => undefined,
+        restore: async (sbId, snapId, gen) => {
+          received.push({ id: sbId, snap: snapId, gen })
+        },
+      }),
+    })
+
+    await expect(backend.restore('sb-1', 'snap-9', 1)).rejects.toThrow(/fenced/)
+    expect(received).toHaveLength(0)
+
+    await backend.restore('sb-1', 'snap-9', 2)
+    expect(received).toEqual([{ id: 'sb-1', snap: 'snap-9', gen: 2 }])
+
+    currentGen = 3
+    await expect(backend.restore('sb-1', 'snap-9', 2)).rejects.toThrow(/fenced/)
+  })
 })

@@ -163,6 +163,8 @@ export type ContainerExecResult = {
   code: number | null
   stdout: string
   stderr: string
+  stdoutTruncated?: boolean
+  stderrTruncated?: boolean
   timedOut: boolean
   killed: boolean
   durationMs: number

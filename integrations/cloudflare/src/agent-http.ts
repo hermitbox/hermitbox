@@ -199,8 +199,10 @@ export class ProcessRegistry {
           durationMs: res.durationMs,
           killed: res.killed,
           timedOut: res.timedOut,
-          stdoutTruncated: entry.stdoutTruncated,
-          stderrTruncated: entry.stderrTruncated,
+          stdoutTruncated:
+            entry.stdoutTruncated || Boolean(res.stdoutTruncated),
+          stderrTruncated:
+            entry.stderrTruncated || Boolean(res.stderrTruncated),
         }
         entry.output = { stdout: res.stdout, stderr: res.stderr }
         entry.view = { id, pid, running: false, result }
