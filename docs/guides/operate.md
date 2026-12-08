@@ -238,17 +238,41 @@ reuse.
 Nodes renew automatically before expiry. An expired or lost identity requires an operator token
 naming its existing node id, via `POST /fleet/v1/tokens` with region and node, then the usual join
 line. That re-enrolls the same node without discarding its placements. A failed re-enrollment
-restores the prior identity where possible; inspect its journal. Replacing a compromised fleet
-CA cuts nodes off until each re-enrolls under the new CA; dual CA trust is not implemented.
+restores the prior identity where possible; inspect its journal.
+
+To rotate the fleet CA with zero downtime:
+
+1. Publish the successor CA: keep `HERMITBOX_CA_CERT` and `HERMITBOX_CA_KEY` on the old CA, set
+   `HERMITBOX_CA_TRUST_BUNDLE` to the replacement ML-DSA-65 CA certificate (and optional
+   `HERMITBOX_CA_OVERLAP_UNTIL`), and restart control. Control serves `/fleet/v1/ca.pem` with both
+   CAs and sets `renew: true` on `ca-trust-set` nodes whose bundle digest differs so every node
+   adopts `[old, new]` while still trusting the old CA.
+2. Switch issuing CA: once nodes hold the overlap bundle, set `HERMITBOX_CA_CERT` and
+   `HERMITBOX_CA_KEY` to the new CA and set `HERMITBOX_CA_TRUST_BUNDLE` to the old CA with an RFC
+   3339 `HERMITBOX_CA_OVERLAP_UNTIL`. Nodes already trust the new CA, beat with their old-CA leaf
+   certificates, receive `renew: true`, and rotate onto certificates issued by the new CA.
+3. Drop the retired CA: once `HERMITBOX_CA_OVERLAP_UNTIL` passes (or `HERMITBOX_CA_TRUST_BUNDLE`
+   is cleared), control stops trusting the old CA automatically and triggers renewal for nodes whose
+   bundle still includes it so every node converges to `[new]`. If a CA private key is compromised
+   rather than planned for rotation, omit it from `HERMITBOX_CA_TRUST_BUNDLE` and re-enroll nodes
+   directly.
 
 Deploy the daemon, control, edge and clients from one release.
 
 Every signature a release carries (`hermitboxd.sig`, the join bootstrap's, the host bundles' and
 the server asset manifests') is ML-DSA-65 (FIPS 204). `release.yml` makes them with Bun
-(`control/tools/release-sign.ts`), since the runners' OpenSSL has no ML-DSA. The key is the
-`release` environment's `HERMITBOXD_RELEASE_KEY`: an ML-DSA-65 PKCS#8 private key, in the seed form
-or the seed-and-expanded form `openssl genpkey` writes, whose public half is in
-`deploy/release-keys.pem`, or the release stops.
+(`control/tools/release-sign.ts`), since the runners' OpenSSL has no ML-DSA. `deploy/release-keys.pem`
+names each public key's `id` and `role` (`active` for routine releases via `HERMITBOXD_RELEASE_KEY`,
+and `recovery` kept offline until an active key is replaced). `control/tools/release-sign.ts` refuses
+routine signing with a `recovery`-role key unless `--recovery` is explicitly passed.
+
+To roll the active release key over in an orderly release, add the new `active` key block to
+`deploy/release-keys.pem` at least one release before switching `HERMITBOXD_RELEASE_KEY` to it, and
+drop the retired key block at least one release after every active installer/daemon has upgraded. If
+the active key is lost or compromised, sign the replacement release (adding the new `active` key in
+`deploy/release-keys.pem`) offline with the `recovery` key and `--recovery`, and install disconnected
+hosts manually with `--from-dir` or verified `hermitbox-server-assets-linux-<arch>.sha256` + `.sig`
+files before resuming normal rollouts.
 
 Control serves the signed daemon release to enrolled nodes; one healthy node per region upgrades
 at a time. A node keeps `hermitboxd.prev` and rolls back if its new daemon cannot reconcile and get

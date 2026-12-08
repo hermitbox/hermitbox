@@ -107,13 +107,14 @@ function enrolled(
   options: RegistryOptions,
   nodeId: string,
   issued: { server: Issued; client: Issued },
+  caBundlePem = ca.pem,
 ): EnrollResponse {
   return {
     nodeId,
     deploymentId: options.deployment,
     serverCertPem: issued.server.certPem,
     clientCertPem: issued.client.certPem,
-    caPem: ca.pem,
+    caPem: caBundlePem,
     allowedClients: [controlPlaneName(options.deployment)],
     heartbeatSeconds: options.heartbeatSeconds,
   }
@@ -124,6 +125,7 @@ export async function enroll(
   ca: FleetCa,
   options: RegistryOptions,
   request: EnrollRequest,
+  caBundlePem = ca.pem,
 ): Promise<EnrollResponse> {
   if (
     typeof request?.token !== 'string' ||
@@ -158,8 +160,9 @@ export async function enroll(
     )
     if (token === null) throw invalidToken()
     if (token.used_at !== null)
-      return enrollAgain(t, ca, options, token, request)
-    if (token.node_id !== null) return reenroll(t, ca, options, token, request)
+      return enrollAgain(t, ca, options, token, request, caBundlePem)
+    if (token.node_id !== null)
+      return reenroll(t, ca, options, token, request, caBundlePem)
     const id = randomUUID()
     const issued = await ca
       .issueForNode(request.csrPem, id, options.deployment, options.certDays)
@@ -205,7 +208,7 @@ export async function enroll(
           data: { with: twins.map((r) => r.id) },
         })
     }
-    return enrolled(ca, options, id, issued)
+    return enrolled(ca, options, id, issued, caBundlePem)
   })
 }
 
@@ -222,6 +225,7 @@ async function enrollAgain(
   options: RegistryOptions,
   token: { id: string; used_by: string | null; used_key_sha256: string | null },
   request: EnrollRequest,
+  caBundlePem = ca.pem,
 ): Promise<EnrollResponse> {
   let key: string | null
   try {
@@ -250,7 +254,7 @@ async function enrollAgain(
       version: request.facts.daemonVersion,
     },
   })
-  return enrolled(ca, options, node.id, issued)
+  return enrolled(ca, options, node.id, issued, caBundlePem)
 }
 
 /**
@@ -265,6 +269,7 @@ async function reenroll(
   options: RegistryOptions,
   token: { id: string; node_id: string | null },
   request: EnrollRequest,
+  caBundlePem = ca.pem,
 ): Promise<EnrollResponse> {
   const facts = request.facts
   const node = await getNode(t, token.node_id ?? '', true)
@@ -303,5 +308,5 @@ async function reenroll(
         node.machine_id_sha256 === facts.machineIdSha256,
     },
   })
-  return enrolled(ca, options, node.id, issued)
+  return enrolled(ca, options, node.id, issued, caBundlePem)
 }

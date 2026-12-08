@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-/** Mount credentials are sealed at the control storage owner and delivered only over the scoped
- * agent transport. Neither sandbox specs, operation records nor mount listings contain them. */
+/** Mount credentials are sealed in versioned AES-256-GCM envelopes at the control storage owner
+ * and delivered only over the scoped agent transport. Neither sandbox specs, operation records nor
+ * mount listings contain them. */
 import {
   createCipheriv,
   createDecipheriv,
@@ -15,53 +16,168 @@ import { SECOND_MS } from './durations.ts'
 import { fetchAgent } from './managed-api.ts'
 import { agentSchema } from './node-contract.ts'
 import { SandboxError } from './sandboxes.ts'
+import { type SecretKey, UnreadableSecrets } from './sealed-secrets.ts'
 import { one, rows } from './sql.ts'
 
 export const mountSchema = agentSchema('MountSpec')
 export type MountSpec =
   import('../../sdk/typescript/src/generated/agent.ts').components['schemas']['MountSpec']
+
+const VERSION = 1
+const ALGORITHM = 'A256GCM'
+const PURPOSE = 'hermitbox-mounts'
+/** AES-256 takes a 32-byte key; GCM a 96-bit nonce and a full 128-bit tag (NIST SP 800-38D). */
+const KEY_BYTES = 32
+const NONCE_BYTES = 12
+const TAG_BYTES = 16
+const DERIVED_KEY_ID = 'mounts'
+
+export interface SealedMounts {
+  v: typeof VERSION
+  alg: typeof ALGORITHM
+  kid: string
+  iv: string
+  /** Ciphertext then tag, base64url. */
+  data: string
+}
+
+function deriveMountKey(sealKey: string): Buffer {
+  if (sealKey.length < KEY_BYTES)
+    throw new SandboxError(
+      'unsupported',
+      'Mount credential sealing is not configured',
+    )
+  return createHash('sha256')
+    .update(`${PURPOSE}-v${VERSION}\0`)
+    .update(sealKey)
+    .digest()
+}
+
 export class NativeMounts {
+  readonly #ring: ReadonlyMap<string, Buffer>
+  readonly #sealing: SecretKey | null
+  readonly #legacyKey: Buffer | null
+
   constructor(
     private db: Db,
-    private sealKey: string,
+    keys: string | readonly SecretKey[],
     private readonly agentSocket?: string,
-  ) {}
-  private key() {
-    if (this.sealKey.length < 32)
+    legacySealKey?: string,
+  ) {
+    if (typeof keys === 'string') {
+      const key = keys.length >= KEY_BYTES ? deriveMountKey(keys) : null
+      this.#sealing = key ? { id: DERIVED_KEY_ID, key } : null
+      this.#ring = key ? new Map([[DERIVED_KEY_ID, key]]) : new Map()
+      const fallback = legacySealKey ?? keys
+      this.#legacyKey =
+        fallback.length >= KEY_BYTES ? deriveMountKey(fallback) : key
+    } else {
+      this.#sealing = keys[0] ?? null
+      this.#ring = new Map(keys.map((entry) => [entry.id, entry.key]))
+      this.#legacyKey =
+        legacySealKey && legacySealKey.length >= KEY_BYTES
+          ? deriveMountKey(legacySealKey)
+          : null
+    }
+  }
+  static #aad(kid: string, id: string, project: string) {
+    return Buffer.from(
+      JSON.stringify([PURPOSE, VERSION, ALGORITHM, kid, id, project]),
+    )
+  }
+  seal(id: string, project: string, specs: MountSpec[]) {
+    if (!this.#sealing)
       throw new SandboxError(
         'unsupported',
         'Mount credential sealing is not configured',
       )
-    return createHash('sha256')
-      .update('hermitbox-mounts-v1\0')
-      .update(this.sealKey)
-      .digest()
-  }
-  seal(id: string, project: string, specs: MountSpec[]) {
-    // AES-GCM uses the NIST-recommended 96-bit nonce and a full 128-bit authentication tag.
-    const nonce = randomBytes(12),
-      cipher = createCipheriv('aes-256-gcm', this.key(), nonce)
-    cipher.setAAD(Buffer.from(JSON.stringify([id, project])))
-    const ciphertext = Buffer.concat([
+    const { id: kid, key } = this.#sealing,
+      iv = randomBytes(NONCE_BYTES),
+      cipher = createCipheriv('aes-256-gcm', key, iv, {
+        authTagLength: TAG_BYTES,
+      })
+    cipher.setAAD(NativeMounts.#aad(kid, id, project))
+    const data = Buffer.concat([
       cipher.update(JSON.stringify(specs)),
       cipher.final(),
+      cipher.getAuthTag(),
     ])
-    return Buffer.concat([nonce, cipher.getAuthTag(), ciphertext]).toString(
-      'base64',
-    )
+    const envelope: SealedMounts = {
+      v: VERSION,
+      alg: ALGORITHM,
+      kid,
+      iv: iv.toString('base64url'),
+      data: data.toString('base64url'),
+    }
+    return JSON.stringify(envelope)
   }
   open(id: string, project: string, sealed: string): MountSpec[] {
-    const data = Buffer.from(sealed, 'base64'),
-      decipher = createDecipheriv(
-        'aes-256-gcm',
-        this.key(),
-        data.subarray(0, 12),
+    if (sealed.trimStart().startsWith('{')) {
+      let envelope: Partial<SealedMounts>
+      try {
+        envelope = JSON.parse(sealed) as Partial<SealedMounts>
+      } catch {
+        throw new UnreadableSecrets('Sealed mount credentials are malformed')
+      }
+      const key =
+        typeof envelope.kid === 'string'
+          ? this.#ring.get(envelope.kid)
+          : undefined
+      if (
+        envelope.v !== VERSION ||
+        envelope.alg !== ALGORITHM ||
+        !key ||
+        typeof envelope.kid !== 'string' ||
+        typeof envelope.iv !== 'string' ||
+        typeof envelope.data !== 'string'
       )
+        throw new UnreadableSecrets(
+          'Sealed mount credentials use an unknown format, algorithm or key',
+        )
+      try {
+        const raw = Buffer.from(envelope.data, 'base64url')
+        if (raw.length < TAG_BYTES)
+          throw new UnreadableSecrets('Truncated mount credential ciphertext')
+        const decipher = createDecipheriv(
+          'aes-256-gcm',
+          key,
+          Buffer.from(envelope.iv, 'base64url'),
+          { authTagLength: TAG_BYTES },
+        )
+        decipher.setAAD(NativeMounts.#aad(envelope.kid, id, project))
+        decipher.setAuthTag(raw.subarray(raw.length - TAG_BYTES))
+        return JSON.parse(
+          Buffer.concat([
+            decipher.update(raw.subarray(0, raw.length - TAG_BYTES)),
+            decipher.final(),
+          ]).toString(),
+        ) as MountSpec[]
+      } catch (error) {
+        if (error instanceof UnreadableSecrets) throw error
+        throw new UnreadableSecrets(
+          'Sealed mount credentials do not open for this record',
+        )
+      }
+    }
+    if (!this.#legacyKey)
+      throw new SandboxError(
+        'unsupported',
+        'Mount credential sealing is not configured',
+      )
+    const data = Buffer.from(sealed, 'base64')
+    if (data.length < NONCE_BYTES + TAG_BYTES)
+      throw new UnreadableSecrets('Truncated mount credential ciphertext')
+    const decipher = createDecipheriv(
+      'aes-256-gcm',
+      this.#legacyKey,
+      data.subarray(0, NONCE_BYTES),
+      { authTagLength: TAG_BYTES },
+    )
     decipher.setAAD(Buffer.from(JSON.stringify([id, project])))
-    decipher.setAuthTag(data.subarray(12, 28))
+    decipher.setAuthTag(data.subarray(NONCE_BYTES, NONCE_BYTES + TAG_BYTES))
     return JSON.parse(
       Buffer.concat([
-        decipher.update(data.subarray(28)),
+        decipher.update(data.subarray(NONCE_BYTES + TAG_BYTES)),
         decipher.final(),
       ]).toString(),
     ) as MountSpec[]

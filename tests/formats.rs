@@ -211,6 +211,7 @@ fn a_fleet_identity_after_renewals() {
         allowed_clients: vec!["control-plane.staging.fleet".into()],
         enrolled_at: "2026-09-12T14:03:27.665190042Z".into(),
         generation: 2,
+        ca_generation: 0,
     };
     pinned("node.json", Form::File, &identity);
 }

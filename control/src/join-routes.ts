@@ -32,6 +32,7 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { Hono } from 'hono'
 import { StatusCodes } from 'http-status-codes'
+import releaseKeysPem from '../../deploy/release-keys.pem' with { type: 'text' }
 import nodeSchema from '../../openapi/node-writes.openapi.json' with {
   type: 'json',
 }
@@ -41,7 +42,10 @@ import {
   bootstrapOffer,
   joinBootstrapScript,
 } from './join-bootstrap.ts'
-import { RELEASE_SIGNATURE_BYTES } from './release-signature.ts'
+import {
+  RELEASE_SIGNATURE_BYTES,
+  verifyReleaseKey,
+} from './release-signature.ts'
 import type { UpgradeOffer } from './wire.ts'
 
 async function readOptionalFile(path: string): Promise<Buffer | null> {
@@ -92,16 +96,32 @@ export async function hermitboxdRelease(
       `fleet: ${bin} --version printed no version, so no node is offered it`,
     )
   if (version === undefined) return null
+  const sha256 = createHash('sha256').update(binary).digest('hex')
   const signature = await signatureOf(bin)
+  const matched =
+    signature === null
+      ? null
+      : verifyReleaseKey(
+          releaseKeysPem,
+          Buffer.from(`hermitboxd release\n${version}\n${sha256}\n`),
+          Buffer.from(signature, 'hex'),
+        )
   return {
     version,
-    sha256: createHash('sha256').update(binary).digest('hex'),
+    sha256,
     ...(signature === null ? {} : { signature }),
+    ...(matched === null
+      ? {}
+      : {
+          keyId: matched.id,
+          algorithm: matched.algorithm,
+          role: matched.role,
+        }),
   }
 }
 
 export function joinRoutes(options: {
-  caPem: string
+  caPem: string | (() => string)
   hermitboxdBin: string
   agentBin?: string
   /** A detached signature file carries no signing authority; the host independently verifies it. */
@@ -165,9 +185,13 @@ curl -fsS --cacert "$ca" "$url/fleet/v1/blocklyd.sha256" -o "$dir/hermitboxd.sha
     )
 
   app.get('/fleet/v1/ca.pem', (c) =>
-    c.body(options.caPem, StatusCodes.OK, {
-      'content-type': 'application/x-pem-file',
-    }),
+    c.body(
+      typeof options.caPem === 'function' ? options.caPem() : options.caPem,
+      StatusCodes.OK,
+      {
+        'content-type': 'application/x-pem-file',
+      },
+    ),
   )
   app.get('/fleet/v1/join.sh', (c) =>
     c.body(script, StatusCodes.OK, { 'content-type': 'text/x-shellscript' }),

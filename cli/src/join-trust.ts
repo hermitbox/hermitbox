@@ -5,10 +5,15 @@ import {
   type BootstrapOffer,
   bootstrapStatement,
 } from '../../control/src/join-bootstrap.ts'
-import { JOIN_TOKEN_PREFIX } from '../../control/src/join-token.ts'
 import {
+  JOIN_TOKEN_HASH_ALG,
+  JOIN_TOKEN_PREFIX,
+  JOIN_TOKEN_VERSION,
+} from '../../control/src/join-token.ts'
+import {
+  RELEASE_KEY_TYPE,
   RELEASE_SIGNATURE_BYTES,
-  signedByReleaseKey,
+  verifyReleaseKey,
 } from '../../control/src/release-signature.ts'
 import {
   compareReleaseVersion,
@@ -23,7 +28,7 @@ export function joinTarget(token: string) {
     !/^[A-Za-z0-9_-]+$/.test(token.slice(JOIN_TOKEN_PREFIX.length))
   )
     throw new Error('Invalid join token')
-  let payload: { u?: unknown; h?: unknown }
+  let payload: { v?: unknown; alg?: unknown; u?: unknown; h?: unknown }
   try {
     payload = JSON.parse(
       Buffer.from(
@@ -34,6 +39,12 @@ export function joinTarget(token: string) {
   } catch {
     throw new Error('Invalid join token')
   }
+  if (payload.v !== undefined && payload.v !== JOIN_TOKEN_VERSION)
+    throw new Error(`Unsupported join token version: ${String(payload.v)}`)
+  if (payload.alg !== undefined && payload.alg !== JOIN_TOKEN_HASH_ALG)
+    throw new Error(
+      `Unsupported join token CA hash algorithm: ${String(payload.alg)}`,
+    )
   if (
     typeof payload.u !== 'string' ||
     typeof payload.h !== 'string' ||
@@ -70,11 +81,35 @@ export function verifyBootstrapOffer(
     throw new Error('Invalid bootstrap version')
   if (compareReleaseVersion(offer.version, HERMITBOX_VERSION) < 0)
     throw new Error('Bootstrap release is older than this CLI')
+  if (
+    offer.minInstallerVersion !== undefined &&
+    offer.minInstallerVersion !== null
+  ) {
+    if (!isReleaseVersion(offer.minInstallerVersion))
+      throw new Error('Invalid bootstrap minimum installer version')
+    if (compareReleaseVersion(HERMITBOX_VERSION, offer.minInstallerVersion) < 0)
+      throw new Error(
+        `Bootstrap requires installer version ${offer.minInstallerVersion} or newer`,
+      )
+  }
+  if (
+    offer.algorithm !== undefined &&
+    offer.algorithm !== null &&
+    offer.algorithm !== RELEASE_KEY_TYPE
+  )
+    throw new Error(
+      `Unsupported bootstrap signature algorithm ${offer.algorithm}`,
+    )
   const statement = Buffer.from(bootstrapStatement(offer.version, offer.sha256))
-  const valid = signedByReleaseKey(
+  const valid = verifyReleaseKey(
     trustedKeys,
     statement,
     Buffer.from(offer.signature, 'hex'),
+    {
+      ...(offer.keyId != null ? { keyId: offer.keyId } : {}),
+      ...(offer.algorithm != null ? { algorithm: offer.algorithm } : {}),
+      ...(offer.role != null ? { role: offer.role } : {}),
+    },
   )
   if (!valid)
     throw new Error('Bootstrap signature is not from a trusted release key')

@@ -8,11 +8,11 @@ import { isIP } from 'node:net'
 import { migrate } from 'drizzle-orm/node-postgres/migrator'
 import { FleetStore } from './archive-transport.ts'
 import { Autoscale } from './autoscale.ts'
-import { controlPlaneName, FleetCa } from './ca.ts'
+import { CaTrustSet, controlPlaneName, FleetCa } from './ca.ts'
 import { type ControlConfig, loadConfig } from './config.ts'
 import { ControlMetrics } from './control-metrics.ts'
 import { createDb, createPool, migrationsFolder } from './database.ts'
-import { DAY_MS, MINUTE_MS } from './durations.ts'
+import { DAY_MS, MAX_TIMEOUT_MS, MINUTE_MS } from './durations.ts'
 import { edgeApi } from './edge-api.ts'
 import { EdgeService } from './edge-service.ts'
 import { HERMITBOX_VERSION } from './generated/release.ts'
@@ -62,14 +62,19 @@ export async function startControl(
   if (config.bootstrapKey)
     await bootstrapKey(db, config.project, config.bootstrapKey)
   const ca = await FleetCa.fromPem(config.caCert, config.caKey)
-  const clientIdentity = await ca.identity(
+  const caTrust = CaTrustSet.from(
+    ca,
+    config.caTrustBundle,
+    config.caOverlapUntil,
+  )
+  let clientIdentity = await ca.identity(
     controlPlaneName(config.deployment),
     'client',
     2,
   )
   const tracing = new RequestTracing(config.tracesEndpoint)
   const nodes = new NodeClient(
-    { ...clientIdentity, caPem: ca.pem },
+    { ...clientIdentity, caPem: caTrust.trustedPems() },
     config.deployment,
     () => tracing.headers(),
   )
@@ -134,6 +139,7 @@ export async function startControl(
   const endpoint = await startNodeEndpoint({
     db,
     ca,
+    caTrust,
     registry: {
       deployment: config.deployment,
       heartbeatSeconds: config.heartbeatSeconds,
@@ -150,6 +156,13 @@ export async function startControl(
     agentBin: config.agentBin,
     upgrades: config.upgrades,
   })
+  const joinPoint = {
+    url: config.joinUrl,
+    get caPem() {
+      return caTrust.bundlePem()
+    },
+    deployment: config.deployment,
+  }
   const operator = createOperatorApi({
     db,
     tracing,
@@ -159,7 +172,7 @@ export async function startControl(
     token: config.operatorToken,
     relocate: (id) => sandboxes.relocate(id),
     endpointStats: endpoint.stats,
-    join: { url: config.joinUrl, caPem: ca.pem, deployment: config.deployment },
+    join: joinPoint,
     regions: [...new Set(['default', ...Object.values(config.regionMap)])],
     unit: config.unit,
   })
@@ -172,7 +185,7 @@ export async function startControl(
     db,
     sandboxes,
     providers,
-    { url: config.joinUrl, caPem: ca.pem, deployment: config.deployment },
+    joinPoint,
     config.providerSealKey,
     config.providerImages,
   )
@@ -207,6 +220,7 @@ export async function startControl(
     domain: config.publicDomain,
     edgePortRange: config.edgePortRange,
     repoImage: config.repoImage,
+    secretKeys: config.secretKeys,
     webhookSealKey: config.providerSealKey,
     webhookAllowHosts: config.webhookAllowHosts,
   })
@@ -282,7 +296,10 @@ export async function startControl(
   }, MINUTE_MS)
   const rotation = setInterval(() => {
     ca.identity(controlPlaneName(config.deployment), 'client', 2)
-      .then((identity) => nodes.rotate({ ...identity, caPem: ca.pem }))
+      .then((identity) => {
+        clientIdentity = identity
+        nodes.rotate({ ...identity, caPem: caTrust.trustedPems() })
+      })
       .catch((error) =>
         console.error(
           'client certificate renewal failed',
@@ -290,6 +307,20 @@ export async function startControl(
         ),
       )
   }, DAY_MS)
+  let overlapTimer: ReturnType<typeof setTimeout> | undefined
+  const scheduleOverlapExpiry = () => {
+    const waitMs = caTrust.nextExpiryMs()
+    if (waitMs === null) return
+    overlapTimer = setTimeout(
+      () => {
+        nodes.rotate({ ...clientIdentity, caPem: caTrust.trustedPems() })
+        scheduleOverlapExpiry()
+      },
+      Math.min(Math.max(waitMs, 1), MAX_TIMEOUT_MS),
+    )
+    overlapTimer.unref()
+  }
+  scheduleOverlapExpiry()
   return {
     db,
     runtime,
@@ -301,12 +332,14 @@ export async function startControl(
     storeLease,
     nodes,
     ca,
+    caTrust,
     config,
     operatorUrl: server.url.toString(),
     apiUrl: publicServer.url.toString(),
     stop: async () => {
       clearInterval(upkeep)
       clearInterval(rotation)
+      clearTimeout(overlapTimer)
       await hosts.settle()
       unwatch()
       server.stop(true)

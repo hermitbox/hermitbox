@@ -71,7 +71,7 @@ export interface CallOptions {
 }
 
 export interface ClientIdentity {
-  caPem: string
+  caPem: string | readonly string[]
   certPem: string
   keyPem: string
 }
@@ -139,7 +139,7 @@ export class NodeClient {
 
   static #agentFor(identity: ClientIdentity): https.Agent {
     return new https.Agent({
-      ca: identity.caPem,
+      ca: identity.caPem as string | string[],
       cert: identity.certPem,
       key: identity.keyPem,
       keepAlive: true,

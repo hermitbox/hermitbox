@@ -71,36 +71,117 @@ fn certified_key(cert: &Path, key: &Path) -> Result<CertifiedKey, TlsSetupError>
         .map_err(|e| TlsSetupError::Rustls(format!("{}: {e}", cert.display())))
 }
 
+/// The API's client-CA verifier, replaceable while serving: a rotated trust bundle applies to
+/// new handshakes, while already-open connections keep the verification they started with.
+#[derive(Debug)]
+pub struct ReloadableClientVerifier(std::sync::RwLock<Arc<dyn ClientCertVerifier>>);
+
+impl ReloadableClientVerifier {
+    pub(crate) fn load(client_ca: &Path) -> Result<Self, TlsSetupError> {
+        Ok(Self(std::sync::RwLock::new(verifier_from_path(client_ca)?)))
+    }
+
+    /// Switches to the client CA bundle in `client_ca`, once every certificate loads cleanly.
+    pub(crate) fn replace(&self, client_ca: &Path) -> Result<(), TlsSetupError> {
+        let next = verifier_from_path(client_ca)?;
+        *self.0.write().unwrap() = next;
+        Ok(())
+    }
+}
+
+impl ClientCertVerifier for ReloadableClientVerifier {
+    fn offer_client_auth(&self) -> bool {
+        self.0.read().unwrap().offer_client_auth()
+    }
+
+    fn client_auth_mandatory(&self) -> bool {
+        self.0.read().unwrap().client_auth_mandatory()
+    }
+
+    fn root_hint_subjects(&self) -> &[DistinguishedName] {
+        // Omitting CA hints avoids borrowing across the RwLock guard and is valid in TLS 1.3
+        // (RFC 8446 section 4.2.4); fleet clients present their sole configured certificate.
+        &[]
+    }
+
+    fn verify_client_cert(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        intermediates: &[CertificateDer<'_>],
+        now: UnixTime,
+    ) -> Result<ClientCertVerified, rustls::Error> {
+        let verifier = self.0.read().unwrap().clone();
+        verifier.verify_client_cert(end_entity, intermediates, now)
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        let verifier = self.0.read().unwrap().clone();
+        verifier.verify_tls12_signature(message, cert, dss)
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        let verifier = self.0.read().unwrap().clone();
+        verifier.verify_tls13_signature(message, cert, dss)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.0.read().unwrap().supported_verify_schemes()
+    }
+
+    fn requires_raw_public_keys(&self) -> bool {
+        self.0.read().unwrap().requires_raw_public_keys()
+    }
+}
+
+fn verifier_from_path(client_ca: &Path) -> Result<Arc<dyn ClientCertVerifier>, TlsSetupError> {
+    let mut roots = RootCertStore::empty();
+    for ca in load_certs(client_ca)? {
+        roots
+            .add(ca)
+            .map_err(|e| TlsSetupError::Rustls(e.to_string()))?;
+    }
+    client_verifier(roots, provider())
+}
+
 /// TLS 1.3 only, client certificates required, no early data (0-RTT is replayable).
 pub fn server_config(tls: &TlsConfig) -> Result<Arc<rustls::ServerConfig>, TlsSetupError> {
     Ok(reloadable_server_config(tls)?.0)
 }
 
-/// `server_config`, with a handle that replaces its certificate (fleet mode renews it).
-pub fn reloadable_server_config(
-    tls: &TlsConfig,
-) -> Result<(Arc<rustls::ServerConfig>, Arc<ServerCert>), TlsSetupError> {
+/// Handles for live-reloading the API's server certificate and trusted client CAs.
+pub type ReloadableServerConfig = (
+    Arc<rustls::ServerConfig>,
+    Arc<ServerCert>,
+    Arc<ReloadableClientVerifier>,
+);
+
+/// `server_config`, with handles that replace its own certificate and trusted client CAs.
+pub fn reloadable_server_config(tls: &TlsConfig) -> Result<ReloadableServerConfig, TlsSetupError> {
     let provider = provider();
     let cert = Arc::new(ServerCert::load(&tls.cert, &tls.key)?);
-    let mut roots = RootCertStore::empty();
-    for ca in load_certs(&tls.client_ca)? {
-        roots
-            .add(ca)
-            .map_err(|e| TlsSetupError::Rustls(e.to_string()))?;
-    }
-    let verifier = client_verifier(roots, provider.clone())?;
+    let verifier = Arc::new(ReloadableClientVerifier::load(&tls.client_ca)?);
     let mut config = rustls::ServerConfig::builder_with_provider(provider)
         .with_protocol_versions(&[&rustls::version::TLS13])
         .map_err(|e| TlsSetupError::Rustls(e.to_string()))?
-        .with_client_cert_verifier(verifier)
+        .with_client_cert_verifier(verifier.clone())
         .with_cert_resolver(cert.clone());
     config.alpn_protocols = vec![b"http/1.1".to_vec()];
     config.max_early_data_size = 0;
-    Ok((Arc::new(config), cert))
+    Ok((Arc::new(config), cert, verifier))
 }
 
 /// Who may connect: a client certificate from `roots` that states clientAuth.
-fn client_verifier(
+pub(crate) fn client_verifier(
     roots: RootCertStore,
     provider: Arc<rustls::crypto::CryptoProvider>,
 ) -> Result<Arc<dyn ClientCertVerifier>, TlsSetupError> {
@@ -214,6 +295,7 @@ mod tests {
         KeyUsagePurpose,
     };
     use rustls::crypto::aws_lc_rs::{self, kx_group};
+    use rustls::server::danger::ClientCertVerifier;
     use rustls::{ClientConfig, ClientConnection, NamedGroup, ServerConnection};
     use rustls_pki_types::pem::PemObject;
     use rustls_pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
@@ -444,6 +526,72 @@ mod tests {
         assert!(
             drive_handshake(&mut client, &mut server).is_err(),
             "TLS 1.2 client must be refused"
+        );
+    }
+
+    #[test]
+    fn reloadable_client_verifier_rotates_and_retires_cas() {
+        let dir = tempfile::tempdir().unwrap();
+        let ca1 = certs::authority("ca-1").unwrap();
+        let ca2 = certs::authority("ca-2").unwrap();
+        let (leaf1_pem, _) = certs::leaf(
+            &ca1,
+            &["client-1.test".to_owned()],
+            &[],
+            certs::Role::Client,
+        )
+        .unwrap();
+        let (leaf2_pem, _) = certs::leaf(
+            &ca2,
+            &["client-2.test".to_owned()],
+            &[],
+            certs::Role::Client,
+        )
+        .unwrap();
+        let leaf1 = CertificateDer::from_pem_slice(leaf1_pem.as_bytes()).unwrap();
+        let leaf2 = CertificateDer::from_pem_slice(leaf2_pem.as_bytes()).unwrap();
+
+        let ca_path = dir.path().join("ca.pem");
+        std::fs::write(&ca_path, &ca1.pem).unwrap();
+        let verifier = super::ReloadableClientVerifier::load(&ca_path).unwrap();
+        assert!(
+            verifier
+                .verify_client_cert(&leaf1, &[], UnixTime::now())
+                .is_ok()
+        );
+        assert!(
+            verifier
+                .verify_client_cert(&leaf2, &[], UnixTime::now())
+                .is_err()
+        );
+
+        // Overlap bundle accepts both CAs.
+        let overlap = format!("{}\n{}", ca1.pem.trim_end(), ca2.pem);
+        std::fs::write(&ca_path, overlap).unwrap();
+        verifier.replace(&ca_path).unwrap();
+        assert!(
+            verifier
+                .verify_client_cert(&leaf1, &[], UnixTime::now())
+                .is_ok()
+        );
+        assert!(
+            verifier
+                .verify_client_cert(&leaf2, &[], UnixTime::now())
+                .is_ok()
+        );
+
+        // Retiring ca1 refuses leaf1 while keeping leaf2 valid.
+        std::fs::write(&ca_path, &ca2.pem).unwrap();
+        verifier.replace(&ca_path).unwrap();
+        assert!(
+            verifier
+                .verify_client_cert(&leaf1, &[], UnixTime::now())
+                .is_err()
+        );
+        assert!(
+            verifier
+                .verify_client_cert(&leaf2, &[], UnixTime::now())
+                .is_ok()
         );
     }
 }

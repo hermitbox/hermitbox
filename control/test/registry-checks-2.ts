@@ -7,6 +7,9 @@
 import 'reflect-metadata'
 import { expect, setSystemTime, test } from 'bun:test'
 import { sql } from 'drizzle-orm'
+import nodeWritesSchema from '../../openapi/node-writes.openapi.json' with {
+  type: 'json',
+}
 import { pemSha256 } from '../src/ca.ts'
 import { DAY_MS } from '../src/durations.ts'
 import { THRESHOLDS } from '../src/health.ts'
@@ -16,6 +19,7 @@ import {
   drain,
   endpointSeen,
   enroll,
+  heartbeat,
   holdsMemory,
   listeningSeconds,
   nodeSummaries,
@@ -415,5 +419,62 @@ export function registerRegistry2(ctx: typeof registryContext) {
         { sessionId: 'z', seq: 99 },
       ),
     ).toBe('duplicate')
+  })
+  test('heartbeat sets renew when caPolicy reports an outdated issuer or bundle hash', async () => {
+    const a = await enrollNode(ctx.db, ctx.ca, 'ca-migration')
+    const caTrustSetFeature =
+      nodeWritesSchema['x-hermitbox-fleet'].caTrustSetFeature
+    const oldHash = 'a'.repeat(64)
+    const newHash = 'b'.repeat(64)
+
+    const withFeature = (seq: number, caSha256: string) =>
+      beat(a, 's', seq, [], {
+        features: [caTrustSetFeature],
+        caSha256,
+      })
+
+    // Converged: issued by current CA and matching expected bundle hash.
+    const converged = await heartbeat(
+      ctx.db,
+      registryOptions(),
+      a.id,
+      a.sha,
+      withFeature(1, newHash),
+      { issuedByCurrentCa: true, expectedCaSha256: newHash },
+    )
+    expect(converged.renew).toBeUndefined()
+
+    // Mismatched caSha256 prompts renewal for nodes advertising ca-trust-set.
+    const staleBundle = await heartbeat(
+      ctx.db,
+      registryOptions(),
+      a.id,
+      a.sha,
+      withFeature(2, oldHash),
+      { issuedByCurrentCa: true, expectedCaSha256: newHash },
+    )
+    expect(staleBundle.renew).toBe(true)
+
+    // Matching bundle hash but still issued by old CA also prompts renewal.
+    const staleIssuer = await heartbeat(
+      ctx.db,
+      registryOptions(),
+      a.id,
+      a.sha,
+      withFeature(3, newHash),
+      { issuedByCurrentCa: false, expectedCaSha256: newHash },
+    )
+    expect(staleIssuer.renew).toBe(true)
+
+    // Legacy node without ca-trust-set does not trigger CA migration renewal.
+    const legacy = await heartbeat(
+      ctx.db,
+      registryOptions(),
+      a.id,
+      a.sha,
+      beat(a, 's', 4, [], { features: [], caSha256: oldHash }),
+      { issuedByCurrentCa: false, expectedCaSha256: newHash },
+    )
+    expect(legacy.renew).toBeUndefined()
   })
 }

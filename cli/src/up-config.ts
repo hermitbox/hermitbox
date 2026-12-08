@@ -34,6 +34,7 @@ export async function configurations(
       HERMITBOX_CA_CERT: ca.certPem.replaceAll('\n', '\\n'),
       HERMITBOX_CA_KEY: ca.keyPem.replaceAll('\n', '\\n'),
       HERMITBOX_OPERATOR_TOKEN: secret(),
+      HERMITBOX_PROVIDER_SEAL_KEY: secret(),
       HERMITBOX_EDGE_TOKEN: secret(),
       HERMITBOX_BOOTSTRAP_API_KEY: `hermitbox_${randomBytes(32).toString('base64url')}`,
       HERMITBOX_API_LISTEN: '127.0.0.1:8082',

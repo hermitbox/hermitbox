@@ -19,7 +19,7 @@ use tracing::{error, info, warn};
 /// How often a tier that has not yet said whether it starts a spec's processes is asked again.
 const SPEC_PROCESSES_RETRY: Duration = Duration::from_secs(30);
 
-use hermitboxd::api::tls::ServerCert;
+use hermitboxd::api::tls::{ReloadableClientVerifier, ServerCert};
 use hermitboxd::api::{self, AppState};
 use hermitboxd::config::{Config, FleetConfig, Mode, TlsConfig};
 use hermitboxd::fleet::identity::{Credentials, Identity};
@@ -504,7 +504,7 @@ async fn serve(path: &Path) -> anyhow::Result<()> {
         Mode::Standalone(tls) => (None, tls.clone()),
     };
     let config = Arc::new(config);
-    let (tls, server_cert) =
+    let (tls, server_cert, client_ca) =
         api::tls::reloadable_server_config(&tls_material).context("loading TLS material")?;
 
     if !config.store_lease.enabled {
@@ -580,6 +580,7 @@ async fn serve(path: &Path) -> anyhow::Result<()> {
             &manager,
             identity,
             server_cert,
+            client_ca,
             fleet,
             &backstop,
             &cancel,
@@ -668,11 +669,13 @@ fn start_fleet(
     manager: &Arc<Manager>,
     identity: Identity,
     server_cert: Arc<ServerCert>,
+    client_ca: Arc<ReloadableClientVerifier>,
     fleet: &FleetConfig,
     backstop: &Backstop,
     cancel: &CancellationToken,
 ) -> anyhow::Result<FleetTasks> {
-    let credentials = Credentials::new(identity, server_cert).context("the node's identity")?;
+    let credentials =
+        Credentials::new(identity, server_cert, client_ca).context("the node's identity")?;
     let upgrader = Arc::new(Upgrader::new(
         &manager.config.state_dir,
         &fleet.url,

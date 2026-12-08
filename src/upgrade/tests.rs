@@ -193,6 +193,11 @@ fn signed(key: &trust::TestKey, version: &str, sha256: &str) -> UpgradeOffer {
         version: version.into(),
         sha256: sha256.into(),
         signature: Some(trust::test_signature(key, version, sha256)),
+        key_id: None,
+        algorithm: None,
+        role: None,
+        platform: None,
+        min_installer_version: None,
     }
 }
 

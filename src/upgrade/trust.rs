@@ -26,6 +26,8 @@
 //! and the old one goes a release after. Every key is ML-DSA-65, so no signature a node takes can
 //! be forged by a quantum computer, and a key of any other algorithm is refused by name.
 
+use std::collections::HashSet;
+
 use ml_dsa::pkcs8::der::Decode;
 use ml_dsa::pkcs8::der::oid::db::DB;
 use ml_dsa::pkcs8::spki::AssociatedAlgorithmIdentifier;
@@ -33,16 +35,77 @@ use ml_dsa::pkcs8::{SubjectPublicKeyInfoRef, spki};
 use ml_dsa::{MlDsa65, Signature, Verifier, VerifyingKey};
 use rustls_pki_types::SubjectPublicKeyInfoDer;
 use rustls_pki_types::pem::PemObject;
+use sha2::{Digest, Sha256};
 
 use crate::protocol::wire::UpgradeOffer;
 
 /// The public keys a release may be signed by, as `openssl pkey -pubout` and Bun's
 /// `KeyObject.export({ type: 'spki', format: 'pem' })` write them.
 const RELEASE_KEYS: &str = include_str!("../../deploy/release-keys.pem");
+const RELEASE_KEY_ALGORITHM: &str = "ml-dsa-65";
+const PEM_BEGIN: &str = "-----BEGIN PUBLIC KEY-----";
+const PEM_END: &str = "-----END PUBLIC KEY-----";
+
+/// Role declared for a release key in `deploy/release-keys.pem`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ReleaseKeyRole {
+    Active,
+    Recovery,
+}
+
+impl ReleaseKeyRole {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Active => "active",
+            Self::Recovery => "recovery",
+        }
+    }
+}
+
+/// One parsed release verifying key with its ID and role.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ReleaseKey {
+    pub(crate) id: String,
+    pub(crate) role: ReleaseKeyRole,
+    pub(crate) key: VerifyingKey<MlDsa65>,
+}
 
 /// The keys a node takes a release's signature from.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct ReleaseKeys(Vec<VerifyingKey<MlDsa65>>);
+pub(crate) struct ReleaseKeys(Vec<ReleaseKey>);
+
+fn parse_preamble(preamble: &str, spki: &[u8]) -> Result<(String, ReleaseKeyRole), String> {
+    let mut id: Option<String> = None;
+    let mut role: Option<ReleaseKeyRole> = None;
+    for raw in preamble.lines() {
+        let line = raw.trim();
+        if let Some(value) = line.strip_prefix("id:") {
+            if id.is_some() {
+                return Err("release key block repeats id header".into());
+            }
+            let value = value.trim();
+            if value.is_empty() {
+                return Err("release key id header cannot be empty".into());
+            }
+            id = Some(value.to_owned());
+        } else if let Some(value) = line.strip_prefix("role:") {
+            if role.is_some() {
+                return Err("release key block repeats role header".into());
+            }
+            let parsed = match value.trim() {
+                "active" => ReleaseKeyRole::Active,
+                "recovery" => ReleaseKeyRole::Recovery,
+                other => return Err(format!("invalid release key role '{other}'")),
+            };
+            role = Some(parsed);
+        }
+    }
+    let id = id.unwrap_or_else(|| {
+        let digest = hex::encode(Sha256::digest(spki));
+        digest[..16].to_owned()
+    });
+    Ok((id, role.unwrap_or(ReleaseKeyRole::Active)))
+}
 
 impl ReleaseKeys {
     /// The release keys compiled in; none, so that no upgrade is taken, if the file holds none
@@ -65,7 +128,16 @@ impl ReleaseKeys {
                 .map_err(|e| e.to_string())
                 .and_then(|pem| Self::from_pem(&pem))
             {
-                Ok(test) => keys.0.extend(test.0),
+                Ok(test) => {
+                    let existing: HashSet<String> =
+                        keys.0.iter().map(|entry| entry.id.clone()).collect();
+                    for mut entry in test.0 {
+                        if existing.contains(&entry.id) {
+                            entry.id = format!("test-{}", entry.id);
+                        }
+                        keys.0.push(entry);
+                    }
+                }
                 Err(e) => {
                     tracing::warn!(error = %e, path = %path.display(), "HERMITBOXD_TEST_RELEASE_KEY taken as no key")
                 }
@@ -76,10 +148,30 @@ impl ReleaseKeys {
 
     /// Every PUBLIC KEY in `pem`, each of which must be an ML-DSA-65 one.
     pub(crate) fn from_pem(pem: &[u8]) -> Result<Self, String> {
+        let text = std::str::from_utf8(pem).map_err(|e| format!("not UTF-8 PEM: {e}"))?;
         let mut keys = Vec::new();
-        for spki in SubjectPublicKeyInfoDer::pem_slice_iter(pem) {
-            let spki = spki.map_err(|e| format!("not a PEM PUBLIC KEY: {e}"))?;
-            keys.push(ml_dsa_65(&spki)?);
+        let mut seen_ids = HashSet::new();
+        let mut cursor = 0usize;
+        while let Some(rel_start) = text[cursor..].find(PEM_BEGIN) {
+            let start = cursor + rel_start;
+            let preamble = &text[cursor..start];
+            let Some(rel_end) = text[start..].find(PEM_END) else {
+                return Err("unterminated PUBLIC KEY block".into());
+            };
+            let end = start + rel_end + PEM_END.len();
+            cursor = end;
+            let block = &text[start..end];
+            let mut parsed = SubjectPublicKeyInfoDer::pem_slice_iter(block.as_bytes());
+            let spki = parsed
+                .next()
+                .ok_or_else(|| "no PUBLIC KEY".to_owned())?
+                .map_err(|e| format!("not a PEM PUBLIC KEY: {e}"))?;
+            let key = ml_dsa_65(&spki)?;
+            let (id, role) = parse_preamble(preamble, spki.as_ref())?;
+            if !seen_ids.insert(id.clone()) {
+                return Err(format!("duplicate release key id '{id}'"));
+            }
+            keys.push(ReleaseKey { id, role, key });
         }
         if keys.is_empty() {
             return Err("no PUBLIC KEY".into());
@@ -87,18 +179,21 @@ impl ReleaseKeys {
         Ok(Self(keys))
     }
 
-    /// Whether `signature`, in hex, is one of these keys' over `statement`: ML-DSA-65's
-    /// pure signature with an empty context, as Bun's `crypto.sign(null, …)` makes one.
-    fn signed(&self, statement: &str, signature: &str) -> bool {
-        let Ok(signature) = hex::decode(signature) else {
-            return false;
-        };
-        let Ok(signature) = Signature::<MlDsa65>::try_from(signature.as_slice()) else {
-            return false;
-        };
-        self.0
-            .iter()
-            .any(|key| key.verify(statement.as_bytes(), &signature).is_ok())
+    /// Returns the trusted release key whose signature verifies `statement`.
+    pub(crate) fn verify_signed(
+        &self,
+        statement: &str,
+        signature: &str,
+        expected_id: Option<&str>,
+        expected_role: Option<&str>,
+    ) -> Option<&ReleaseKey> {
+        let signature = hex::decode(signature).ok()?;
+        let signature = Signature::<MlDsa65>::try_from(signature.as_slice()).ok()?;
+        self.0.iter().find(|entry| {
+            expected_id.is_none_or(|id| entry.id == id)
+                && expected_role.is_none_or(|role| entry.role.as_str() == role)
+                && entry.key.verify(statement.as_bytes(), &signature).is_ok()
+        })
     }
 }
 
@@ -139,22 +234,64 @@ fn parse_release_version(version: &str) -> Option<semver::Version> {
     parsed.build.is_empty().then_some(parsed)
 }
 
+fn platform_matches(platform: &str) -> bool {
+    match std::env::consts::ARCH {
+        "x86_64" => matches!(platform, "x86_64" | "linux-x86_64" | "linux-x64"),
+        "aarch64" => matches!(platform, "aarch64" | "linux-aarch64" | "linux-arm64"),
+        other => platform == other || platform == format!("linux-{other}"),
+    }
+}
+
 /// Whether a node that runs `from` installs `offer`: signed by one of `keys`, and not older than
 /// `from`. Says why not.
 pub(crate) fn check(offer: &UpgradeOffer, from: &str, keys: &ReleaseKeys) -> Result<(), String> {
     let to = &offer.version;
-    match (parse_release_version(to), parse_release_version(from)) {
+    let running = match (parse_release_version(to), parse_release_version(from)) {
         (Some(offered), Some(running)) if offered < running => {
             return Err(format!(
                 "hermitboxd {to} is older than the {from} this node runs, and a node never goes back"
             ));
         }
-        (Some(_), Some(_)) => {}
+        (Some(_), Some(running)) => running,
         _ => {
             return Err(format!(
                 "hermitboxd {to} can't be told apart from the {from} this node runs as newer or older"
             ));
         }
+    };
+    if let Some(floor) = offer.min_installer_version.as_deref() {
+        let Some(floor_version) = parse_release_version(floor) else {
+            return Err(format!(
+                "the offer of hermitboxd {to} has an invalid minInstallerVersion '{floor}'"
+            ));
+        };
+        if running < floor_version {
+            return Err(format!(
+                "hermitboxd {to} requires node version {floor} or newer (running {from})"
+            ));
+        }
+    }
+    if let Some(platform) = offer.platform.as_deref()
+        && !platform_matches(platform)
+    {
+        return Err(format!(
+            "the offer of hermitboxd {to} is for platform '{platform}', not {}",
+            std::env::consts::ARCH
+        ));
+    }
+    if let Some(alg) = offer.algorithm.as_deref()
+        && alg != RELEASE_KEY_ALGORITHM
+    {
+        return Err(format!(
+            "the offer of hermitboxd {to} specifies unsupported signature algorithm '{alg}'"
+        ));
+    }
+    if let Some(role) = offer.role.as_deref()
+        && !matches!(role, "active" | "recovery")
+    {
+        return Err(format!(
+            "the offer of hermitboxd {to} specifies invalid key role '{role}'"
+        ));
     }
     let Some(signature) = offer.signature.as_deref() else {
         return Err(format!(
@@ -166,11 +303,23 @@ pub(crate) fn check(offer: &UpgradeOffer, from: &str, keys: &ReleaseKeys) -> Res
             "the offer of hermitboxd {to} names no sha256, so it wasn't installed"
         ));
     };
-    if !keys.signed(&statement, signature) {
+    let Some(matched) = keys.verify_signed(
+        &statement,
+        signature,
+        offer.key_id.as_deref(),
+        offer.role.as_deref(),
+    ) else {
         return Err(format!(
             "the offer's signature isn't a hermitboxd release key's for {to} with sha256 {}, so it wasn't installed",
             offer.sha256
         ));
+    };
+    if matched.role == ReleaseKeyRole::Recovery {
+        tracing::warn!(
+            key_id = %matched.id,
+            version = %to,
+            "upgrade offer verified by recovery release key"
+        );
     }
     Ok(())
 }
@@ -233,6 +382,11 @@ mod tests {
             version: version.into(),
             sha256: sha256.into(),
             signature,
+            key_id: None,
+            algorithm: None,
+            role: None,
+            platform: None,
+            min_installer_version: None,
         }
     }
 
@@ -240,6 +394,10 @@ mod tests {
     fn the_release_keys_are_ml_dsa_65_keys() {
         let compiled = ReleaseKeys::from_pem(RELEASE_KEYS.as_bytes()).unwrap();
         assert_eq!(compiled.0.len(), 2, "the release key and the recovery key");
+        assert_eq!(compiled.0[0].id, "release-2026-ml-dsa-65");
+        assert_eq!(compiled.0[0].role, ReleaseKeyRole::Active);
+        assert_eq!(compiled.0[1].id, "recovery-2026-ml-dsa-65");
+        assert_eq!(compiled.0[1].role, ReleaseKeyRole::Recovery);
         assert!(ReleaseKeys::ours().0.starts_with(&compiled.0));
     }
 
@@ -254,9 +412,34 @@ mod tests {
             test_public_pem(&next)
         );
         let keys = ReleaseKeys::from_pem(both.as_bytes()).unwrap();
-        assert_eq!(keys.0, [key.verifying_key(), next.verifying_key()]);
+        assert_eq!(
+            keys.0.iter().map(|e| &e.key).collect::<Vec<_>>(),
+            vec![&key.verifying_key(), &next.verifying_key()]
+        );
+
+        let labeled = format!(
+            "id: rel-1\nrole: active\n{}id: rec-1\nrole: recovery\n{}",
+            test_public_pem(&key),
+            test_public_pem(&next)
+        );
+        let parsed = ReleaseKeys::from_pem(labeled.as_bytes()).unwrap();
+        assert_eq!(parsed.0[0].id, "rel-1");
+        assert_eq!(parsed.0[0].role, ReleaseKeyRole::Active);
+        assert_eq!(parsed.0[1].id, "rec-1");
+        assert_eq!(parsed.0[1].role, ReleaseKeyRole::Recovery);
 
         let refused = |pem: &str| ReleaseKeys::from_pem(pem.as_bytes()).unwrap_err();
+        assert!(
+            refused(&format!(
+                "id: same\nrole: active\n{}id: same\nrole: recovery\n{}",
+                test_public_pem(&key),
+                test_public_pem(&next)
+            ))
+            .contains("duplicate release key id")
+        );
+        assert!(
+            refused(&format!("id: x\nrole: standby\n{}", test_public_pem(&key))).contains("role")
+        );
         let ed25519 = KeyPair::generate_for(&PKCS_ED25519)
             .unwrap()
             .public_key_pem();
@@ -315,6 +498,97 @@ mod tests {
             refused(offer("0.3.0\nx", &sha, Some(signed.clone()))).contains("can't be told apart")
         );
         assert!(refused(offer("0.3.0", "ab", Some(signed))).contains("names no sha256"));
+    }
+
+    #[test]
+    fn additive_offer_metadata_is_enforced_when_present() {
+        let active = test_seed::<MlDsa65>();
+        let recovery = test_seed::<MlDsa65>();
+        let keys = ReleaseKeys::from_pem(
+            format!(
+                "id: rel-k\nrole: active\n{}id: rec-k\nrole: recovery\n{}",
+                test_public_pem(&active),
+                test_public_pem(&recovery)
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+        let sha = "ab".repeat(32);
+        let sig = test_signature(&recovery, "0.4.0", &sha);
+        let valid = UpgradeOffer {
+            version: "0.4.0".into(),
+            sha256: sha.clone(),
+            signature: Some(sig.clone()),
+            key_id: Some("rec-k".into()),
+            algorithm: Some("ml-dsa-65".into()),
+            role: Some("recovery".into()),
+            platform: Some(std::env::consts::ARCH.into()),
+            min_installer_version: Some("0.2.0".into()),
+        };
+        check(&valid, "0.3.0", &keys).unwrap();
+        assert!(
+            check(
+                &UpgradeOffer {
+                    role: Some("active".into()),
+                    ..valid.clone()
+                },
+                "0.3.0",
+                &keys
+            )
+            .is_err()
+        );
+        assert!(
+            check(
+                &UpgradeOffer {
+                    key_id: Some("rel-k".into()),
+                    ..valid.clone()
+                },
+                "0.3.0",
+                &keys
+            )
+            .is_err()
+        );
+        assert!(
+            check(
+                &UpgradeOffer {
+                    algorithm: Some("ed25519".into()),
+                    ..valid.clone()
+                },
+                "0.3.0",
+                &keys
+            )
+            .unwrap_err()
+            .contains("unsupported signature algorithm")
+        );
+        assert!(
+            check(
+                &UpgradeOffer {
+                    min_installer_version: Some("0.3.5".into()),
+                    ..valid.clone()
+                },
+                "0.3.0",
+                &keys
+            )
+            .unwrap_err()
+            .contains("requires node version")
+        );
+        let wrong_arch = if std::env::consts::ARCH == "x86_64" {
+            "aarch64"
+        } else {
+            "x86_64"
+        };
+        assert!(
+            check(
+                &UpgradeOffer {
+                    platform: Some(wrong_arch.into()),
+                    ..valid
+                },
+                "0.3.0",
+                &keys
+            )
+            .unwrap_err()
+            .contains("is for platform")
+        );
     }
 
     #[test]

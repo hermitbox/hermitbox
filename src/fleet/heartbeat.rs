@@ -54,9 +54,13 @@ pub fn heartbeat_report(
     boot_id: Option<String>,
     seq: u64,
 ) -> HeartbeatRequest {
-    make_report(manager, node_id, session, boot_id, seq, None, 0).0
+    make_report(manager, node_id, session, boot_id, seq, None, 0, None).0
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "internal report builder carries each beat's state explicitly without a scratch struct"
+)]
 fn make_report(
     manager: &Manager,
     node_id: &NodeId,
@@ -65,6 +69,7 @@ fn make_report(
     seq: u64,
     upgrade_failed: Option<crate::protocol::wire::UpgradeFailure>,
     next_gateway: usize,
+    ca_sha256: Option<String>,
 ) -> (HeartbeatRequest, usize) {
     let workloads = workload_reports(manager);
     let issues = manager.host_issues();
@@ -82,6 +87,7 @@ fn make_report(
         workloads,
         issues,
         addresses: manager.addresses(),
+        ca_sha256,
         upgrade_failed,
     };
     let following_gateway = super::telemetry::attach(&mut request, next_gateway, |name| {
@@ -239,6 +245,7 @@ pub async fn run(
             seq,
             upgrader.failure(),
             next_gateway,
+            credentials.ca_sha256(),
         );
         let reported = Gist::of(&request.workloads);
         let timeout = interval

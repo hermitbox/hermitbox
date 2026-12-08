@@ -93,10 +93,10 @@ impl Node {
     /// hermitboxd serving under this identity, as `serve` sets it up: the API's TLS, and a
     /// heartbeat every second.
     async fn serve(&self, identity: Identity, cp: &ControlPlane) -> Serving {
-        let (api, certificate) =
+        let (api, certificate, client_ca) =
             hermitboxd::api::tls::reloadable_server_config(&identity.server_tls().unwrap())
                 .unwrap();
-        let credentials = Credentials::new(identity, certificate).unwrap();
+        let credentials = Credentials::new(identity, certificate, client_ca).unwrap();
         let manager = support::manager_on(self.dir.path(), Arc::new(FakeRuntime::new()), "");
         manager.reconcile(Records::FromDisk).await;
         let stop = CancellationToken::new();
@@ -165,6 +165,60 @@ impl Serving {
             .await
             .unwrap();
         tls.get_ref().1.peer_certificates().unwrap()[0].to_vec()
+    }
+
+    /// Attempts one TLS 1.3 mTLS round trip to the serving API config with a client cert from
+    /// `client_ca` and server trust roots from `server_roots_pem`, returning the presented server
+    /// certificate or any TLS handshake/rejection error.
+    async fn try_connect(
+        &self,
+        client_ca: &Ca,
+        server_roots_pem: &str,
+        name: &str,
+    ) -> anyhow::Result<Vec<u8>> {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let addr = listener.local_addr()?;
+        let acceptor = tokio_rustls::TlsAcceptor::from(self.api.clone());
+        let server_task = tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await?;
+            let mut tls = acceptor.accept(tcp).await?;
+            let _ = tls.write_all(b"ok").await;
+            let _ = tls.shutdown().await;
+            Ok::<_, std::io::Error>(())
+        });
+        let key = KeyPair::generate_for(hermitboxd::certs::FLEET_KEY_ALGORITHM)?;
+        let chain = vec![CertificateDer::from_pem_slice(
+            client_ca.issue(&key, support::CLIENT, false).as_bytes(),
+        )?];
+        let mut roots = rustls::RootCertStore::empty();
+        for cert in CertificateDer::pem_slice_iter(server_roots_pem.as_bytes()) {
+            roots.add(cert?)?;
+        }
+        let config = rustls::ClientConfig::builder_with_provider(hermitboxd::tls::provider())
+            .with_protocol_versions(&[&rustls::version::TLS13])?
+            .with_root_certificates(roots)
+            .with_client_auth_cert(
+                chain,
+                PrivateKeyDer::from_pem_slice(key.serialize_pem().as_bytes())?,
+            )?;
+        let tcp = tokio::net::TcpStream::connect(addr).await?;
+        let name = ServerName::try_from(name.to_owned())?;
+        let mut tls = tokio_rustls::TlsConnector::from(Arc::new(config))
+            .connect(name, tcp)
+            .await?;
+        let server_cert = tls
+            .get_ref()
+            .1
+            .peer_certificates()
+            .and_then(|c| c.first())
+            .map(|c| c.to_vec())
+            .ok_or_else(|| anyhow::anyhow!("missing server certificate"))?;
+        let mut buf = Vec::new();
+        tls.read_to_end(&mut buf).await?;
+        let _ = server_task.await;
+        anyhow::ensure!(buf == b"ok", "server rejected TLS client");
+        Ok(server_cert)
     }
 }
 
@@ -304,7 +358,7 @@ async fn an_answer_the_node_cant_serve_with_leaves_it_unenrolled_to_ask_again() 
     );
     // It does, with the same key and the token the first answer spent, and can serve.
     let identity = node.enroll().await.unwrap();
-    hermitboxd::api::tls::reloadable_server_config(&identity.server_tls().unwrap()).unwrap();
+    hermitboxd::api::tls::server_config(&identity.server_tls().unwrap()).unwrap();
     let asked = cp.enrollments();
     assert_eq!((asked.len(), &asked[0]), (2, &asked[1]));
 }
@@ -480,7 +534,7 @@ async fn a_renewal_that_fails_leaves_the_node_on_its_current_identity() {
         .unwrap()
         .expect("an identity");
     assert_eq!(identity.file.generation, 0);
-    hermitboxd::api::tls::reloadable_server_config(&identity.server_tls().unwrap()).unwrap();
+    hermitboxd::api::tls::server_config(&identity.server_tls().unwrap()).unwrap();
     identity.client_tls().unwrap();
 }
 
@@ -675,6 +729,7 @@ async fn a_pasted_token_is_all_a_host_needs_to_join() {
         allowed_clients: vec![support::CLIENT.into()],
         enrolled_at: "2026-10-06T00:00:00Z".into(),
         generation: 0,
+        ca_generation: 0,
     };
     let (server, client) = (
         cp.shared.ca.issue(&key, name, true),
@@ -815,4 +870,94 @@ async fn nothing_is_written_until_the_ca_and_the_address_are_certain() {
         "{:?}",
         config.inferred
     );
+}
+
+#[tokio::test]
+async fn three_phase_ca_rotation_over_live_mtls_keeps_service_up_and_retires_old_ca() {
+    let cp = ControlPlane::start().await;
+    let node = Node::new(&cp);
+    let enrolled = node.enroll().await.unwrap();
+    assert_eq!(enrolled.file.ca_generation, 0);
+    assert_eq!(enrolled.ca_cert_path(), node.identity_dir().join("ca.pem"));
+
+    let name = format!("{}.nodes.test.fleet", enrolled.node_id());
+    let serving = node.serve(enrolled, &cp).await;
+
+    let ca1 = cp.shared.ca.clone();
+    let ca2 = Arc::new(Ca::new("rotated fleet CA"));
+    let ca3 = Arc::new(Ca::new("stranger fleet CA"));
+
+    // Phase 0: CA1 only accepts CA1 client certs and refuses CA2.
+    serving.try_connect(&ca1, &ca1.pem, &name).await.unwrap();
+    assert!(serving.try_connect(&ca2, &ca1.pem, &name).await.is_err());
+
+    // Phase 1: Overlap [CA1, CA2] still issued by CA1 swaps API trust verifier live.
+    let overlap12 = format!("{}\n{}", ca1.pem.trim_end(), ca2.pem);
+    cp.rotate_ca(ca1.clone(), &overlap12, overlap12.clone());
+    serving.credentials.renew(&cp.url).await.unwrap();
+
+    let id1 = Identity::load(&node.config.state_dir).unwrap().unwrap();
+    assert_eq!((id1.file.generation, id1.file.ca_generation), (1, 1));
+    assert!(!node.identity_dir().join("ca.pem").exists());
+    assert!(node.identity_dir().join("ca-1.pem").exists());
+    let ca12_certs: Vec<CertificateDer<'static>> =
+        CertificateDer::pem_slice_iter(overlap12.as_bytes())
+            .map(Result::unwrap)
+            .collect();
+    assert_eq!(
+        id1.ca_sha256(),
+        Some(hermitboxd::fleet::identity::ca_bundle_sha256(&ca12_certs))
+    );
+    serving.try_connect(&ca1, &overlap12, &name).await.unwrap();
+    serving.try_connect(&ca2, &overlap12, &name).await.unwrap();
+
+    // Phase 2: Switch issuer to CA2 ([CA2, CA1]): canonical set hash unchanged -> ca_generation stays 1.
+    let overlap21 = format!("{}\n{}", ca2.pem.trim_end(), ca1.pem);
+    cp.rotate_ca(ca2.clone(), &overlap21, overlap21.clone());
+    serving.credentials.renew(&cp.url).await.unwrap();
+
+    let id2 = Identity::load(&node.config.state_dir).unwrap().unwrap();
+    assert_eq!((id2.file.generation, id2.file.ca_generation), (2, 1));
+    serving.try_connect(&ca1, &overlap21, &name).await.unwrap();
+    // New server cert verifies against CA2 alone.
+    serving.try_connect(&ca2, &ca2.pem, &name).await.unwrap();
+
+    // Negative check: disjoint CA3 bundle must be refused without changing identity files.
+    cp.rotate_ca(ca2.clone(), &overlap21, ca3.pem.clone());
+    let err = format!(
+        "{:#}",
+        serving
+            .credentials
+            .renew(&cp.url)
+            .await
+            .expect_err("disjoint CA bundle must be refused")
+    );
+    assert!(err.contains("disjoint CA bundle"), "{err}");
+    let after_refusal = Identity::load(&node.config.state_dir).unwrap().unwrap();
+    assert_eq!(
+        (
+            after_refusal.file.generation,
+            after_refusal.file.ca_generation
+        ),
+        (2, 1)
+    );
+
+    // Phase 3: Retire CA1 ([CA2] only) -> ca-2.pem replaces ca-1.pem and CA1 client certs fail TLS.
+    cp.rotate_ca(ca2.clone(), &ca2.pem, ca2.pem.clone());
+    serving.credentials.renew(&cp.url).await.unwrap();
+
+    let id3 = Identity::load(&node.config.state_dir).unwrap().unwrap();
+    assert_eq!((id3.file.generation, id3.file.ca_generation), (3, 2));
+    assert!(!node.identity_dir().join("ca-1.pem").exists());
+    assert!(node.identity_dir().join("ca-2.pem").exists());
+    assert!(serving.try_connect(&ca1, &ca2.pem, &name).await.is_err());
+    serving.try_connect(&ca2, &ca2.pem, &name).await.unwrap();
+
+    // Verify background heartbeat loop also succeeds against the CA2-only ControlPlane.
+    let final_client = certificate(&id3.client_cert_path());
+    cp.until("a heartbeat under the retired CA2 client cert", |s| {
+        s.beats.last().is_some_and(|c| *c == final_client)
+    })
+    .await;
+    serving.stop.cancel();
 }

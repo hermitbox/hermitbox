@@ -261,3 +261,141 @@ export function isClientCertFor(certDer: Buffer, name: string): boolean {
     eku.includes(x509.ExtendedKeyUsage.clientAuth)
   )
 }
+
+export interface TrustAnchor {
+  cert: x509.X509Certificate
+  nodeCert: NodeX509
+  pem: string
+  sha256: string
+}
+
+const CERT_BLOCK_RE =
+  /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g
+
+function parseAnchor(pemText: string): TrustAnchor {
+  const cert = new x509.X509Certificate(pemText)
+  if (
+    cert.publicKey.algorithm.name !== FLEET_CERT_ALGORITHM.name ||
+    cert.signatureAlgorithm.name !== FLEET_CERT_ALGORITHM.name
+  )
+    throw new Error(
+      'HERMITBOX_CA_TRUST_BUNDLE certificates must be ML-DSA-65 certificates',
+    )
+  const basic = cert.getExtension(x509.BasicConstraintsExtension)
+  if (!basic?.ca)
+    throw new Error(
+      'HERMITBOX_CA_TRUST_BUNDLE certificates must be CA certificates',
+    )
+  const canonicalPem = cert.toString('pem')
+  const nodeCert = new NodeX509(canonicalPem)
+  const sha256 = createHash('sha256').update(nodeCert.raw).digest('hex')
+  return { cert, nodeCert, pem: canonicalPem, sha256 }
+}
+
+/**
+ * The fleet's trusted CA set during normal operation and zero-downtime CA rotation: one issuing
+ * CA plus optional non-issuing overlap anchors bounded by `overlapUntil` and each CA's `notAfter`.
+ */
+export class CaTrustSet {
+  readonly issuing: FleetCa
+  readonly #issuingAnchor: TrustAnchor
+  readonly overlap: readonly TrustAnchor[]
+  readonly overlapUntil: Date | null
+
+  private constructor(
+    issuing: FleetCa,
+    issuingAnchor: TrustAnchor,
+    overlap: readonly TrustAnchor[],
+    overlapUntil: Date | null,
+  ) {
+    this.issuing = issuing
+    this.#issuingAnchor = issuingAnchor
+    this.overlap = overlap
+    this.overlapUntil = overlapUntil
+  }
+
+  static from(
+    issuing: FleetCa,
+    extraBundlePem?: string | null,
+    overlapUntil?: Date | null,
+  ): CaTrustSet {
+    const issuingAnchor = parseAnchor(issuing.pem)
+    const overlap: TrustAnchor[] = []
+    const seen = new Set([issuingAnchor.sha256])
+    const trimmed = extraBundlePem?.trim()
+    if (trimmed) {
+      const blocks = trimmed.match(CERT_BLOCK_RE) ?? []
+      if (blocks.length === 0)
+        throw new Error(
+          'HERMITBOX_CA_TRUST_BUNDLE holds no PEM CERTIFICATE block',
+        )
+      for (const block of blocks) {
+        const anchor = parseAnchor(block)
+        if (!seen.has(anchor.sha256)) {
+          seen.add(anchor.sha256)
+          overlap.push(anchor)
+        }
+      }
+    }
+    return new CaTrustSet(issuing, issuingAnchor, overlap, overlapUntil ?? null)
+  }
+
+  activeOverlap(now = new Date()): readonly TrustAnchor[] {
+    if (this.overlap.length === 0) return []
+    if (this.overlapUntil !== null && now >= this.overlapUntil) return []
+    return this.overlap.filter((anchor) => now < anchor.cert.notAfter)
+  }
+
+  trustedPems(now = new Date()): string[] {
+    return [
+      this.issuing.pem,
+      ...this.activeOverlap(now).map((anchor) => anchor.pem),
+    ]
+  }
+
+  bundlePem(now = new Date()): string {
+    const active = this.activeOverlap(now)
+    if (active.length === 0) return this.issuing.pem
+    return `${[this.issuing.pem, ...active.map((a) => a.pem)]
+      .map((p) => p.trimEnd())
+      .join('\n')}\n`
+  }
+
+  bundleSha256(now = new Date()): string {
+    const hashes = [
+      this.#issuingAnchor.sha256,
+      ...this.activeOverlap(now).map((anchor) => anchor.sha256),
+    ]
+    hashes.sort()
+    return createHash('sha256').update(hashes.join('\n')).digest('hex')
+  }
+
+  issuedByIssuing(certDer: Buffer): boolean {
+    const leaf = new NodeX509(certDer)
+    return (
+      leaf.checkIssued(this.#issuingAnchor.nodeCert) &&
+      leaf.verify(this.#issuingAnchor.nodeCert.publicKey)
+    )
+  }
+
+  isTrustedIssuer(certDer: Buffer, now = new Date()): boolean {
+    if (this.issuedByIssuing(certDer)) return true
+    const leaf = new NodeX509(certDer)
+    return this.activeOverlap(now).some(
+      (anchor) =>
+        leaf.checkIssued(anchor.nodeCert) &&
+        leaf.verify(anchor.nodeCert.publicKey),
+    )
+  }
+
+  nextExpiryMs(now = new Date()): number | null {
+    const active = this.activeOverlap(now)
+    if (active.length === 0) return null
+    const nowMs = now.getTime()
+    const limits = active.map((a) => a.cert.notAfter.getTime() - nowMs)
+    if (this.overlapUntil !== null)
+      limits.push(this.overlapUntil.getTime() - nowMs)
+    const positive = limits.filter((ms) => ms > 0)
+    return positive.length > 0 ? Math.min(...positive) : 0
+  }
+}

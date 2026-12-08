@@ -80,6 +80,7 @@ export function createPublicApi(options: {
   publicOrigin?: string
   managedApiTls?: boolean
   repoImage?: string
+  secretKeys?: readonly import('./sealed-secrets.ts').SecretKey[]
   webhookSealKey?: string
   webhookAllowHosts?: readonly string[]
   edgePortRange?: readonly [number, number]
@@ -97,7 +98,12 @@ export function createPublicApi(options: {
   )
   const agentSocket = options.managedApiTls ? MANAGED_API_SOCKET : undefined
   const agents = new Agents(boxes, nodes, domain, agentSocket)
-  const mounts = new NativeMounts(db, options.webhookSealKey ?? '', agentSocket)
+  const mounts = new NativeMounts(
+    db,
+    options.secretKeys ?? options.webhookSealKey ?? '',
+    agentSocket,
+    options.webhookSealKey,
+  )
   agents.initializeMounts = (id, project, credential) =>
     mounts.initialize(id, project, credential)
   model.mounts = mounts

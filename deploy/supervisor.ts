@@ -162,6 +162,9 @@ async function serve() {
     HERMITBOX_CA_CERT: values.caCert,
     HERMITBOX_CA_KEY: values.caKey,
     HERMITBOX_OPERATOR_TOKEN: values.operator,
+    ...(values.providerSealKey
+      ? { HERMITBOX_PROVIDER_SEAL_KEY: values.providerSealKey }
+      : {}),
     HERMITBOX_EDGE_TOKEN: values.edge,
     HERMITBOX_BOOTSTRAP_API_KEY:
       process.env.HERMITBOX_BOOTSTRAP_API_KEY || values.key,

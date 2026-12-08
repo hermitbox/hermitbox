@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 The Hermitbox Authors
 // SPDX-License-Identifier: AGPL-3.0-only
-// Generated from openapi/node-reads.openapi.json; sha256 9b06352727075d17505c23d49adeac1a2c8dc57f5062268e86786c8ec2352602.
+// Generated from openapi/node-reads.openapi.json; sha256 edd31c85006d8e35119c759d31b345d585d3c564782775088a7ea08be46a19bb.
 export type paths = Record<string, never>;
 export type webhooks = Record<string, never>;
 export interface components {
@@ -373,6 +373,16 @@ export interface components {
         };
         /** @description The hermitboxd the control plane wants the node to run, at `GET /fleet/v1/blocklyd`. */
         UpgradeOffer: {
+            /** @description Optional signature algorithm identifier; only `ml-dsa-65` is accepted. */
+            algorithm?: string | null;
+            /** @description Optional identifier of the key in deploy/release-keys.pem expected to verify this offer. */
+            keyId?: string | null;
+            /** @description Optional minimum installed daemon/installer SemVer required to apply this release. */
+            minInstallerVersion?: string | null;
+            /** @description Optional target host architecture/platform (for example `linux-x86_64` or `x86_64`). */
+            platform?: string | null;
+            /** @description Optional key role (`active` or `recovery`) expected for the signing key. */
+            role?: string | null;
             sha256: string;
             /**
              * @description The release's ML-DSA-65 (FIPS 204) signature of `version` and `sha256`, in hex: its

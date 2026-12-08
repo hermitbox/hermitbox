@@ -19,3 +19,6 @@ export const DAY_MS = 24 * HOUR_MS
 export const MINUTE_S = 60
 export const HOUR_S = 60 * MINUTE_S
 export const DAY_S = 24 * HOUR_S
+
+/** Node/Bun setTimeout accepts signed 32-bit delays (at most ~24.8 days). */
+export const MAX_TIMEOUT_MS = 2_147_483_647

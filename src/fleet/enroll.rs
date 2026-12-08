@@ -141,6 +141,7 @@ pub async fn ensure_identity(
         allowed_clients: response.allowed_clients.clone(),
         enrolled_at: crate::runtime::format_time(crate::clock::now()),
         generation: 0,
+        ca_generation: 0,
     };
     let identity = Identity::save(
         &config.state_dir,

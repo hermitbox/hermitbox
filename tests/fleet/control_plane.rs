@@ -98,6 +98,8 @@ pub(super) enum Renewal {
     OtherCa,
     /// A sandbox certificate for another key than the one asked for.
     WrongKey,
+    /// Issues leaves with `State::renewal_issuer` and answers with `State::renewal_ca_pem`.
+    Custom,
 }
 
 /// What the control plane holds, and what it was asked.
@@ -112,6 +114,7 @@ pub(super) struct State {
     /// Whether heartbeat answers ask the node to renew, and how its renewal is answered.
     pub(super) renew: bool,
     pub(super) renewal: Renewal,
+    pub(super) renewal_ca: Option<(Arc<Ca>, String)>,
     /// Every heartbeat: the client certificate it came with.
     pub(super) beats: Vec<Vec<u8>>,
     /// Every renewal asked for: the client certificate it came with, and the key its request was
@@ -120,8 +123,9 @@ pub(super) struct State {
 }
 
 pub(super) struct Shared {
-    pub(super) ca: Ca,
+    pub(super) ca: Arc<Ca>,
     pub(super) state: Mutex<State>,
+    pub(super) acceptor: Mutex<tokio_rustls::TlsAcceptor>,
 }
 
 pub(super) struct ControlPlane {
@@ -136,14 +140,16 @@ impl ControlPlane {
 
     /// One whose port refuses connections for `delay`, as an endpoint still coming up does.
     pub(super) async fn start_after(delay: Duration) -> Self {
+        let ca = Arc::new(Ca::new("test fleet CA"));
+        let acceptor = tokio_rustls::TlsAcceptor::from(endpoint_tls(&ca, &ca.pem));
         let shared = Arc::new(Shared {
-            ca: Ca::new("test fleet CA"),
+            ca,
             state: Mutex::default(),
+            acceptor: Mutex::new(acceptor),
         });
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let url = format!("https://{address}");
-        let acceptor = tokio_rustls::TlsAcceptor::from(endpoint_tls(&shared.ca));
         let serving = shared.clone();
         tokio::spawn(async move {
             let listener = if delay.is_zero() {
@@ -154,7 +160,8 @@ impl ControlPlane {
                 tokio::net::TcpListener::bind(address).await.unwrap()
             };
             while let Ok((tcp, _)) = listener.accept().await {
-                let (acceptor, shared) = (acceptor.clone(), serving.clone());
+                let acceptor = serving.acceptor.lock().unwrap().clone();
+                let shared = serving.clone();
                 tokio::spawn(async move {
                     let Ok(tls) = acceptor.accept(tcp).await else {
                         return;
@@ -220,6 +227,21 @@ impl ControlPlane {
         (state.renew, state.renewal) = (true, renewal);
     }
 
+    /// Switches the endpoint TLS config and custom renewal issuer/CA bundle cleanly at runtime.
+    pub(super) fn rotate_ca(
+        &self,
+        issuing: Arc<Ca>,
+        client_roots_pem: &str,
+        response_ca_pem: String,
+    ) {
+        *self.shared.acceptor.lock().unwrap() =
+            tokio_rustls::TlsAcceptor::from(endpoint_tls(&issuing, client_roots_pem));
+        let mut state = self.shared.state.lock().unwrap();
+        state.renewal = Renewal::Custom;
+        state.renewal_ca = Some((issuing, response_ca_pem));
+        state.renew = false;
+    }
+
     pub(super) fn beats(&self) -> Vec<Vec<u8>> {
         self.shared.state.lock().unwrap().beats.clone()
     }
@@ -244,17 +266,17 @@ impl ControlPlane {
     }
 }
 
-/// The endpoint's own TLS: a certificate for 127.0.0.1 from the fleet CA, and client certificates
-/// from it checked when one is presented (an enrollment presents none).
-fn endpoint_tls(ca: &Ca) -> Arc<rustls::ServerConfig> {
+/// The endpoint's own TLS: a certificate for 127.0.0.1 from `ca`, and client certificates
+/// trusted from `client_roots_pem` checked when one is presented (enrollment presents none).
+fn endpoint_tls(ca: &Ca, client_roots_pem: &str) -> Arc<rustls::ServerConfig> {
     let provider = hermitboxd::tls::provider();
     let key = KeyPair::generate_for(hermitboxd::certs::FLEET_KEY_ALGORITHM).unwrap();
     let chain =
         vec![CertificateDer::from_pem_slice(ca.issue(&key, "127.0.0.1", true).as_bytes()).unwrap()];
     let mut roots = rustls::RootCertStore::empty();
-    roots
-        .add(CertificateDer::from_pem_slice(ca.pem.as_bytes()).unwrap())
-        .unwrap();
+    for cert in CertificateDer::pem_slice_iter(client_roots_pem.as_bytes()) {
+        roots.add(cert.unwrap()).unwrap();
+    }
     let clients = rustls::server::WebPkiClientVerifier::builder_with_provider(
         Arc::new(roots),
         provider.clone(),
@@ -307,7 +329,17 @@ async fn answer(
         .to_bytes();
     match (path.as_str(), peer) {
         ("/fleet/v1/enroll", _) => enroll(&shared, serde_json::from_slice(&body).unwrap()).await,
-        ("/fleet/v1/ca.pem", _) => Ok(Response::new(Full::new(Bytes::from(shared.ca.pem.clone())))),
+        ("/fleet/v1/ca.pem", _) => {
+            let pem = shared
+                .state
+                .lock()
+                .unwrap()
+                .renewal_ca
+                .as_ref()
+                .map(|(_, pem)| pem.clone())
+                .unwrap_or_else(|| shared.ca.pem.clone());
+            Ok(Response::new(Full::new(Bytes::from(pem))))
+        }
         (path, None) if path.starts_with("/fleet/v1/nodes/") => {
             refused(StatusCode::UNAUTHORIZED, "certificate_required")
         }
@@ -420,21 +452,27 @@ async fn enroll(shared: &Shared, request: EnrollRequest) -> Answered {
 /// New certificates for the key in the request, asked for with the node's current certificate.
 fn renew(shared: &Shared, peer: Vec<u8>, request: RenewRequest) -> Answered {
     let key = verified_csr_key(&request.csr_pem);
-    let renewal = {
+    let (renewal, custom) = {
         let mut state = shared.state.lock().unwrap();
         state.renewals.push((peer, key.der_bytes().to_vec()));
-        state.renewal
+        (state.renewal, state.renewal_ca.clone())
     };
     let name = format!("{}.nodes.test.fleet", request.node_id);
-    let (server_cert_pem, ca_pem) = match renewal {
+    let (server_cert_pem, client_cert_pem, ca_pem) = match renewal {
         Renewal::Refuse => return refused(StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
-        Renewal::Issue => (shared.ca.issue(&key, &name, true), shared.ca.pem.clone()),
+        Renewal::Issue => (
+            shared.ca.issue(&key, &name, true),
+            shared.ca.issue(&key, &name, false),
+            shared.ca.pem.clone(),
+        ),
         Renewal::Crlf => (
             shared.ca.issue(&key, &name, true),
+            shared.ca.issue(&key, &name, false),
             shared.ca.pem.replace('\n', "\r\n"),
         ),
         Renewal::OtherCa => (
             shared.ca.issue(&key, &name, true),
+            shared.ca.issue(&key, &name, false),
             Ca::new("another CA").pem,
         ),
         Renewal::WrongKey => (
@@ -443,14 +481,23 @@ fn renew(shared: &Shared, peer: Vec<u8>, request: RenewRequest) -> Answered {
                 &name,
                 true,
             ),
+            shared.ca.issue(&key, &name, false),
             shared.ca.pem.clone(),
         ),
+        Renewal::Custom => {
+            let (issuer, ca_pem) = custom.expect("Renewal::Custom requires renewal_ca");
+            (
+                issuer.issue(&key, &name, true),
+                issuer.issue(&key, &name, false),
+                ca_pem,
+            )
+        }
     };
     json(
         StatusCode::OK,
         &RenewResponse {
             server_cert_pem,
-            client_cert_pem: shared.ca.issue(&key, &name, false),
+            client_cert_pem,
             ca_pem,
         },
     )

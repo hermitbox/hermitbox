@@ -28,9 +28,15 @@ import { StatusCodes } from 'http-status-codes'
 import nodeSchema from '../../openapi/node-writes.openapi.json' with {
   type: 'json',
 }
-import { endpointName, type FleetCa, isClientCertFor, nodeName } from './ca.ts'
+import {
+  CaTrustSet,
+  endpointName,
+  type FleetCa,
+  isClientCertFor,
+  nodeName,
+} from './ca.ts'
 import type { Db } from './database.ts'
-import { DAY_MS, SECOND_MS } from './durations.ts'
+import { DAY_MS, MAX_TIMEOUT_MS, SECOND_MS } from './durations.ts'
 import { hermitboxdRelease, joinRoutes } from './join-routes.ts'
 import {
   endpointSeen,
@@ -51,6 +57,7 @@ import type {
 export interface NodeEndpointOptions {
   db: Db
   ca: FleetCa
+  caTrust?: CaTrustSet
   registry: RegistryOptions
   listen: { host: string; port: number }
   /** The names and addresses nodes dial the endpoint by, for its certificate. */
@@ -83,7 +90,8 @@ function peerOf(
   incoming: HttpBindings['incoming'],
   nodeId: string,
   deployment: string,
-): string {
+  caTrust: CaTrustSet,
+): { sha256: string; issuedByCurrentCa: boolean } {
   const socket = incoming.socket as TLSSocket
   if (!socket.authorized)
     throw new Refused(
@@ -98,13 +106,22 @@ function peerOf(
       'certificate_required',
       'a client certificate is required',
     )
+  if (!caTrust.isTrustedIssuer(peer.raw))
+    throw new Refused(
+      StatusCodes.UNAUTHORIZED,
+      'certificate_required',
+      'a client certificate from an active fleet CA is required',
+    )
   if (!isClientCertFor(peer.raw, nodeName(nodeId, deployment)))
     throw new Refused(
       StatusCodes.FORBIDDEN,
       'wrong_identity',
       'the certificate is not this node’s client certificate',
     )
-  return createHash('sha256').update(peer.raw).digest('hex')
+  return {
+    sha256: createHash('sha256').update(peer.raw).digest('hex'),
+    issuedByCurrentCa: caTrust.issuedByIssuing(peer.raw),
+  }
 }
 
 export async function startNodeEndpoint(options: NodeEndpointOptions): Promise<{
@@ -113,6 +130,7 @@ export async function startNodeEndpoint(options: NodeEndpointOptions): Promise<{
   release: UpgradeOffer | null
 }> {
   const { db, ca } = options
+  const caTrust = options.caTrust ?? CaTrustSet.from(ca)
   // `hermitboxd upgrade` asks for it whether or not the rollout offers it.
   const hermitboxd = await hermitboxdRelease(options.hermitboxdBin)
   const release = options.upgrades ? hermitboxd : null
@@ -166,7 +184,7 @@ export async function startNodeEndpoint(options: NodeEndpointOptions): Promise<{
   app.route(
     '/',
     joinRoutes({
-      caPem: ca.pem,
+      caPem: () => caTrust.bundlePem(),
       hermitboxdBin: options.hermitboxdBin,
       agentBin: options.agentBin,
       bootstrapSignatureFile: options.bootstrapSignatureFile,
@@ -175,19 +193,31 @@ export async function startNodeEndpoint(options: NodeEndpointOptions): Promise<{
   )
 
   app.post('/fleet/v1/enroll', async (c) =>
-    c.json(await enroll(db, ca, registry, await body<EnrollRequest>(c))),
+    c.json(
+      await enroll(
+        db,
+        ca,
+        registry,
+        await body<EnrollRequest>(c),
+        caTrust.bundlePem(),
+      ),
+    ),
   )
 
   app.post('/fleet/v1/nodes/:id/heartbeat', async (c) => {
     const started = performance.now()
     const id = c.req.param('id')
-    const peer = peerOf(c.env.incoming, id, registry.deployment)
+    const peer = peerOf(c.env.incoming, id, registry.deployment, caTrust)
     const answer = await heartbeat(
       db,
       registry,
       id,
-      peer,
+      peer.sha256,
       await body<HeartbeatRequest>(c),
+      {
+        issuedByCurrentCa: peer.issuedByCurrentCa,
+        expectedCaSha256: caTrust.bundleSha256(),
+      },
     )
     const ms = performance.now() - started
     stats.heartbeats++
@@ -198,9 +228,17 @@ export async function startNodeEndpoint(options: NodeEndpointOptions): Promise<{
 
   app.post('/fleet/v1/nodes/:id/renew', async (c) => {
     const id = c.req.param('id')
-    const peer = peerOf(c.env.incoming, id, registry.deployment)
+    const peer = peerOf(c.env.incoming, id, registry.deployment, caTrust)
     return c.json(
-      await renew(db, ca, registry, id, peer, await body<RenewRequest>(c)),
+      await renew(
+        db,
+        ca,
+        registry,
+        id,
+        peer.sha256,
+        await body<RenewRequest>(c),
+        caTrust.bundlePem(),
+      ),
     )
   })
 
@@ -214,7 +252,7 @@ export async function startNodeEndpoint(options: NodeEndpointOptions): Promise<{
         ips: options.names.ips,
       },
     )
-  const first = await identity()
+  let currentIdentity = await identity()
   const connections = new Set<TLSSocket>()
   const http = createHttpServer(
     getRequestListener(app.fetch, { overrideGlobalObjects: false }),
@@ -223,9 +261,9 @@ export async function startNodeEndpoint(options: NodeEndpointOptions): Promise<{
   // handed to the HTTP parser preserves CA verification and the node's certificate identity.
   const server = createTlsServer(
     {
-      key: first.keyPem,
-      cert: first.certPem,
-      ca: [ca.pem],
+      key: currentIdentity.keyPem,
+      cert: currentIdentity.certPem,
+      ca: caTrust.trustedPems(),
       // Enrollment has no client certificate yet; heartbeats check theirs themselves.
       requestCert: true,
       rejectUnauthorized: false,
@@ -241,21 +279,43 @@ export async function startNodeEndpoint(options: NodeEndpointOptions): Promise<{
   // listen() returns before the port is bound. Whoever is told the endpoint listens may dial it at
   // once (a node joining right after a restart), and a port that can't be bound fails the start.
   if (!server.listening) await once(server, 'listening')
+  const refreshContext = () => {
+    server.setSecureContext({
+      key: currentIdentity.keyPem,
+      cert: currentIdentity.certPem,
+      ca: caTrust.trustedPems(),
+      ...FLEET_TLS,
+    })
+    for (const socket of connections) {
+      const peer = socket.getPeerCertificate(true)
+      if (peer?.raw && !caTrust.isTrustedIssuer(peer.raw)) socket.destroy()
+    }
+  }
   const renewal = setInterval(() => {
     identity()
-      .then((next) =>
-        server.setSecureContext({
-          key: next.keyPem,
-          cert: next.certPem,
-          ca: [ca.pem],
-          ...FLEET_TLS,
-        }),
-      )
+      .then((next) => {
+        currentIdentity = next
+        refreshContext()
+      })
       .catch((error) =>
         console.error('fleet: the node endpoint kept its certificate', error),
       )
   }, DAY_MS)
   renewal.unref()
+  let overlapTimer: ReturnType<typeof setTimeout> | undefined
+  const scheduleOverlapExpiry = () => {
+    const waitMs = caTrust.nextExpiryMs()
+    if (waitMs === null) return
+    overlapTimer = setTimeout(
+      () => {
+        refreshContext()
+        scheduleOverlapExpiry()
+      },
+      Math.min(Math.max(waitMs, 1), MAX_TIMEOUT_MS),
+    )
+    overlapTimer.unref()
+  }
+  scheduleOverlapExpiry()
 
   // While this process serves nodes, it says so, so a node's silence is held against it only then.
   const processId = `${hostname()}:${process.pid}:${randomBytes(4).toString('hex')}`
@@ -281,6 +341,7 @@ export async function startNodeEndpoint(options: NodeEndpointOptions): Promise<{
     }),
     stop: async () => {
       clearInterval(renewal)
+      clearTimeout(overlapTimer)
       clearInterval(presence)
       await new Promise<void>((resolve) => {
         server.close(() => resolve())

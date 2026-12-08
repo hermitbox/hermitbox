@@ -30,16 +30,22 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
-use rustls_pki_types::CertificateDer;
+use rustls::RootCertStore;
 use rustls_pki_types::pem::PemObject;
+use rustls_pki_types::{CertificateDer, UnixTime};
 use serde::{Deserialize, Serialize};
+use sha2::Digest;
 
-use crate::api::tls::ServerCert;
+use crate::api::tls::{ReloadableClientVerifier, ServerCert};
 use crate::config::TlsConfig;
 use crate::ids::NodeId;
 use crate::protocol::wire::FLEET_API;
 use crate::protocol::wire::{RenewRequest, RenewResponse};
 use crate::tls::{TlsSetupError, load_certs, load_key};
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -52,6 +58,9 @@ pub struct IdentityFile {
     /// Which key and certificates are current: 0 as enrolled, one more per renewal.
     #[serde(default)]
     pub generation: u32,
+    /// Which CA bundle is current: 0 (`ca.pem`) as enrolled, or `ca-{n}.pem` after CA rotation.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub ca_generation: u32,
 }
 
 #[derive(Clone, Debug)]
@@ -97,6 +106,18 @@ pub(crate) fn same_certificates(pem: &str, certs: &[CertificateDer<'_>]) -> bool
     let written: Result<Vec<CertificateDer<'_>>, _> =
         CertificateDer::pem_slice_iter(pem.as_bytes()).collect();
     written.is_ok_and(|written| !written.is_empty() && written == certs)
+}
+
+/// Canonical SHA-256 over the sorted lowercase hex SHA-256 fingerprints of DER certificates in a
+/// bundle, matching control's `CaTrustSet.bundleSha256` regardless of PEM formatting or order.
+pub fn ca_bundle_sha256(certs: &[CertificateDer<'_>]) -> String {
+    let mut hashes: Vec<String> = certs
+        .iter()
+        .map(|cert| hex::encode(sha2::Sha256::digest(cert.as_ref())))
+        .collect();
+    hashes.sort();
+    hashes.dedup();
+    hex::encode(sha2::Sha256::digest(hashes.join("\n").as_bytes()))
 }
 
 impl Identity {
@@ -198,16 +219,35 @@ impl Identity {
         self.named("client", "pem")
     }
 
+    pub fn ca_cert_path(&self) -> PathBuf {
+        match self.file.ca_generation {
+            0 => self.dir.join("ca.pem"),
+            n => self.dir.join(format!("ca-{n}.pem")),
+        }
+    }
+
+    /// Canonical SHA-256 over the sorted DER fingerprints in the active fleet CA bundle, matching
+    /// control's `CaTrustSet.bundleSha256`.
+    pub fn ca_sha256(&self) -> Option<String> {
+        let certs = load_certs(&self.ca_cert_path()).ok()?;
+        Some(ca_bundle_sha256(&certs))
+    }
+
     /// Stores a renewal as the next generation and switches to it. The old generation's files go
-    /// once the switch is on disk.
+    /// once the switch is on disk. When `ca_pem` is provided, writes `ca-{ca_generation}.pem` and
+    /// retires the previous CA bundle file atomically with `node.json`.
     pub(crate) fn renewed(
         &self,
         key_pem: &str,
         server_pem: &str,
         client_pem: &str,
+        ca_pem: Option<&str>,
     ) -> Result<Self, IdentityError> {
         let mut file = self.file.clone();
         file.generation = self.file.generation + 1;
+        if ca_pem.is_some() {
+            file.ca_generation = self.file.ca_generation + 1;
+        }
         let next = Self {
             file,
             dir: self.dir.clone(),
@@ -215,10 +255,20 @@ impl Identity {
         write_atomic(&next.key_path(), key_pem.as_bytes(), 0o600)?;
         write_atomic(&next.server_cert_path(), server_pem.as_bytes(), 0o644)?;
         write_atomic(&next.client_cert_path(), client_pem.as_bytes(), 0o644)?;
+        if let Some(ca_pem) = ca_pem {
+            write_atomic(&next.ca_cert_path(), ca_pem.as_bytes(), 0o644)?;
+        }
         // Usable before it becomes current, both certificates for the new key: a bad renewal
-        // leaves the current one alone.
-        next.server_tls()?;
-        next.client_tls()?;
+        // leaves the current one alone and removes the staging files.
+        if let Err(err) = next.server_tls().and_then(|_| next.client_tls()) {
+            let _ = fs::remove_file(next.key_path());
+            let _ = fs::remove_file(next.server_cert_path());
+            let _ = fs::remove_file(next.client_cert_path());
+            if ca_pem.is_some() {
+                let _ = fs::remove_file(next.ca_cert_path());
+            }
+            return Err(err);
+        }
         let json = serde_json::to_vec_pretty(&next.file).expect("serializes");
         write_atomic(&self.dir.join("node.json"), &json, 0o644)?;
         for old in [
@@ -227,6 +277,9 @@ impl Identity {
             self.client_cert_path(),
         ] {
             let _ = fs::remove_file(old);
+        }
+        if ca_pem.is_some() {
+            let _ = fs::remove_file(self.ca_cert_path());
         }
         Ok(next)
     }
@@ -237,7 +290,7 @@ impl Identity {
         let tls = TlsConfig {
             cert: self.server_cert_path(),
             key: self.key_path(),
-            client_ca: self.dir.join("ca.pem"),
+            client_ca: self.ca_cert_path(),
             allowed_clients: self.file.allowed_clients.clone(),
         };
         ServerCert::load(&tls.cert, &tls.key)?;
@@ -248,7 +301,7 @@ impl Identity {
     /// Mutual TLS to the control plane: the fleet CA as the only root, this node's client
     /// certificate as its identity. TLS 1.3 only.
     pub fn client_tls(&self) -> Result<Arc<rustls::ClientConfig>, IdentityError> {
-        let roots = load_certs(&self.dir.join("ca.pem"))?;
+        let roots = load_certs(&self.ca_cert_path())?;
         let chain = load_certs(&self.client_cert_path())?;
         let key = load_key(&self.key_path())?;
         crate::http_client::tls_config(roots, Some((chain, key)))
@@ -261,11 +314,13 @@ impl Identity {
 }
 
 /// The identity in use, which renewal replaces while the node runs: the heartbeat's client
-/// certificate for the next beat, the API's server certificate for the next connection.
+/// certificate for the next beat, the API's server certificate and trusted client CAs for the
+/// next connection.
 pub struct Credentials {
     identity: Mutex<Identity>,
     client: RwLock<Arc<rustls::ClientConfig>>,
     server: Arc<ServerCert>,
+    client_ca: Arc<ReloadableClientVerifier>,
     renewing: AtomicBool,
     last_attempt: Mutex<Option<Instant>>,
 }
@@ -283,12 +338,17 @@ impl Drop for Renewal {
 const RETRY_RENEWAL: Duration = Duration::from_mins(10);
 
 impl Credentials {
-    pub fn new(identity: Identity, server: Arc<ServerCert>) -> Result<Arc<Self>, IdentityError> {
+    pub fn new(
+        identity: Identity,
+        server: Arc<ServerCert>,
+        client_ca: Arc<ReloadableClientVerifier>,
+    ) -> Result<Arc<Self>, IdentityError> {
         let client = identity.client_tls()?;
         Ok(Arc::new(Self {
             identity: Mutex::new(identity),
             client: RwLock::new(client),
             server,
+            client_ca,
             renewing: AtomicBool::new(false),
             last_attempt: Mutex::new(None),
         }))
@@ -300,6 +360,10 @@ impl Credentials {
 
     pub(crate) fn node_id(&self) -> NodeId {
         self.identity.lock().unwrap().node_id().clone()
+    }
+
+    pub(crate) fn ca_sha256(&self) -> Option<String> {
+        self.identity.lock().unwrap().ca_sha256()
     }
 
     pub fn generation(&self) -> u32 {
@@ -347,8 +411,7 @@ impl Credentials {
     pub async fn renew(&self, control_plane: &str) -> anyhow::Result<u32> {
         use anyhow::Context;
         let current = self.identity.lock().unwrap().clone();
-        let key = rcgen::KeyPair::generate_for(crate::certs::FLEET_KEY_ALGORITHM)
-            .context("making a new key")?;
+        let key = crate::certs::FleetKey::generate().map_err(anyhow::Error::msg)?;
         let csr = rcgen::CertificateParams::new(Vec::<String>::new())
             .context("certificate request")?
             .serialize_request(&key)
@@ -373,24 +436,102 @@ impl Credentials {
         )
         .await
         .context("asking the control plane")?;
-        let ca = load_certs(&current.dir.join("ca.pem")).context("reading the fleet CA")?;
+        let answer_ca: Vec<CertificateDer<'static>> =
+            CertificateDer::pem_slice_iter(answer.ca_pem.as_bytes())
+                .collect::<Result<Vec<_>, _>>()
+                .context("parsing the control plane's fleet CA bundle")?;
         anyhow::ensure!(
-            same_certificates(&answer.ca_pem, &ca),
-            "the control plane answered with another CA; a CA change needs the node re-provisioned"
+            !answer_ca.is_empty(),
+            "control plane returned an empty CA bundle"
         );
+        for ca_cert in &answer_ca {
+            crate::certs::validate_fleet_ca_cert(ca_cert.as_ref())
+                .map_err(anyhow::Error::msg)
+                .context("validating fleet CA bundle")?;
+        }
+        let current_ca_path = current.ca_cert_path();
+        let current_ca = load_certs(&current_ca_path).context("reading the fleet CA")?;
+        anyhow::ensure!(
+            answer_ca.iter().any(|c| current_ca.contains(c)),
+            "the control plane answered with a disjoint CA bundle; a cold CA replacement needs the node re-provisioned"
+        );
+        verify_renewed_leaf_certs(&answer_ca, &answer.server_cert_pem, &answer.client_cert_pem)?;
+        let ca_changed = ca_bundle_sha256(&answer_ca) != ca_bundle_sha256(&current_ca);
         let next = current
             .renewed(
-                &key.serialize_pem(),
+                key.serialize_pem(),
                 &answer.server_cert_pem,
                 &answer.client_cert_pem,
+                ca_changed.then_some(answer.ca_pem.as_str()),
             )
             .context("storing the renewed identity")?;
+        let next_client = next.client_tls()?;
         self.server
             .replace(&next.server_cert_path(), &next.key_path())
             .context("switching the API's certificate")?;
-        *self.client.write().unwrap() = next.client_tls()?;
+        if ca_changed {
+            self.client_ca
+                .replace(&next.ca_cert_path())
+                .context("switching the API's trusted client CAs")?;
+        }
+        *self.client.write().unwrap() = next_client;
         let generation = next.file.generation;
         *self.identity.lock().unwrap() = next;
         Ok(generation)
     }
+}
+
+fn verify_renewed_leaf_certs(
+    ca_bundle: &[CertificateDer<'static>],
+    server_pem: &str,
+    client_pem: &str,
+) -> anyhow::Result<()> {
+    use anyhow::Context;
+    let provider = crate::tls::provider();
+    let mut roots = RootCertStore::empty();
+    let mut anchors = Vec::with_capacity(ca_bundle.len());
+    for ca in ca_bundle {
+        roots
+            .add(ca.clone())
+            .context("loading CA into trust store")?;
+        anchors.push(
+            webpki::anchor_from_trusted_cert(ca)
+                .context("extracting fleet CA trust anchor")?
+                .to_owned(),
+        );
+    }
+    let client_chain: Vec<CertificateDer<'static>> =
+        CertificateDer::pem_slice_iter(client_pem.as_bytes())
+            .collect::<Result<Vec<_>, _>>()
+            .context("parsing renewed client certificate")?;
+    let (client_leaf, client_intermediates) = client_chain
+        .split_first()
+        .context("control plane returned no client certificate")?;
+    let client_verifier = crate::api::tls::client_verifier(roots, provider.clone())
+        .context("building client verifier")?;
+    client_verifier
+        .verify_client_cert(client_leaf, client_intermediates, UnixTime::now())
+        .context("verifying renewed client certificate against CA bundle")?;
+
+    let server_chain: Vec<CertificateDer<'static>> =
+        CertificateDer::pem_slice_iter(server_pem.as_bytes())
+            .collect::<Result<Vec<_>, _>>()
+            .context("parsing renewed server certificate")?;
+    let (server_leaf, server_intermediates) = server_chain
+        .split_first()
+        .context("control plane returned no server certificate")?;
+    let server_end = webpki::EndEntityCert::try_from(server_leaf)
+        .context("parsing renewed server certificate")?;
+    server_end
+        .verify_for_usage(
+            provider.signature_verification_algorithms.all,
+            &anchors,
+            server_intermediates,
+            UnixTime::now(),
+            webpki::KeyUsage::server_auth(),
+            None,
+            None,
+        )
+        .context("verifying renewed server certificate against CA bundle")?;
+    Ok(())
 }

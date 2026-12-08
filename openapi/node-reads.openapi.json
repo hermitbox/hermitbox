@@ -799,6 +799,41 @@
       "UpgradeOffer": {
         "description": "The hermitboxd the control plane wants the node to run, at `GET /fleet/v1/blocklyd`.",
         "properties": {
+          "algorithm": {
+            "description": "Optional signature algorithm identifier; only `ml-dsa-65` is accepted.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "keyId": {
+            "description": "Optional identifier of the key in deploy/release-keys.pem expected to verify this offer.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "minInstallerVersion": {
+            "description": "Optional minimum installed daemon/installer SemVer required to apply this release.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "platform": {
+            "description": "Optional target host architecture/platform (for example `linux-x86_64` or `x86_64`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "role": {
+            "description": "Optional key role (`active` or `recovery`) expected for the signing key.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "sha256": {
             "type": "string"
           },
@@ -1052,6 +1087,7 @@
     "tokenPrefix": "pa1"
   },
   "x-hermitbox-fleet": {
+    "caTrustSetFeature": "ca-trust-set",
     "maxRequestBytes": 4194304
   },
   "x-hermitbox-native-tools": {

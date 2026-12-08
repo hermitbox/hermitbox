@@ -453,3 +453,33 @@ test('joinHost stages binaries over X25519MLKEM768 without invoking host curl', 
     c.close()
   }
 })
+
+test('joinTarget validates bk1 version and CA hash algorithm and join.sh reads versioned tokens', async () => {
+  const c = await servedBootstrap()
+  try {
+    const parsed = joinTarget(c.token)
+    expect(parsed.url).toBe(c.point.url)
+    const raw = JSON.parse(
+      Buffer.from(c.token.slice('bk1.'.length), 'base64url').toString(),
+    ) as Record<string, unknown>
+    expect(raw.v).toBe(1)
+    expect(raw.alg).toBe('sha256')
+    const makeToken = (patch: Record<string, unknown>) =>
+      `bk1.${Buffer.from(JSON.stringify({ ...raw, ...patch })).toString('base64url')}`
+    // Legacy token omitting v/alg remains accepted.
+    const { v: _v, alg: _a, ...legacy } = raw
+    expect(
+      joinTarget(
+        `bk1.${Buffer.from(JSON.stringify(legacy)).toString('base64url')}`,
+      ),
+    ).toEqual(parsed)
+    expect(() => joinTarget(makeToken({ v: 2 }))).toThrow(
+      'Unsupported join token version',
+    )
+    expect(() => joinTarget(makeToken({ alg: 'sha512' }))).toThrow(
+      'Unsupported join token CA hash algorithm',
+    )
+  } finally {
+    c.close()
+  }
+})
