@@ -125,7 +125,10 @@ const { HermitboxContainer } = (await import(sandboxWorkerPath)) as {
 const API_KEY = 'hbx-worker-test-key'
 const TOKEN_SECRET = 'hbx-worker-token-secret'
 
-function createContainerHarness(id = 'sbx-worker-1') {
+function createContainerHarness(
+  id = 'sbx-worker-1',
+  options?: { images?: Record<string, string> },
+) {
   const db = new Database(':memory:')
   const kvStore = new Map<string, unknown>()
   const doStore = new Map<string, unknown>()
@@ -160,6 +163,7 @@ function createContainerHarness(id = 'sbx-worker-1') {
   }
 
   const nativeContainer = {
+    ...(options?.images ? { images: options.images } : {}),
     get running() {
       return running
     },
@@ -598,5 +602,41 @@ describe('HermitboxContainer Durable Object hardening', () => {
       'generation_fenced',
     )
     expect(h.execCommands).toHaveLength(0)
+  })
+
+  test('serves public ports and reports running for native multi-image starts', async () => {
+    const h = createContainerHarness('sbx-multi-image', {
+      images: { default: 'registry.cloudflare.com/test/node:24' },
+    })
+
+    await h.instance.startWithGeneration(h.id, 1, {
+      image: 'registry.cloudflare.com/test/node:24',
+      imageKey: 'default',
+      instanceType: 'lite',
+      workdir: '/workspace',
+      ports: [3000],
+      publicPorts: [3000],
+      egress: {
+        enableInternet: true,
+        interceptHttps: false,
+        hostFirewall: false,
+      },
+    })
+
+    const inspection = await h.instance.readRecord()
+    expect(inspection?.state).toBe('running')
+
+    const res = await h.instance.forwardPort(
+      3000,
+      new Request('https://cf.test/multi-image'),
+    )
+    expect(res.status).toBe(StatusCodes.OK)
+    expect(await res.text()).toBe('port-ok')
+    expect(h.startConfigs).toHaveLength(1)
+    expect(
+      h.portFetches.some(
+        (entry) => entry.port === 3000 && entry.url.endsWith('/multi-image'),
+      ),
+    ).toBe(true)
   })
 })

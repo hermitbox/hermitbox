@@ -368,16 +368,18 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
     const meta = this.loadMeta()
     if (!meta) return null
     const runtime = await this.getState()
-    const state: ContainerState =
-      runtime.status === 'healthy' || runtime.status === 'running'
-        ? 'running'
-        : meta.state === 'sleeping'
-          ? 'sleeping'
-          : 'stopped'
+    const running = Boolean(this.ctx.container?.running)
+    const state: ContainerState = running
+      ? 'running'
+      : meta.state === 'sleeping'
+        ? 'sleeping'
+        : 'stopped'
     return {
       ...this.inspectionOf({ ...meta, state }),
       exitCode:
-        runtime.status === 'stopped_with_code' ? runtime.exitCode : undefined,
+        !running && runtime.status === 'stopped_with_code'
+          ? runtime.exitCode
+          : undefined,
     }
   }
 
@@ -842,20 +844,17 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
       if (!woke) {
         return this.serviceUnavailable('Sandbox is not running')
       }
-    } else {
-      const runtime = await this.getState()
-      if (runtime.status !== 'healthy' && runtime.status !== 'running') {
-        const current = this.loadMeta()
-        if (current?.state === 'sleeping') {
-          const woke = await this.wakeIfSleeping(current.generation)
-          if (!woke) {
-            return this.serviceUnavailable('Sandbox is not running')
-          }
-        } else {
-          return this.serviceUnavailable(
-            'Sandbox is not running; call start before accessing exposed ports',
-          )
+    } else if (!this.ctx.container?.running) {
+      const current = this.loadMeta()
+      if (current?.state === 'sleeping') {
+        const woke = await this.wakeIfSleeping(current.generation)
+        if (!woke) {
+          return this.serviceUnavailable('Sandbox is not running')
         }
+      } else {
+        return this.serviceUnavailable(
+          'Sandbox is not running; call start before accessing exposed ports',
+        )
       }
     }
     const latest = this.loadMeta()
