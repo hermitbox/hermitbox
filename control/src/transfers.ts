@@ -155,6 +155,15 @@ export class Transfers {
     return null
   }
 
+  /** Whether an archive exported or uploaded from `node` will be stored encrypted. */
+  willEncryptFor(node: Pick<NodeRow, 'features'>): boolean {
+    return Boolean(
+      this.#archiveKeys &&
+        (this.#requireArchiveEncryption ||
+          node.features.includes(ENCRYPTED_ARCHIVES_FEATURE)),
+    )
+  }
+
   /**
    * Uploads one node copy to the archive store. One upload at a time per copy: the row is claimed
    * by compare-and-set, and a claim nobody finished is taken over once it is stale.

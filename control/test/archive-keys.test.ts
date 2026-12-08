@@ -19,17 +19,21 @@ import { Decrypter, Encrypter } from 'age-encryption'
 import {
   ARCHIVE_ENCRYPTION_ALGORITHM,
   ArchiveKeyRing,
+  ENCRYPTED_ARCHIVES_FEATURE,
   generateArchiveKey,
   MAX_AGE_HEADER_BYTES,
   validateArchiveKeyList,
 } from '../src/archive-keys.ts'
-import type { ArchiveStore, LinkAudience } from '../src/archive-store.ts'
+import type { ArchiveStore } from '../src/archive-store.ts'
 import { FleetStore } from '../src/archive-transport.ts'
 import { loadConfig } from '../src/config.ts'
+import { THRESHOLDS } from '../src/health.ts'
+import { NodeChoice } from '../src/node-choice.ts'
+import { DEFAULTS, type NodeView, selectNode } from '../src/placement.ts'
 import type {
   ArchiveTarget,
   DownloadTarget,
-  UploadTarget,
+  RuntimeSpec,
 } from '../src/runtime-model.ts'
 
 async function headerBytesFrom(ciphertext: Uint8Array): Promise<number> {
@@ -344,4 +348,71 @@ test('ArchiveKeyRing interoperates bidirectionally with age CLI when installed',
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('NodeChoice.request filters legacy nodes missing encrypted-archives when extraNeeds is passed', () => {
+  const choice = new NodeChoice({
+    cpuMillisPerGb: 250,
+    thresholds: THRESHOLDS,
+    placement: DEFAULTS,
+  })
+  const spec: RuntimeSpec = {
+    image: '',
+    isolation: 'process',
+    env: {},
+    secrets: {},
+    resources: { memoryMb: 512 },
+    storage: { mountPath: '/data', sizeGb: 1 },
+    ports: [],
+    stop: { signal: 'SIGTERM', timeoutSeconds: 5 },
+    labels: {},
+  }
+  const req = choice.request(spec, 'eu', [], null, null, [
+    ENCRYPTED_ARCHIVES_FEATURE,
+  ])
+  expect(req.needs).toContain(ENCRYPTED_ARCHIVES_FEATURE)
+  const mkNode = (
+    id: string,
+    memoryMb: number,
+    features: string[],
+  ): NodeView => ({
+    id,
+    name: id,
+    regionKey: 'eu',
+    lifecycle: 'active',
+    health: 'healthy',
+    quarantined: false,
+    features,
+    capacity: {
+      allocatableMemoryMb: memoryMb,
+      cpus: 4,
+      reservedCpuMillis: 500,
+      diskTotalBytes: 200 * 1024 ** 3,
+      diskAvailableBytes: 100 * 1024 ** 3,
+      minFreeDiskMb: 2048,
+      portsTotal: 100,
+      portsAllocated: 0,
+    },
+    allocated: { memoryMb: 0, cpuMillis: 0, diskGb: 0, workloads: 0 },
+    running: { memoryMb: 0, cpuMillis: 0, workloads: 0 },
+  })
+  const legacyBig = mkNode('legacy-big', 16_384, [
+    'tier-process',
+    'default-tier-process',
+    'placement-epochs',
+    'data-transfer',
+    'local-snapshots',
+    'export-exclude',
+  ])
+  const encSmall = mkNode('enc-small', 2048, [
+    'tier-process',
+    'default-tier-process',
+    'placement-epochs',
+    'data-transfer',
+    'local-snapshots',
+    'export-exclude',
+    ENCRYPTED_ARCHIVES_FEATURE,
+  ])
+  expect(selectNode(req, [legacyBig]).node).toBeNull()
+  expect(selectNode(req, [legacyBig, encSmall]).node?.id).toBe('enc-small')
 })

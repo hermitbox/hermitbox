@@ -112,6 +112,7 @@ export class NodeChoice {
     avoid: string[] = [],
     only: string | null = null,
     prefer: string | null = null,
+    extraNeeds: readonly string[] = [],
   ): PlacementRequest {
     return {
       require: spec.require,
@@ -134,13 +135,16 @@ export class NodeChoice {
       ports: spec.ports.length + (spec.agent ? 1 + (spec.sparePorts ?? 0) : 0),
       regionKey: region,
       needs: [
-        ...NEEDS,
-        ...(spec.fuseMounts
-          ? [agentContract['x-hermitbox-tools'].fuseFeature]
-          : []),
-        ...workloadFeatures(spec),
-        ...(spec.isolation === 'wasm' ? ['wasm-packages'] : []),
-        ...(spec.agent || (spec.sparePorts ?? 0) > 0 ? ['agent'] : []),
+        ...new Set([
+          ...NEEDS,
+          ...(spec.fuseMounts
+            ? [agentContract['x-hermitbox-tools'].fuseFeature]
+            : []),
+          ...workloadFeatures(spec),
+          ...(spec.isolation === 'wasm' ? ['wasm-packages'] : []),
+          ...(spec.agent || (spec.sparePorts ?? 0) > 0 ? ['agent'] : []),
+          ...extraNeeds,
+        ]),
       ],
       avoid,
       ...(only === null ? {} : { only }),

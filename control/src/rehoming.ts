@@ -15,6 +15,7 @@
 
 import { sql } from 'drizzle-orm'
 import { type Admission, NO_ROOM } from './admission.ts'
+import { ENCRYPTED_ARCHIVES_FEATURE } from './archive-keys.ts'
 import type { ArchiveRow, Archives } from './archives.ts'
 
 import type { Db, Tx } from './database.ts'
@@ -83,7 +84,11 @@ export class Rehoming {
   >
   readonly #transfers: Pick<
     Transfers,
-    'exportForMove' | 'tooBigToMove' | 'uploadBeforeDelete' | 'stored'
+    | 'exportForMove'
+    | 'tooBigToMove'
+    | 'uploadBeforeDelete'
+    | 'stored'
+    | 'willEncryptFor'
   >
   readonly #provider: string
   readonly #log: (message: string, fields?: object) => void
@@ -115,7 +120,11 @@ export class Rehoming {
     >
     transfers: Pick<
       Transfers,
-      'exportForMove' | 'tooBigToMove' | 'uploadBeforeDelete' | 'stored'
+      | 'exportForMove'
+      | 'tooBigToMove'
+      | 'uploadBeforeDelete'
+      | 'stored'
+      | 'willEncryptFor'
     >
     provider: string
     log: (message: string, fields?: object) => void
@@ -147,6 +156,12 @@ export class Rehoming {
     await progress.step('storage')
     // A fork goes where its snapshot lies when that node fits it.
     const prefer = (await this.#archives.forkCopy(from, ref.key))?.node ?? null
+    const needs = await restoreNeeds(
+      this.#db,
+      this.#archives,
+      this.#transfers,
+      from,
+    )
     const plan = await this.#db.transaction(async (t) => {
       const row = await placementOf(t, ref.key, true)
       if (row === null) throw new Error(`Nothing is placed for ${ref.key}`)
@@ -170,6 +185,7 @@ export class Rehoming {
         row.state === 'displaced' && row.node_id ? [row.node_id] : [],
         onlyNode ?? null,
         prefer,
+        needs,
       )
       if (row.state === 'placed' && row.node_id !== null) {
         const to = {
@@ -238,6 +254,8 @@ export class Rehoming {
           plan.row.region_key,
           refused,
           onlyNode ?? null,
+          null,
+          needs,
         )
         const again = await this.#chooseAgain(
           ref.key,
@@ -381,6 +399,8 @@ export class Rehoming {
       region,
       [source.id],
       requested ? current.move_to : null,
+      null,
+      archiveNeeds(this.#transfers.willEncryptFor(source)),
     )
     // A data whose last copy was too big for one upload can't move: declined before anything stops.
     const tooBig = await this.#transfers.tooBigToMove(ref.key)
@@ -479,6 +499,8 @@ export class Rehoming {
       region,
       [source.id],
       onlyNode ?? null,
+      null,
+      archiveNeeds(this.#transfers.willEncryptFor(source)),
     )
     const here = await this.#startHere(source, row, spec, progress, request)
     if (typeof here !== 'string') return here
@@ -638,28 +660,12 @@ export class Rehoming {
     const snap = decodeSnapshot(from)
     if (snap.key !== ref.key)
       throw new Error('That snapshot is of another server')
-    const asked = await this.#archives.archiveOf(snap.archive)
-    const source =
-      asked !== null && asked.status === 'ready'
-        ? asked
-        : await one<ArchiveRow>(
-            this.#db,
-            sql`SELECT * FROM fleet_archives WHERE workload = ${ref.key} AND purpose = 'snapshot' AND status = 'ready'
-                  AND captured_at <= ${asked?.captured_at ?? new Date()} ORDER BY captured_at DESC LIMIT 1`,
-          )
-    if (source === null)
-      throw new Error(
-        'No copy of this server reached the archive store before its host was lost',
-      )
-    if (source.id !== snap.archive)
-      await event(this.#db, 'recover.older_copy', {
-        workload: ref.key,
-        data: {
-          asked: snap.archive,
-          used: source.id,
-          capturedAt: source.captured_at,
-        },
-      })
+    const source = await findRebuildSnapshot(
+      this.#db,
+      this.#archives,
+      ref.key,
+      snap,
+    )
     await progress.step('storage')
     const rebuilt = await this.#db.transaction(async (t) => {
       await lockRegion(t, region)
@@ -675,6 +681,9 @@ export class Rehoming {
         spec,
         region,
         row.node_id ? [row.node_id] : [],
+        null,
+        null,
+        archiveNeeds(source.encryption_algorithm !== null),
       )
       const decision = await this.#choice.choose(t, request)
       if (decision.node === null)
@@ -853,4 +862,56 @@ function readyArchiveSource(
     },
     node.features,
   )
+}
+
+function archiveNeeds(encrypted: boolean): readonly string[] {
+  return encrypted ? [ENCRYPTED_ARCHIVES_FEATURE] : []
+}
+
+async function restoreNeeds(
+  db: Db,
+  archives: Pick<Archives, 'archiveOf'>,
+  transfers: Pick<Transfers, 'willEncryptFor'>,
+  from: RestoreSource,
+): Promise<readonly string[]> {
+  if (from.kind !== 'snapshot') return []
+  const row = await archives.archiveOf(decodeSnapshot(from.snapshot).archive)
+  if (row === null) return []
+  if (row.encryption_algorithm !== null) return [ENCRYPTED_ARCHIVES_FEATURE]
+  if (row.status !== 'ready' && row.node_id !== null) {
+    const holder = await getNode(db, row.node_id)
+    return archiveNeeds(holder !== null && transfers.willEncryptFor(holder))
+  }
+  return []
+}
+
+async function findRebuildSnapshot(
+  db: Db,
+  archives: Pick<Archives, 'archiveOf'>,
+  workloadKey: string,
+  snap: { archive: string },
+): Promise<ArchiveRow> {
+  const asked = await archives.archiveOf(snap.archive)
+  const source =
+    asked !== null && asked.status === 'ready'
+      ? asked
+      : await one<ArchiveRow>(
+          db,
+          sql`SELECT * FROM fleet_archives WHERE workload = ${workloadKey} AND purpose = 'snapshot' AND status = 'ready'
+                AND captured_at <= ${asked?.captured_at ?? new Date()} ORDER BY captured_at DESC LIMIT 1`,
+        )
+  if (source === null)
+    throw new Error(
+      'No copy of this server reached the archive store before its host was lost',
+    )
+  if (source.id !== snap.archive)
+    await event(db, 'recover.older_copy', {
+      workload: workloadKey,
+      data: {
+        asked: snap.archive,
+        used: source.id,
+        capturedAt: source.captured_at,
+      },
+    })
+  return source
 }
