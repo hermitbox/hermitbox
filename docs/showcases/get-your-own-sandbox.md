@@ -108,6 +108,8 @@ Every limit is a variable of the Worker, read in `src/limits.ts`, with these def
 | `PLAY_CONCURRENT` | 4 | Sandboxes running at once, every visitor together |
 | `PLAY_PER_SESSION` | 2 | Sandboxes one visitor holds: the original and a fork |
 | `PLAY_STARTS_PER_HOUR` | 3 | Sessions one address may start in an hour |
+| `PLAY_RUNS_PER_HOUR` | 10 | Run-button runs one address may make in an hour |
+| `PLAY_WINDOW_MS` | 3600000 | The window both hourly limits count over, in milliseconds |
 | `PLAY_LIFETIME_S` | 900 | A session's life, never more than fifteen minutes |
 | `PLAY_ABANDON_S` | 180 | How long a session outlives its last open page |
 | `PLAY_CPU_MILLIS`, `PLAY_MEMORY_MB`, `PLAY_PIDS` | 250, 256, 128 | CPU (thousandths of a core), memory and processes per sandbox |

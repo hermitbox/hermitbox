@@ -17,6 +17,7 @@ import { readInstallation } from './up-local-record.ts'
 import type { LocalPaths } from './up-paths.ts'
 import {
   type Preset,
+  presetFlagProblem,
   selectPreset,
   UP_FLAGS,
   UP_INTERNAL_FLAGS,
@@ -67,6 +68,11 @@ function localPlan(preset: Preset, paths: LocalPaths, probe: unknown) {
 
 export async function up(args: string[]) {
   const preset = selectPreset(flag.value(args, '--preset'))
+  const problem = presetFlagProblem(preset, {
+    domain: flag.value(args, '--domain') !== undefined,
+    image: flag.has(args, '--image'),
+  })
+  if (problem) throw new Error(problem)
   const imageArgs =
     preset === 'node'
       ? nodeImageArgs(process.env.HERMITBOX_NODE_ALLOW_IMAGES)

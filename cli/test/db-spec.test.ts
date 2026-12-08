@@ -28,7 +28,7 @@ const dev: DatabaseView = {
   port: 54320,
   createdAt: '',
   forkOf: null,
-  url: 'postgres://postgres@127.0.0.1:54320/postgres',
+  url: 'postgres://postgres:its-password@127.0.0.1:54320/postgres',
   state: 'asleep',
   connections: 0,
 }
@@ -56,6 +56,8 @@ test('a local database is refused by name, with what is missing', async () => {
   expect(refused).toContain('postgres: dev is a database on this machine')
   expect(refused).toContain("never reaches this host's services")
   expect(refused).toContain('Missing: a relay')
+  expect(refused).toContain('127.0.0.1:54320')
+  expect(refused).not.toContain('its-password')
 })
 
 test('an unknown or malformed name says how to make one', async () => {

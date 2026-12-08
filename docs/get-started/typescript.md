@@ -32,6 +32,8 @@ console.log((await box.run('echo hello')).stdout.trim())
 await box.delete()
 ```
 
+Save it as `hello.mts` and run it with `node hello.mts` (Node 22.18 or later) or `bun hello.mts`.
+
 On the machine where you installed Hermitbox, `new Hermitbox()` connects automatically. From
 another machine, set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` in the backend's private
 environment.
