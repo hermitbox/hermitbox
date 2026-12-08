@@ -94,6 +94,8 @@ async function startPreview(
   if (!token) return 'full' as const
   let started = false
   let gone = false
+  // Held by its id before it starts, so the gate never counts it twice.
+  await gate.placed(token, version.sandbox)
   try {
     await (await hb.sandbox(version.sandbox, { wake: false })).start()
     await remote.previewStarted(version.n)

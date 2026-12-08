@@ -56,6 +56,18 @@ test('a place stays taken from its start until Hermitbox lists it', () => {
   expect(holds.has('old')).toBe(false)
 })
 
+test('a copy listed before its id reaches the gate is counted once', () => {
+  // Six places given at once; four copies are listed starting, carrying
+  // their places' tokens, before any id came back to the gate.
+  const holds = new Map<string, Hold>(
+    ['a', 'b', 'c', 'd', 'e', 'f'].map((token) => [token, { at: 1000 }]),
+  )
+  const listed = ['sb_a', 'sb_b', 'sb_c', 'sb_d']
+  expect(taken(holds, listed, 1000)).toBe(10)
+  expect(taken(holds, listed, 1000, undefined, ['a', 'b', 'c', 'd'])).toBe(6)
+  expect([...holds.keys()]).toEqual(['e', 'f'])
+})
+
 test('a sandbox being replaced gives its place, held or listed', () => {
   const holds = new Map<string, Hold>([['a', { at: 1000, sandbox: 'sb_old' }]])
   expect(taken(holds, [], 1000)).toBe(1)
