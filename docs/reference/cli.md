@@ -598,6 +598,37 @@ hermitbox webhook create https://hooks.example.com/hermitbox --kinds created,run
 
 ## Host and fleet
 
+### `deploy`
+
+Deploy Hermitbox control, edge, and container sandboxes to a hosted cloud target without managing
+a Linux server.
+
+```txt
+hermitbox deploy cloudflare [--name <worker-name>] [--domain <hostname>] [--dockerfile <path>] [--dir <path>] [--check] [--no-save-config]
+```
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `--name <worker-name>` | `hermitbox` | Worker name (`hermitbox` or custom name) and `<worker-name>-snapshots` R2 bucket prefix |
+| `--domain <hostname>` | `workers.dev` | Custom Cloudflare domain route (`custom_domain: true`) and `HERMITBOX_PUBLIC_ORIGIN` |
+| `--dockerfile <path>` | `cloudflare/debian-trixie` | Custom container image `Dockerfile` built by Wrangler |
+| `--dir <path>` | `~/.local/share/hermitbox/deploy/cloudflare/<name>` | Local staging directory for Wrangler config (`--secrets-file` stays outside in XDG state) |
+| `--check` | Off | Print the deployment plan JSON without writing files or calling Cloudflare |
+| `--no-save-config` | Off | Do not save `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` to `client.json` |
+
+Without `CLOUDFLARE_API_TOKEN`, `deploy cloudflare` opens interactive `wrangler login`. Once
+authenticated, it prepares R2 (when enabled on the account), uploads `HERMITBOX_API_KEY` and
+`HERMITBOX_TOKEN_SECRET` via `wrangler deploy --secrets-file`, polls `/healthz`, and configures the
+CLI. See [Hermitbox on Cloudflare](../hosting/cloudflare.md).
+
+```sh
+hermitbox deploy cloudflare
+```
+
+```sh
+hermitbox deploy cloudflare --name sandboxes --domain boxes.example.com --check
+```
+
 ### `up`
 
 Install or start Hermitbox on this host, with the preset the host fits.
@@ -820,3 +851,5 @@ hermitbox config key
 | `HERMITBOX_REQUIRE` | None | `up`: comma-separated guarantees the install must provide |
 | `HERMITBOX_DEFAULT_ISOLATION` | The host chooses | `up`: a tier, or a comma-separated order of tiers, for requests that name none |
 | `HERMITBOX_RELEASE_BASE_URL` | The release distribution | `up` and `upgrade`: a release mirror |
+| `CLOUDFLARE_API_TOKEN` | None | `deploy cloudflare`: Cloudflare API token (skips interactive browser sign-in) |
+| `CLOUDFLARE_ACCOUNT_ID` | Wrangler default | `deploy cloudflare`: Cloudflare account ID when a token spans multiple accounts |

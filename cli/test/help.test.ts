@@ -10,6 +10,7 @@ import { BUILTIN_TEMPLATES } from '../src/builtin-template.ts'
 import { CONFIG_VERBS } from '../src/client-config.ts'
 import { CONNECT_FLAGS, CREATE_FLAGS } from '../src/create-agent.ts'
 import { DB_FLAGS, DB_INTERNAL_VERBS, DB_VERBS } from '../src/db-verbs.ts'
+import { DEPLOY_FLAGS, DEPLOY_VERBS } from '../src/deploy-cloudflare.ts'
 import { DOCTOR_FLAGS } from '../src/doctor.ts'
 import { helpFor, helpPage } from '../src/help.ts'
 import { KEY_FLAGS, KEY_VERBS } from '../src/key.ts'
@@ -61,6 +62,7 @@ test('the root help lists every command, on stdout with exit 0', async () => {
       'mcp',
       'up',
       'down',
+      'deploy',
       'upgrade',
       'doctor',
       'config',
@@ -73,6 +75,7 @@ test('the root help lists every command, on stdout with exit 0', async () => {
 test('a command asked for help prints its page instead of running', async () => {
   for (const command of [
     'down',
+    'deploy',
     'up',
     'upgrade',
     'mcp',
@@ -136,6 +139,7 @@ const accepted: Record<string, readonly string[]> = {
   webhook: [...WEBHOOK_VERBS, ...WEBHOOK_FLAGS],
   up: [...UP_FLAGS, ...PRESETS],
   down: DOWN_FLAGS,
+  deploy: [...DEPLOY_VERBS, ...DEPLOY_FLAGS],
   upgrade: UPGRADE_FLAGS,
   doctor: DOCTOR_FLAGS,
   node: [...NODE_VERBS, ...NODE_FLAGS, ...JOIN_FLAGS],

@@ -20,20 +20,29 @@ option keeps one state volume and serves Hermitbox on port `8080`, with readines
 
 | You want | Use | Sandboxes run on |
 | --- | --- | --- |
+| Container sandboxes on Cloudflare, with no Linux server of your own | [Cloudflare](cloudflare.md) | Container (Cloudflare Containers) |
 | HTTPS and a public address, with no machine to run | [Render](render.md), [Railway](railway.md), [Fly.io](fly.md) or [Koyeb](koyeb.md) | Process, and Wasm where its probe passes |
 | Hermitbox beside your apps on a Coolify host | [Coolify](coolify.md) | Process, and Wasm where its probe passes |
 | Containers, gVisor and virtual machines, with HTTPS for your domain | [A server with root](server.md) | Containers and process sandboxes; gVisor on `x86_64`; virtual machines on `x86_64` with KVM |
 | A cloud machine that sets itself up from cloud-init | [Your own machine](own-machine.md) or a [DigitalOcean Droplet](digitalocean.md) | Containers |
 | One container on a host you already run | [The release image](container.md) | Process and Wasm where their probes pass; containers where the host's engine is usable |
 
-A container engine turns on images, and KVM turns on virtual machines. No managed platform
-template attaches either, so for those, use a machine you control.
+A container engine turns on images, and KVM turns on virtual machines. The Linux-container
+platform templates (Coolify, Fly.io, Koyeb, Railway and Render) attach neither, whereas
+[Cloudflare](cloudflare.md) supplies managed container sandboxes without KVM or a host to manage.
 
 ## Platform notes
 
 The templates name the release image by version, `0.3.4`. Render builds the repository
 Dockerfile, so its button uses the source directly. The platform documentation linked from each
 guide was checked on 2026-11-14; see each platform's own pricing link.
+
+### Cloudflare
+
+One command (`hermitbox deploy cloudflare`) or the
+[Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/hermitbox/hermitbox/tree/main/deploy/platforms/cloudflare)
+button deploys `HermitboxControl` and `HermitboxContainer` Durable Objects with Cloudflare
+Containers and R2 directory backups. See [Hermitbox on Cloudflare](cloudflare.md).
 
 ### Render
 
@@ -107,9 +116,10 @@ replacements. The image exposes only port `8080` (`PORT` overrides it), with rea
 
 ## Tiers and guarantees
 
-On the platform templates (Coolify, Fly.io, Koyeb, Railway and Render), the image uses the process
-policy where the kernel enforces Landlock and seccomp. The platform files attach no nested engine
-or KVM.
+On the Linux-container platform templates (Coolify, Fly.io, Koyeb, Railway and Render), the
+image uses the process policy where the kernel enforces Landlock and seccomp. The platform
+files attach no nested engine or KVM. For Cloudflare Workers and Containers, see
+[Hermitbox on Cloudflare](cloudflare.md).
 
 In an ordinary container, the default process tier requires Landlock and seccomp, and the image
 refuses to start when it can't enforce that floor. Running as root gives each sandbox its own
@@ -157,6 +167,7 @@ button or catalog entry; where a platform needs a published template, its owner 
 
 | Platform | Validation in CI | Live deployment |
 | --- | --- | --- |
+| Cloudflare | Wrangler JSON Schema (`control/tools/hosting-validate.ts`), Worker bundle drift check, `wrangler deploy --dry-run` (default managed image and custom `Dockerfile`), compiled CLI `--check`, and `integrations/cloudflare` + `cli` unit tests | Not tested in CI |
 | Render | Render's own JSON Schema, the image envelope and the six caller blocks | Not tested |
 | Railway | The container envelope and caller blocks; the published template deployed and answered `/healthz` on Railway on 2026-11-29 | Deployed once |
 | Fly.io | The TOML parse, the container envelope and caller blocks, which do not emulate a Fly microVM; Fly's remote validator needs an app and an account ([its source](https://github.com/superfly/flyctl/blob/master/internal/command/config/validate.go)) | Not tested |

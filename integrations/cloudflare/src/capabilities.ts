@@ -77,6 +77,13 @@ export const CLOUDFLARE_INSTANCE_TYPES: readonly CloudflareInstanceProfile[] = [
 const UNIT_MEMORY_MB = 512
 const UNIT_CPU_MILLIS = 250
 
+/**
+ * Built-in Cloudflare-managed base image for `durable_object` Containers
+ * when no custom image or Dockerfile is declared (`Cloudflare Containers
+ * Scheduling Policies`, checked 2026-12-03).
+ */
+export const CLOUDFLARE_MANAGED_IMAGE = 'cloudflare/debian-trixie'
+
 export const CLOUDFLARE_CAPABILITIES: ContainerBackendCapabilities = {
   engine: 'cloudflare',
   rootless: true,

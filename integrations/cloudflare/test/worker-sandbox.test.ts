@@ -14,6 +14,7 @@
 
 import { Database } from 'bun:sqlite'
 import { describe, expect, mock, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
 import type {
   ContainerExecRequest,
   ContainerExecResult,
@@ -21,6 +22,11 @@ import type {
 } from 'hermitbox/backend'
 import { StatusCodes } from 'http-status-codes'
 import {
+  renderCloudflareWorkerBundle,
+  WORKER_BUNDLE_PATH,
+} from '../scripts/bundle.ts'
+import {
+  CLOUDFLARE_MANAGED_IMAGE,
   CloudflareContainerBackend,
   type CloudflareContainerBootConfig,
   type CloudflareContainerHost,
@@ -74,9 +80,11 @@ mock.module('cloudflare:workers', () => ({
 }))
 
 const sandboxWorkerPath = ['..', 'worker', 'sandbox.ts'].join('/')
+const controlWorkerPath = ['..', 'worker', 'control.ts'].join('/')
 
 type HermitboxContainerInstance = {
   sleepAfter: string | number
+  configuredInstanceType(): Promise<string | undefined>
   readRecord(): Promise<
     Awaited<ReturnType<CloudflareContainerBackend['inspect']>>
   >
@@ -121,13 +129,24 @@ const { HermitboxContainer } = (await import(sandboxWorkerPath)) as {
     env: Record<string, unknown>,
   ) => HermitboxContainerInstance
 }
+const { HermitboxControl } = (await import(controlWorkerPath)) as {
+  HermitboxControl: new (
+    ctx: unknown,
+    env: Record<string, unknown>,
+  ) => { fetch(request: Request): Promise<Response> }
+}
 
 const API_KEY = 'hbx-worker-test-key'
 const TOKEN_SECRET = 'hbx-worker-token-secret'
 
 function createContainerHarness(
   id = 'sbx-worker-1',
-  options?: { images?: Record<string, string> },
+  options?: {
+    images?: Record<string, string>
+    envOverrides?: Record<string, unknown>
+    onGatewayLookup?: () => unknown
+    onInterceptOutboundHttp?: (hostname: string) => void
+  },
 ) {
   const db = new Database(':memory:')
   const kvStore = new Map<string, unknown>()
@@ -149,12 +168,16 @@ function createContainerHarness(
     exec: (query: string, ...args: unknown[]) => {
       const normalized = query.trimStart().toUpperCase()
       const stmt = db.query(query)
-      const rows =
+      let rows: unknown[] = []
+      if (
         normalized.startsWith('SELECT') ||
         normalized.startsWith('PRAGMA') ||
         normalized.startsWith('WITH')
-          ? stmt.all(...(args as never[]))
-          : (stmt.run(...(args as never[])), [] as unknown[])
+      ) {
+        rows = stmt.all(...(args as never[]))
+      } else {
+        stmt.run(...(args as never[]))
+      }
       return {
         toArray: () => rows,
         [Symbol.iterator]: () => rows[Symbol.iterator](),
@@ -187,7 +210,9 @@ function createContainerHarness(
     setInactivityTimeout: async (ms: number) => {
       inactivityTimeouts.push(ms)
     },
-    interceptOutboundHttp: async () => undefined,
+    interceptOutboundHttp: async (hostname: string) => {
+      options?.onInterceptOutboundHttp?.(hostname)
+    },
     interceptOutboundHttps: async () => undefined,
     interceptAllOutboundHttp: async () => undefined,
     getTcpPort: (port: number) => ({
@@ -207,6 +232,9 @@ function createContainerHarness(
     exec: async (command: string[]) => {
       execCommands.push(command)
       return {
+        stdin: null,
+        stdout: null,
+        stderr: null,
         output: async () => ({
           exitCode: 0,
           stdout: new Uint8Array(),
@@ -224,6 +252,9 @@ function createContainerHarness(
       ContainerProxy: (opts: { props: Record<string, unknown> }) => {
         proxyProps.push(opts.props)
         return {}
+      },
+      get DirectoryBackupGateway() {
+        return options?.onGatewayLookup?.()
       },
     },
     storage: {
@@ -257,6 +288,7 @@ function createContainerHarness(
     HERMITBOX_TOKEN_SECRET: TOKEN_SECRET,
     HERMITBOX_API_KEY: API_KEY,
     HERMITBOX_EDGE_DOMAIN: 'cf.test',
+    ...options?.envOverrides,
   }
 
   const instance = new HermitboxContainer(ctx, env)
@@ -638,5 +670,160 @@ describe('HermitboxContainer Durable Object hardening', () => {
         (entry) => entry.port === 3000 && entry.url.endsWith('/multi-image'),
       ),
     ).toBe(true)
+  })
+
+  test('supports durable_object scheduling policy without declared images and forwards via getTcpPort directly', async () => {
+    const h = createContainerHarness('sbx-do-policy', {
+      envOverrides: {
+        HERMITBOX_SCHEDULING_POLICY: 'durable_object',
+      },
+    })
+    ;(
+      h.instance as unknown as { containerFetch: () => Promise<Response> }
+    ).containerFetch = async () => {
+      throw new Error('Container.containerFetch should not run in DO policy')
+    }
+
+    expect(await h.instance.configuredInstanceType()).toBeUndefined()
+
+    await h.instance.startWithGeneration(h.id, 1, {
+      image: CLOUDFLARE_MANAGED_IMAGE,
+      imageKey: 'default',
+      instanceType: 'basic',
+      workdir: '/data',
+      ports: [8787],
+      publicPorts: [8787],
+      egress: {
+        enableInternet: true,
+        interceptHttps: false,
+        hostFirewall: false,
+      },
+    })
+
+    expect(h.startConfigs[0]?.image).toBe(CLOUDFLARE_MANAGED_IMAGE)
+    expect(h.startConfigs[0]?.instance).toBe('basic')
+
+    const res = await h.instance.forwardPort(
+      8787,
+      new Request('https://cf.test/do-direct'),
+    )
+    expect(res.status).toBe(StatusCodes.OK)
+    expect(await res.text()).toBe('port-ok')
+    expect(
+      h.portFetches.some(
+        (entry) =>
+          entry.port === 8787 && entry.url === 'http://cf.test/do-direct',
+      ),
+    ).toBe(true)
+  })
+
+  test('resolves CLOUDFLARE_MANAGED_IMAGE in HermitboxControl and rejects missing API key with 401', async () => {
+    const controlDb = new Database(':memory:')
+    const probe = createContainerHarness('__images__', {
+      envOverrides: { HERMITBOX_SCHEDULING_POLICY: 'durable_object' },
+    })
+    const workerHarness = createContainerHarness('sbx-do-ctrl', {
+      envOverrides: { HERMITBOX_SCHEDULING_POLICY: 'durable_object' },
+    })
+
+    const makeControl = (apiKey: string) =>
+      new HermitboxControl(
+        {
+          id: { toString: () => 'control' },
+          exports: {},
+          storage: {
+            sql: {
+              exec: (query: string, ...args: unknown[]) => {
+                const norm = query.trimStart().toUpperCase()
+                const stmt = controlDb.query(query)
+                let rows: unknown[] = []
+                if (
+                  norm.startsWith('SELECT') ||
+                  norm.startsWith('PRAGMA') ||
+                  norm.startsWith('WITH')
+                ) {
+                  rows = stmt.all(...(args as never[]))
+                } else {
+                  stmt.run(...(args as never[]))
+                }
+                return { toArray: () => rows }
+              },
+            },
+            setAlarm: async () => undefined,
+            deleteAlarm: async () => undefined,
+          },
+          waitUntil: () => undefined,
+        },
+        {
+          HERMITBOX_API_KEY: apiKey,
+          HERMITBOX_TOKEN_SECRET: TOKEN_SECRET,
+          HERMITBOX_SCHEDULING_POLICY: 'durable_object',
+          HERMITBOX_CONTAINER: {
+            idFromName: (name: string) => name,
+            get: (name: string) =>
+              name === '__images__' ? probe.instance : workerHarness.instance,
+          },
+        },
+      )
+
+    const unconfigured = makeControl('')
+    const denied = await unconfigured.fetch(
+      new Request('https://cf.test/v1/project', {
+        headers: { Authorization: 'Bearer ' },
+      }),
+    )
+    expect(denied.status).toBe(StatusCodes.UNAUTHORIZED)
+
+    const control = makeControl(API_KEY)
+    const created = await control.fetch(
+      new Request('https://cf.test/v1/sandboxes', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${API_KEY}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          entrypoint: ['sleep', '60'],
+        }),
+      }),
+    )
+    expect(created.status).toBe(StatusCodes.CREATED)
+    expect(workerHarness.startConfigs[0]?.image).toBe(CLOUDFLARE_MANAGED_IMAGE)
+  })
+
+  test('reads DirectoryBackupGateway from ctx.exports when env binding is absent', async () => {
+    let gatewayLookups = 0
+    const bucketWrites = new Map<string, Uint8Array>()
+    const h = createContainerHarness('sbx-gateway-exports', {
+      onGatewayLookup: () => {
+        gatewayLookups += 1
+        return () => ({
+          createUpload: async () => 'upload-1',
+          completeUpload: async () => 0,
+          abortUpload: async () => undefined,
+          deleteObject: async () => undefined,
+        })
+      },
+      envOverrides: {
+        HERMITBOX_SCHEDULING_POLICY: 'durable_object',
+        SNAPSHOTS: {
+          put: async (key: string, value: Uint8Array) => {
+            bucketWrites.set(key, value)
+          },
+          get: async () => null,
+          delete: async () => undefined,
+        },
+      },
+    })
+
+    const snap = await h.instance.snapshotData(h.id)
+    expect(gatewayLookups).toBeGreaterThan(0)
+    expect(bucketWrites.has(`snapshots/${snap.id}.tar.gz`)).toBe(true)
+  })
+
+  test('deploy/platforms/cloudflare/generated/worker.mjs matches bundle output', async () => {
+    const rendered = await renderCloudflareWorkerBundle()
+    const committed = readFileSync(WORKER_BUNDLE_PATH, 'utf8')
+    expect(committed).toBe(rendered)
   })
 })

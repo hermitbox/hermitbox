@@ -67,31 +67,37 @@ try {
                       ? await up(args)
                       : group === 'down'
                         ? await down(args)
-                        : group === 'upgrade'
-                          ? await upgrade(args)
-                          : group === 'node'
-                            ? await node(args)
-                            : group === 'key'
-                              ? await key(args)
-                              : group === 'project'
-                                ? await project(args)
-                                : group === 'sandbox'
-                                  ? await sandbox(args, { containerAction })
-                                  : group === 'run'
-                                    ? await run(args)
-                                    : group === 'db'
-                                      ? await (await import('./db.ts')).db(args)
-                                      : group === 'create' ||
-                                          group === 'connect' ||
-                                          group === 'fork'
-                                        ? await (
-                                            await import('./create-agent.ts')
-                                          ).agentCommand(group, args)
-                                        : (() => {
-                                            throw new Error(
-                                              `Unknown command: ${group}. Run 'hermitbox --help' for the commands.`,
-                                            )
-                                          })()
+                        : group === 'deploy'
+                          ? await (
+                              await import('./deploy-cloudflare.ts')
+                            ).deploy(args)
+                          : group === 'upgrade'
+                            ? await upgrade(args)
+                            : group === 'node'
+                              ? await node(args)
+                              : group === 'key'
+                                ? await key(args)
+                                : group === 'project'
+                                  ? await project(args)
+                                  : group === 'sandbox'
+                                    ? await sandbox(args, { containerAction })
+                                    : group === 'run'
+                                      ? await run(args)
+                                      : group === 'db'
+                                        ? await (await import('./db.ts')).db(
+                                            args,
+                                          )
+                                        : group === 'create' ||
+                                            group === 'connect' ||
+                                            group === 'fork'
+                                          ? await (
+                                              await import('./create-agent.ts')
+                                            ).agentCommand(group, args)
+                                          : (() => {
+                                              throw new Error(
+                                                `Unknown command: ${group}. Run 'hermitbox --help' for the commands.`,
+                                              )
+                                            })()
   if (result !== undefined) {
     // A list reads as a table at a terminal; anywhere else it stays the JSON scripts parse.
     const style = styleFor(process.stdout)

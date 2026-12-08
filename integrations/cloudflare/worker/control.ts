@@ -21,6 +21,7 @@ import {
   CloudflareContainerBackend,
   type CloudflareContainerHost,
 } from '../src/backend.ts'
+import { CLOUDFLARE_MANAGED_IMAGE } from '../src/capabilities.ts'
 import {
   type ControlStore,
   handleControlRequest,
@@ -29,7 +30,11 @@ import {
   type StoredSandbox,
   type StoredSnapshot,
 } from '../src/control-http.ts'
-import { type CloudflareWorkerEnv, tokenSecretFor } from './env.ts'
+import {
+  type CloudflareWorkerEnv,
+  type DirectoryBackupGatewayBinding,
+  tokenSecretFor,
+} from './env.ts'
 import type { HermitboxContainer } from './sandbox.ts'
 
 const SNAPSHOT_PREFIX = 'snapshots/'
@@ -219,6 +224,17 @@ export class HermitboxControl extends DurableObject<
     )
   }
 
+  private backupGateway(): DirectoryBackupGatewayBinding | undefined {
+    return (
+      this.env.DIRECTORY_BACKUP_GATEWAY ??
+      (
+        this.ctx as unknown as {
+          exports?: { DirectoryBackupGateway?: DirectoryBackupGatewayBinding }
+        }
+      ).exports?.DirectoryBackupGateway
+    )
+  }
+
   private host(requestOrigin: string): CloudflareContainerHost {
     return {
       declaredImages: async () => {
@@ -230,7 +246,10 @@ export class HermitboxControl extends DurableObject<
         }
         const probe = this.containerStub('__images__')
         const found = await probe.declaredImages()
-        return Object.keys(found).length > 0 ? found : { default: 'default' }
+        if (Object.keys(found).length > 0) return found
+        return this.env.HERMITBOX_SCHEDULING_POLICY === 'durable_object'
+          ? { default: CLOUDFLARE_MANAGED_IMAGE }
+          : { default: 'default' }
       },
       configuredInstanceType: () =>
         this.containerStub('__images__').configuredInstanceType(),
@@ -275,14 +294,14 @@ export class HermitboxControl extends DurableObject<
         if (!bucket) return false
         const metaKey = `${SNAPSHOT_PREFIX}records/${snapshotId}.json`
         const metaObj = await bucket.get(metaKey)
-        if (metaObj && this.env.DIRECTORY_BACKUP_GATEWAY) {
+        const gateway = this.backupGateway()
+        if (metaObj && gateway) {
           const record = (await metaObj.json()) as DirectoryBackupRecord
           const dummyContainer = this.containerStub('__backup_delete__')
-          await new DirectoryBackup(
-            dummyContainer as never,
-            this.env.DIRECTORY_BACKUP_GATEWAY,
-            { binding: 'SNAPSHOTS', prefix: SNAPSHOT_PREFIX },
-          ).delete(record)
+          await new DirectoryBackup(dummyContainer as never, gateway, {
+            binding: 'SNAPSHOTS',
+            prefix: SNAPSHOT_PREFIX,
+          }).delete(record)
           await bucket.delete(metaKey)
           return true
         }

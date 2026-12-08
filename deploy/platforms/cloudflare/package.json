@@ -1,0 +1,19 @@
+{
+  "name": "hermitbox-cloudflare",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "dry-run": "wrangler deploy --dry-run"
+  },
+  "dependencies": {
+    "@cloudflare/containers": "0.3.7",
+    "@cloudflare/sandbox": "1.0.3",
+    "http-status-codes": "2.3.0"
+  },
+  "devDependencies": {
+    "wrangler": "4.169.0"
+  }
+}
