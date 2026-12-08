@@ -4,6 +4,7 @@
 import { SECOND_MS } from '../../control/src/durations.ts'
 import { LIMIT_COLUMNS } from '../../control/src/project-model.ts'
 import { type Duration, seconds } from '../../sdk/typescript/src/duration.ts'
+import { operatorAccess } from './operator-access.ts'
 import { option } from './sandbox.ts'
 
 /** The verbs `project` answers. */
@@ -63,8 +64,7 @@ export function projectOptions(args: string[]) {
 }
 export async function project(args: string[]) {
   const [verb = 'ls', id] = args
-  const token = process.env.HERMITBOX_OPERATOR_TOKEN
-  if (!token) throw new Error('Set HERMITBOX_OPERATOR_TOKEN')
+  const { base, token } = operatorAccess()
   if (
     !(PROJECT_VERBS as readonly string[]).includes(verb) ||
     (!['create', 'ls'].includes(verb) && !id)
@@ -83,19 +83,16 @@ export async function project(args: string[]) {
   const suffix = ['create', 'ls'].includes(verb)
     ? ''
     : `/${encodeURIComponent(id as string)}${['freeze', 'unfreeze', 'usage'].includes(verb) ? `/${verb}` : ''}`
-  const response = await fetch(
-    `${process.env.HERMITBOX_OPERATOR_API ?? 'http://127.0.0.1:8081'}/operator/v1/projects${suffix}`,
-    {
-      method,
-      headers: {
-        authorization: `Bearer ${token}`,
-        'content-type': 'application/json',
-      },
-      ...(['POST', 'PATCH'].includes(method)
-        ? { body: JSON.stringify(projectOptions(args)) }
-        : {}),
+  const response = await fetch(`${base}/operator/v1/projects${suffix}`, {
+    method,
+    headers: {
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/json',
     },
-  )
+    ...(['POST', 'PATCH'].includes(method)
+      ? { body: JSON.stringify(projectOptions(args)) }
+      : {}),
+  })
   const result = await response.json()
   if (!response.ok)
     throw new Error(`Project request refused: ${JSON.stringify(result)}`)

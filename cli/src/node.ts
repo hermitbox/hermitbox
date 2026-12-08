@@ -5,6 +5,7 @@
 /** Operator node commands and locally authenticated host joining; no provider credentials. */
 
 import { joinHost, joinTokenFromEnvironment } from './join.ts'
+import { operatorAccess } from './operator-access.ts'
 import { flags } from './sandbox.ts'
 
 /** The verbs `node` answers. */
@@ -47,16 +48,13 @@ export const JOIN_FLAGS = [
 ] as const
 const flag = flags(NODE_FLAGS)
 const usage = (line: string) => new Error(`Usage: hermitbox node ${line}`)
-
 export async function node(args: string[]): Promise<unknown> {
   const [given = 'ls', id, ...rest] = args
   // Typed so that every case below is in `NODE_VERBS`; an unknown verb reaches `default`.
   const verb = given as (typeof NODE_VERBS)[number]
   if (verb === 'join')
     return await joinHost(joinTokenFromEnvironment(), { args: args.slice(1) })
-  const base = process.env.HERMITBOX_OPERATOR_API ?? 'http://127.0.0.1:8081'
-  const token = process.env.HERMITBOX_OPERATOR_TOKEN
-  if (!token) throw new Error('Set HERMITBOX_OPERATOR_TOKEN')
+  const { base, token } = operatorAccess()
   let path: string
   let body: Record<string, unknown> | undefined
   switch (verb) {
