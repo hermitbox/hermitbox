@@ -32,6 +32,7 @@ import { containerContext } from './host-context.ts'
 import { capabilitySummary, hostProbe } from './host-probe.ts'
 import { imagePortRange } from './image-network.ts'
 import {
+  capacitySection,
   createPrivateFile,
   credentials,
   embedded,
@@ -236,7 +237,12 @@ url = "https://127.0.0.1:${layout.ports.fleet}"
 ca = ${JSON.stringify(join(identity, 'ca.pem'))}
 enrollment_token_file = ${JSON.stringify(tokenPath)}
 heartbeat_seconds = 1
-${tier !== 'container' ? `[capacity]\nreserved_memory_mb = ${reservedMemory}\nreserved_cpu_millis = ${reservedCpu}` : ''}
+${capacitySection(
+  existsSync(nodeConfig) ? readFileSync(nodeConfig, 'utf8') : undefined,
+  tier !== 'container'
+    ? { memoryMb: reservedMemory, cpuMillis: reservedCpu }
+    : undefined,
+)}
 ${layout.local && (containerContext() || process.env.HERMITBOX_LOCAL_ENGINE_SOCKET) ? `[docker]\n${containerContext() ? 'enabled = false' : `socket = ${JSON.stringify(process.env.HERMITBOX_LOCAL_ENGINE_SOCKET)}`}` : ''}
 [wasm]
 distribution = ${JSON.stringify(layout.agentos)}
