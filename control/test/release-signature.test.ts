@@ -18,12 +18,14 @@ import { hashFile } from '../../cli/src/bundle-download.ts'
 import { bundleStatement, HOST_BUNDLE } from '../src/bundle-release.ts'
 import { HERMITBOX_VERSION } from '../src/generated/release.ts'
 import {
+  parseReleaseKeys,
   RELEASE_KEY_TYPE,
   RELEASE_SIGNATURE_BYTES,
   releaseKeys,
   releasePrivateKey,
   signedByReleaseKey,
   signRelease,
+  verifyReleaseKey,
 } from '../src/release-signature.ts'
 
 /** An ML-DSA-65 expanded private key's length: FIPS 204, section 4, Table 2. Its bytes here are
@@ -98,6 +100,63 @@ describe('release signatures', () => {
     expect(signedByReleaseKey(`${trusted}${other}`, statement, signature)).toBe(
       false,
     )
+  })
+
+  test('parse key IDs and active/recovery roles, and enforce expected signer metadata', () => {
+    const committed = parseReleaseKeys(
+      readFileSync('deploy/release-keys.pem', 'utf8'),
+    )
+    expect(committed.map((k) => ({ id: k.id, role: k.role }))).toEqual([
+      { id: 'release-2026-ml-dsa-65', role: 'active' },
+      { id: 'recovery-2026-ml-dsa-65', role: 'recovery' },
+    ])
+
+    const active = generateKeyPairSync(RELEASE_KEY_TYPE)
+    const recovery = generateKeyPairSync(RELEASE_KEY_TYPE)
+    const bundle = [
+      'id: release-next',
+      'role: active',
+      active.publicKey.export({ type: 'spki', format: 'pem' }).toString(),
+      'id: recovery-next',
+      'role: recovery',
+      recovery.publicKey.export({ type: 'spki', format: 'pem' }).toString(),
+    ].join('\n')
+    const parsed = parseReleaseKeys(bundle)
+    expect(parsed.map((k) => [k.id, k.role])).toEqual([
+      ['release-next', 'active'],
+      ['recovery-next', 'recovery'],
+    ])
+
+    const recoverySig = signRelease(recovery.privateKey, statement)
+    expect(
+      verifyReleaseKey(bundle, statement, recoverySig, {
+        keyId: 'recovery-next',
+        algorithm: RELEASE_KEY_TYPE,
+        role: 'recovery',
+      })?.id,
+    ).toBe('recovery-next')
+    expect(
+      verifyReleaseKey(bundle, statement, recoverySig, { role: 'active' }),
+    ).toBeNull()
+    expect(
+      verifyReleaseKey(bundle, statement, recoverySig, {
+        keyId: 'release-next',
+      }),
+    ).toBeNull()
+    expect(
+      verifyReleaseKey(bundle, statement, recoverySig, {
+        algorithm: 'ed25519',
+      }),
+    ).toBeNull()
+
+    expect(() =>
+      parseReleaseKeys(
+        `id: same\nrole: active\n${trusted}id: same\nrole: recovery\n${recovery.publicKey.export({ type: 'spki', format: 'pem' }).toString()}`,
+      ),
+    ).toThrow('Duplicate release key id')
+    expect(() =>
+      parseReleaseKeys(`id: bad\nrole: standby\n${trusted}`),
+    ).toThrow('Invalid release key role')
   })
 
   test('are made from the seed of a key OpenSSL wrote in its both form', () => {
@@ -176,6 +235,39 @@ describe('release signatures', () => {
       )
       expect(unset.stderr.toString()).toContain(
         'RELEASE_KEY holds no private key',
+      )
+
+      const recoveryKeys = generateKeyPairSync(RELEASE_KEY_TYPE)
+      const customKeysPath = join(dir, 'release-keys.pem')
+      writeFileSync(
+        customKeysPath,
+        `id: test-recovery\nrole: recovery\n${recoveryKeys.publicKey.export({ type: 'spki', format: 'pem' }).toString()}`,
+      )
+      const recoveryKeyPem = recoveryKeys.privateKey
+        .export({ type: 'pkcs8', format: 'pem' })
+        .toString()
+      const blockedRecovery = tool(
+        'release-sign.ts',
+        ['sign', statementFile, join(dir, 'rec.sig')],
+        {
+          RELEASE_KEY: recoveryKeyPem,
+          HERMITBOX_RELEASE_KEYS_FILE: customKeysPath,
+        },
+      )
+      expect(blockedRecovery.exitCode).not.toBe(0)
+      expect(blockedRecovery.stderr.toString()).toContain(
+        'refuses routine signing',
+      )
+      const allowedRecovery = tool(
+        'release-sign.ts',
+        ['sign', '--recovery', statementFile, join(dir, 'rec.sig')],
+        {
+          RELEASE_KEY: recoveryKeyPem,
+          HERMITBOX_RELEASE_KEYS_FILE: customKeysPath,
+        },
+      )
+      expect(allowedRecovery.exitCode, allowedRecovery.stderr.toString()).toBe(
+        0,
       )
 
       const placeholder = join(dir, 'placeholder.sig')

@@ -31,6 +31,7 @@ export async function renew(
   nodeId: string,
   peerCertSha256: string,
   request: RenewRequest,
+  caBundlePem = ca.pem,
 ): Promise<RenewResponse> {
   if (request?.nodeId !== nodeId || typeof request.csrPem !== 'string')
     throw new Refused(
@@ -84,7 +85,7 @@ export async function renew(
     return {
       serverCertPem: issued.server.certPem,
       clientCertPem: issued.client.certPem,
-      caPem: ca.pem,
+      caPem: caBundlePem,
     }
   })
 }

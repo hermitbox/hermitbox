@@ -265,6 +265,13 @@ test('root-only environment files and generated secrets are stable on a second r
     expect(second.changed).toBe(false)
     expect(second.edgeChanged).toBe(false)
     expect(second.control.HERMITBOX_CA_KEY).toBe(first.control.HERMITBOX_CA_KEY)
+    expect(first.control.HERMITBOX_PROVIDER_SEAL_KEY).toBeTruthy()
+    expect(first.control.HERMITBOX_PROVIDER_SEAL_KEY).not.toBe(
+      first.control.HERMITBOX_OPERATOR_TOKEN,
+    )
+    expect(second.control.HERMITBOX_PROVIDER_SEAL_KEY).toBe(
+      first.control.HERMITBOX_PROVIDER_SEAL_KEY,
+    )
     for (const name of ['control', 'edge', 'store', 'postgres'])
       expect(statSync(join(dir, `${name}.env`)).mode & 0o777).toBe(0o600)
     writeEnvironment(join(dir, 'escaped.env'), {
@@ -287,6 +294,7 @@ test('fleet artifacts migrate the managed path and preserve custom paths and cre
       const previous = { ...first.control }
       if (old) previous.HERMITBOX_HERMITBOXD_BIN = old
       else delete previous.HERMITBOX_HERMITBOXD_BIN
+      delete previous.HERMITBOX_PROVIDER_SEAL_KEY
       writeEnvironment(file, previous)
       const migrated = await configurations('hermitbox.test', dir)
       expect(migrated.control.HERMITBOX_HERMITBOXD_BIN).toBe(
@@ -298,6 +306,7 @@ test('fleet artifacts migrate the managed path and preserve custom paths and cre
       expect(migrated.control.HERMITBOX_OPERATOR_TOKEN).toBe(
         first.control.HERMITBOX_OPERATOR_TOKEN,
       )
+      expect(migrated.control.HERMITBOX_PROVIDER_SEAL_KEY).toBeUndefined()
     }
     writeEnvironment(file, {
       ...first.control,

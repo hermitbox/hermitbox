@@ -983,6 +983,13 @@
               "null"
             ]
           },
+          "caSha256": {
+            "description": "Canonical SHA-256 over the sorted lowercase hex DER SHA-256 fingerprints in the active\ntrusted fleet CA bundle, matching control's `CaTrustSet.bundleSha256`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "capacity": {
             "$ref": "#/components/schemas/NodeCapacity"
           },
@@ -2819,6 +2826,7 @@
     "tokenPrefix": "pa1"
   },
   "x-hermitbox-fleet": {
+    "caTrustSetFeature": "ca-trust-set",
     "maxRequestBytes": 4194304
   },
   "x-hermitbox-native-tools": {

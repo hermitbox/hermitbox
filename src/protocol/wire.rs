@@ -150,6 +150,10 @@ pub struct HeartbeatRequest {
     /// An upgrade this node gave up on, going back to the binary it had (cli/upgrade.rs).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) upgrade_failed: Option<UpgradeFailure>,
+    /// Canonical SHA-256 over the sorted lowercase hex DER SHA-256 fingerprints in the active
+    /// trusted fleet CA bundle, matching control's `CaTrustSet.bundleSha256`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) ca_sha256: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -172,6 +176,21 @@ pub struct UpgradeOffer {
     /// installs nothing without it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) signature: Option<String>,
+    /// Optional identifier of the key in deploy/release-keys.pem expected to verify this offer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) key_id: Option<String>,
+    /// Optional signature algorithm identifier; only `ml-dsa-65` is accepted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) algorithm: Option<String>,
+    /// Optional key role (`active` or `recovery`) expected for the signing key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) role: Option<String>,
+    /// Optional target host architecture/platform (for example `linux-x86_64` or `x86_64`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) platform: Option<String>,
+    /// Optional minimum installed daemon/installer SemVer required to apply this release.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) min_installer_version: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -7,6 +7,7 @@
  * artifact's own module (bundle-release.ts, join-bootstrap.ts, server-release.ts), not this one.
  */
 import {
+  createHash,
   createPrivateKey,
   createPublicKey,
   type KeyObject,
@@ -23,21 +24,120 @@ export const RELEASE_KEY_TYPE = 'ml-dsa-65'
  * keys and signatures of ML-DSA"). Every `.sig` a release publishes is one, raw. */
 export const RELEASE_SIGNATURE_BYTES = 3309
 
-/** Every PUBLIC KEY block in `pem`, as `deploy/release-keys.pem` holds them with words around
- * them; node:crypto reads one SubjectPublicKeyInfo per `createPublicKey` call. A key of another
- * algorithm is refused, naming it. */
-export function releaseKeys(pem: string): KeyObject[] {
-  return (
-    pem.match(/-----BEGIN PUBLIC KEY-----[\s\S]*?-----END PUBLIC KEY-----/g) ??
-    []
-  ).map((block) => {
+export type ReleaseKeyRole = 'active' | 'recovery'
+
+export interface ReleaseKeyInfo {
+  id: string
+  role: ReleaseKeyRole
+  algorithm: typeof RELEASE_KEY_TYPE
+  sha256: string
+  key: KeyObject
+}
+
+const PUBLIC_KEY_RE =
+  /-----BEGIN PUBLIC KEY-----[\s\S]*?-----END PUBLIC KEY-----/g
+
+function parsePreamble(
+  preamble: string,
+  spkiDer: Buffer,
+): { id: string; role: ReleaseKeyRole; sha256: string } {
+  const sha256 = createHash('sha256').update(spkiDer).digest('hex')
+  let id: string | undefined
+  let role: ReleaseKeyRole | undefined
+  for (const rawLine of preamble.split(/\r?\n/)) {
+    const line = rawLine.trim()
+    if (line.startsWith('id:')) {
+      if (id !== undefined)
+        throw new Error('Release key block repeats id header')
+      const value = line.slice('id:'.length).trim()
+      if (!value) throw new Error('Release key id header cannot be empty')
+      id = value
+    } else if (line.startsWith('role:')) {
+      if (role !== undefined)
+        throw new Error('Release key block repeats role header')
+      const value = line.slice('role:'.length).trim()
+      if (value !== 'active' && value !== 'recovery')
+        throw new Error(`Invalid release key role "${value}"`)
+      role = value
+    }
+  }
+  return {
+    id: id ?? sha256.slice(0, 16),
+    role: role ?? 'active',
+    sha256,
+  }
+}
+
+/** Every PUBLIC KEY block in `pem` with optional `id:` and `role:` preamble headers; a key of
+ * another algorithm, invalid role or duplicate ID is refused, naming it. */
+export function parseReleaseKeys(pem: string): ReleaseKeyInfo[] {
+  const seenIds = new Set<string>()
+  const entries: ReleaseKeyInfo[] = []
+  let cursor = 0
+  for (const match of pem.matchAll(PUBLIC_KEY_RE)) {
+    const start = match.index ?? 0
+    const block = match[0]
+    const preamble = pem.slice(cursor, start)
+    cursor = start + block.length
     const key = createPublicKey(block)
     if (key.asymmetricKeyType !== RELEASE_KEY_TYPE)
       throw new Error(
         `A release key must be ${RELEASE_KEY_TYPE}, not ${key.asymmetricKeyType}`,
       )
-    return key
-  })
+    const spkiDer = key.export({ type: 'spki', format: 'der' })
+    const { id, role, sha256 } = parsePreamble(preamble, spkiDer)
+    if (seenIds.has(id)) throw new Error(`Duplicate release key id "${id}"`)
+    seenIds.add(id)
+    entries.push({ id, role, algorithm: RELEASE_KEY_TYPE, sha256, key })
+  }
+  return entries
+}
+
+/** Every PUBLIC KEY block in `pem`, as `deploy/release-keys.pem` holds them with words around
+ * them; node:crypto reads one SubjectPublicKeyInfo per `createPublicKey` call. A key of another
+ * algorithm is refused, naming it. */
+export function releaseKeys(pem: string): KeyObject[] {
+  return parseReleaseKeys(pem).map((entry) => entry.key)
+}
+
+/** Verifies `signature` over `statement` against `pem`, enforcing optional key ID, algorithm or
+ * role expectations without fallback. Returns the matched key entry or null. */
+export function verifyReleaseKey(
+  pem: string,
+  statement: Uint8Array,
+  signature: Uint8Array,
+  expected?: {
+    keyId?: string
+    algorithm?: string
+    role?: string
+  },
+): ReleaseKeyInfo | null {
+  if (signature.length !== RELEASE_SIGNATURE_BYTES) return null
+  if (
+    expected?.algorithm !== undefined &&
+    expected.algorithm !== RELEASE_KEY_TYPE
+  )
+    return null
+  if (
+    expected?.role !== undefined &&
+    expected.role !== 'active' &&
+    expected.role !== 'recovery'
+  )
+    return null
+  let entries: ReleaseKeyInfo[]
+  try {
+    entries = parseReleaseKeys(pem)
+  } catch {
+    return null
+  }
+  return (
+    entries.find(
+      (entry) =>
+        (expected?.keyId === undefined || entry.id === expected.keyId) &&
+        (expected?.role === undefined || entry.role === expected.role) &&
+        verify(null, statement, entry.key, signature),
+    ) ?? null
+  )
 }
 
 /** Whether `signature` is one of `pem`'s release keys' over `statement`. A file that holds no
@@ -47,14 +147,7 @@ export function signedByReleaseKey(
   statement: Uint8Array,
   signature: Uint8Array,
 ) {
-  if (signature.length !== RELEASE_SIGNATURE_BYTES) return false
-  let keys: KeyObject[]
-  try {
-    keys = releaseKeys(pem)
-  } catch {
-    return false
-  }
-  return keys.some((key) => verify(null, statement, key, signature))
+  return verifyReleaseKey(pem, statement, signature) !== null
 }
 
 /**

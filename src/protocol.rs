@@ -96,6 +96,8 @@ pub(crate) const EGRESS_HOSTNAMES_FEATURE: &str = "egress-hostnames";
 /// A restore takes another workload's snapshot on this node (`RestoreRequest::fork`), with its
 /// memory where the snapshot was taken of it asleep with that memory.
 pub(crate) const LOCAL_FORKS_FEATURE: &str = "local-forks";
+/// The node trusts bounded CA overlap sets and hot-reloads client CA roots on renewal.
+pub(crate) const CA_TRUST_SET_FEATURE: &str = "ca-trust-set";
 /// Availability of a workload's address rules (`egressAddresses`), enforced by the tier serving it.
 pub(crate) const EGRESS_ADDRESSES_FEATURE: &str = "egress-addresses";
 /// Default host memory floor; the operator may configure a different policy.
@@ -135,6 +137,7 @@ pub(crate) const FEATURES: &[&str] = &[
     "workload-metrics",
     UNENFORCED_MEMORY_FEATURE,
     LOCAL_FORKS_FEATURE,
+    CA_TRUST_SET_FEATURE,
 ];
 
 impl ProtocolVersions {

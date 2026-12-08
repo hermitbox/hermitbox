@@ -11,6 +11,9 @@
 
 import { sql } from 'drizzle-orm'
 import { StatusCodes } from 'http-status-codes'
+import nodeSchema from '../../../openapi/node-writes.openapi.json' with {
+  type: 'json',
+}
 import type { Db, Queryable } from '../database.ts'
 import { DAY_S } from '../durations.ts'
 import { recordNetworkHistory } from '../sandbox-network-history.ts'
@@ -60,6 +63,13 @@ export function certificateOf(
   return null
 }
 
+export interface CaTrustPolicy {
+  issuedByCurrentCa: boolean
+  expectedCaSha256: string
+}
+
+const CA_TRUST_SET_FEATURE = nodeSchema['x-hermitbox-fleet'].caTrustSetFeature
+
 /**
  * One heartbeat: the node's whole state, applied in one transaction, answered with the copies it
  * holds that are superseded and the lease for what it does unasked. `peerCertSha256` is the client
@@ -71,6 +81,7 @@ export async function heartbeat(
   nodeId: string,
   peerCertSha256: string,
   request: HeartbeatRequest,
+  caPolicy?: CaTrustPolicy,
 ): Promise<HeartbeatResponse> {
   if (request?.nodeId !== nodeId)
     throw new Refused(
@@ -159,10 +170,17 @@ export async function heartbeat(
               options.release,
             )
       const fences = await fencesFor(t, nodeId)
+      const caMigrationDue =
+        caPolicy !== undefined &&
+        request.features.includes(CA_TRUST_SET_FEATURE) &&
+        (!caPolicy.issuedByCurrentCa ||
+          (typeof request.caSha256 === 'string' &&
+            request.caSha256 !== caPolicy.expectedCaSha256))
       const renewDue =
         certificate === 'current' &&
-        node.cert_seconds_left !== null &&
-        node.cert_seconds_left < options.renewDays * DAY_S
+        ((node.cert_seconds_left !== null &&
+          node.cert_seconds_left < options.renewDays * DAY_S) ||
+          caMigrationDue)
       return {
         response: {
           lifecycle: node.lifecycle,

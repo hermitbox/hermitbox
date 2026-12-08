@@ -100,6 +100,8 @@ describe.skipIf(!hasDatabase)('join tokens, against Postgres', () => {
     expect(
       JSON.parse(Buffer.from(pasted.slice(4), 'base64url').toString()),
     ).toEqual({
+      v: 1,
+      alg: 'sha256',
       u: 'https://10.0.0.2:8443',
       h: caSha256(ctx.ca.pem),
       d: 'test',

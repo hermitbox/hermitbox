@@ -35,13 +35,37 @@ test('AES-GCM credentials are randomized, authenticated and scoped', async () =>
   const first = store.seal('one', 'project', specs),
     second = store.seal('one', 'project', specs)
   expect(first).not.toBe(second)
+  const envelope = JSON.parse(first) as {
+    v: number
+    alg: string
+    kid: string
+    iv: string
+    data: string
+  }
+  expect(envelope.v).toBe(1)
+  expect(envelope.alg).toBe('A256GCM')
+  expect(envelope.kid).toBe('mounts')
   expect(store.open('one', 'project', first)).toEqual(specs)
   expect(() => store.open('two', 'project', first)).toThrow()
   expect(() => store.open('one', 'other', first)).toThrow()
-  const broken = Buffer.from(first, 'base64')
-  broken[broken.length - 1] = (broken[broken.length - 1] ?? 0) ^ 1
+  const raw = Buffer.from(envelope.data, 'base64url')
+  raw[raw.length - 1] = (raw[raw.length - 1] ?? 0) ^ 1
   expect(() =>
-    store.open('one', 'project', broken.toString('base64')),
+    store.open(
+      'one',
+      'project',
+      JSON.stringify({ ...envelope, data: raw.toString('base64url') }),
+    ),
+  ).toThrow()
+  expect(() =>
+    store.open('one', 'project', JSON.stringify({ ...envelope, v: 2 })),
+  ).toThrow()
+  expect(() =>
+    store.open(
+      'one',
+      'project',
+      JSON.stringify({ ...envelope, alg: 'A128GCM' }),
+    ),
   ).toThrow()
   await store.save('one', 'project', specs)
   const row = await one<{ sealed: string }>(

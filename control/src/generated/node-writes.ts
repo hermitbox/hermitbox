@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 The Hermitbox Authors
 // SPDX-License-Identifier: AGPL-3.0-only
-// Generated from openapi/node-writes.openapi.json; sha256 6952cf2ae9fa698556f00455ba0b2835c41265a5c82fddf276f6c7fdd8739f71.
+// Generated from openapi/node-writes.openapi.json; sha256 87c13ae3c6504281280832b8200e26142b3868d3f32895b158af126e14ce3de7.
 export type paths = Record<string, never>;
 export type webhooks = Record<string, never>;
 export interface components {
@@ -287,6 +287,11 @@ export interface components {
              */
             addresses: components["schemas"]["NodeAddresses"] | null;
             bootId: string | null;
+            /**
+             * @description Canonical SHA-256 over the sorted lowercase hex DER SHA-256 fingerprints in the active
+             *     trusted fleet CA bundle, matching control's `CaTrustSet.bundleSha256`.
+             */
+            caSha256?: string | null;
             capacity: components["schemas"]["NodeCapacity"];
             daemonVersion: string;
             features: string[];

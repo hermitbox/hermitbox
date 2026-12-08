@@ -64,6 +64,8 @@ const schema = z.object({
   deployment: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/),
   caCert: z.string().includes('BEGIN CERTIFICATE'),
   caKey: z.string().includes('PRIVATE KEY'),
+  caTrustBundle: z.string().includes('BEGIN CERTIFICATE').optional(),
+  caOverlapUntil: z.date().optional(),
   operatorToken: z.string().min(32),
   storeLease: z.object({
     enabled: z.boolean(),
@@ -132,6 +134,14 @@ const schema = z.object({
   }),
 })
 export type ControlConfig = z.infer<typeof schema>
+function overlapDeadline(raw: string | undefined): Date | undefined {
+  const value = raw?.trim()
+  if (!value) return undefined
+  const parsed = Date.parse(value)
+  if (Number.isNaN(parsed))
+    throw new Error('HERMITBOX_CA_OVERLAP_UNTIL must be an RFC 3339 timestamp')
+  return new Date(parsed)
+}
 export function loadConfig(
   env: Record<string, string | undefined> = process.env,
 ): ControlConfig {
@@ -157,6 +167,10 @@ export function loadConfig(
     deployment: env.HERMITBOX_DEPLOYMENT ?? 'hermitbox',
     caCert: env.HERMITBOX_CA_CERT?.replaceAll('\\n', '\n'),
     caKey: env.HERMITBOX_CA_KEY?.replaceAll('\\n', '\n'),
+    caTrustBundle:
+      env.HERMITBOX_CA_TRUST_BUNDLE?.trim().replaceAll('\\n', '\n') ||
+      undefined,
+    caOverlapUntil: overlapDeadline(env.HERMITBOX_CA_OVERLAP_UNTIL),
     operatorToken: env.HERMITBOX_OPERATOR_TOKEN,
     storeLease: {
       enabled: env.HERMITBOX_STORE_LEASE === 'on',

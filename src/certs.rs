@@ -44,6 +44,32 @@ fn write(path: &Path, contents: &str, mode: u32) -> std::io::Result<()> {
 /// Fleet CA, node, client and dev-certs key and signature algorithm: ML-DSA-65 (FIPS 204).
 pub const FLEET_KEY_ALGORITHM: &SignatureAlgorithm = &rcgen::PKCS_ML_DSA_65;
 
+/// NIST FIPS 204 `id-ml-dsa-65` object identifier (RFC 9881).
+const ML_DSA_65_OID: &str = "2.16.840.1.101.3.4.3.18";
+
+/// Checks that a DER-encoded certificate is a CA certificate using ML-DSA-65.
+pub fn validate_fleet_ca_cert(der: &[u8]) -> Result<(), String> {
+    let (_, cert) = x509_parser::parse_x509_certificate(der)
+        .map_err(|e| format!("parsing CA certificate: {e}"))?;
+    let sig_oid = cert.signature_algorithm.algorithm.to_id_string();
+    if sig_oid != ML_DSA_65_OID {
+        return Err(format!(
+            "CA signature algorithm is {sig_oid}, expected ML-DSA-65 ({ML_DSA_65_OID})"
+        ));
+    }
+    let pk_oid = cert.public_key().algorithm.algorithm.to_id_string();
+    if pk_oid != ML_DSA_65_OID {
+        return Err(format!(
+            "CA public key algorithm is {pk_oid}, expected ML-DSA-65 ({ML_DSA_65_OID})"
+        ));
+    }
+    match cert.basic_constraints() {
+        Ok(Some(bc)) if bc.value.ca => Ok(()),
+        Ok(_) => Err("certificate does not state BasicConstraints CA:TRUE".into()),
+        Err(e) => Err(format!("invalid BasicConstraints extension: {e}")),
+    }
+}
+
 /// An ML-DSA-65 private key that round-trips through RFC 9881 PKCS#8 PEM and signs CSRs.
 ///
 /// `rcgen 0.14` generates ML-DSA-65 keys but omits ML-DSA from `KeyPair::from_pem`, so reloading a

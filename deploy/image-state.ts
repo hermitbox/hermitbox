@@ -120,6 +120,7 @@ export async function credentials(root: string) {
         caCert: ca.certPem,
         caKey: ca.keyPem,
         operator: secret(),
+        providerSealKey: secret(),
         edge: secret(),
         key: `hermitbox_${randomBytes(32).toString('base64url')}`,
         password: secret(),
@@ -145,6 +146,7 @@ export async function credentials(root: string) {
     caCert: string
     caKey: string
     operator: string
+    providerSealKey?: string
     edge: string
     key: string
     password: string

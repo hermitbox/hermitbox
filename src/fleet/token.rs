@@ -24,9 +24,15 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
 pub(crate) const PREFIX: &str = "bk1.";
+pub(crate) const VERSION: u32 = 1;
+pub(crate) const CA_HASH_ALG: &str = "sha256";
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub(crate) struct JoinToken {
+    #[serde(rename = "v", default)]
+    pub(crate) version: Option<u32>,
+    #[serde(rename = "alg", default)]
+    pub(crate) ca_hash_alg: Option<String>,
     /// The node endpoint, `https://host:port`.
     #[serde(rename = "u")]
     pub(crate) url: String,
@@ -64,6 +70,20 @@ impl JoinToken {
             .map_err(|e| TokenError::Malformed(format!("not base64url ({e})")))?;
         let token: Self =
             serde_json::from_slice(&json).map_err(|e| TokenError::Malformed(e.to_string()))?;
+        if let Some(version) = token.version
+            && version != VERSION
+        {
+            return Err(TokenError::Malformed(format!(
+                "unsupported join token version {version}"
+            )));
+        }
+        if let Some(alg) = token.ca_hash_alg.as_deref()
+            && alg != CA_HASH_ALG
+        {
+            return Err(TokenError::Malformed(format!(
+                "unsupported join token hash algorithm {alg}"
+            )));
+        }
         let hash_ok =
             token.ca_sha256.len() == 64 && token.ca_sha256.bytes().all(|b| b.is_ascii_hexdigit());
         let unset = token.deployment_id.is_empty()
@@ -111,6 +131,8 @@ mod tests {
         assert_eq!(
             token,
             JoinToken {
+                version: None,
+                ca_hash_alg: None,
                 url: "https://10.0.0.2:8443".into(),
                 ca_sha256: HASH.into(),
                 deployment_id: "production".into(),
@@ -121,6 +143,13 @@ mod tests {
         assert!(token.names_ca(b"test"), "sha256(\"test\")");
         assert!(!token.names_ca(b"test\n"));
         assert_eq!(read(&text).unwrap(), Some(token));
+
+        let versioned = encode(&format!(
+            r#"{{"v":1,"alg":"sha256","u":"https://10.0.0.2:8443","h":"{HASH}","d":"production","s":"c2VjcmV0"}}"#
+        ));
+        let parsed = JoinToken::decode(&versioned).unwrap();
+        assert_eq!(parsed.version, Some(1));
+        assert_eq!(parsed.ca_hash_alg.as_deref(), Some("sha256"));
     }
 
     #[test]
@@ -202,6 +231,18 @@ mod tests {
                     r#"{{"u":"https://a:1","h":"{HASH}","d":"p","s":"x","n":""}}"#
                 )),
                 "any n",
+            ),
+            (
+                encode(&format!(
+                    r#"{{"v":2,"alg":"sha256","u":"https://a:1","h":"{HASH}","d":"p","s":"x"}}"#
+                )),
+                "unsupported join token version 2",
+            ),
+            (
+                encode(&format!(
+                    r#"{{"v":1,"alg":"sha512","u":"https://a:1","h":"{HASH}","d":"p","s":"x"}}"#
+                )),
+                "unsupported join token hash algorithm sha512",
             ),
         ] {
             let refused = JoinToken::decode(&text).unwrap_err();

@@ -90,7 +90,8 @@ fn document(title: &str, contract: Contract, add: impl FnOnce(&mut SchemaGenerat
             "nativeBrowserPolicyFeature": crate::protocol::NATIVE_BROWSER_POLICY_FEATURE
         },
         "x-hermitbox-native-tools": {"desktopFeature":crate::protocol::NATIVE_DESKTOP_FEATURE,"sshFeature":crate::protocol::NATIVE_SSH_FEATURE},
-        "x-hermitbox-fleet": {"maxRequestBytes": crate::protocol::wire::FLEET_MAX_REQUEST_BYTES},
+        "x-hermitbox-fleet": {"maxRequestBytes": crate::protocol::wire::FLEET_MAX_REQUEST_BYTES,
+            "caTrustSetFeature": crate::protocol::CA_TRUST_SET_FEATURE},
         "x-hermitbox-network": {"defaultPortRange": crate::protocol::DEFAULT_PORT_RANGE,
             "policyFeature": crate::protocol::NETWORK_POLICY_FEATURE},
         "x-hermitbox-tiers": {"scopedFeatures": crate::protocol::TIER_SCOPED_FEATURES,

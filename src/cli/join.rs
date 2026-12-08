@@ -515,6 +515,8 @@ mod tests {
     #[test]
     fn configuration_writes_agent_public_origin_under_workloads_when_set() {
         let token = super::JoinToken {
+            version: Some(crate::fleet::token::VERSION),
+            ca_hash_alg: Some(crate::fleet::token::CA_HASH_ALG.into()),
             url: "https://127.0.0.1:8443".into(),
             deployment_id: "hermitbox".into(),
             ca_sha256: "0".repeat(64),

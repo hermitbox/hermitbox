@@ -18,16 +18,16 @@ import { createPublicKey, generateKeyPairSync } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import releaseKeysPem from '../../deploy/release-keys.pem' with { type: 'text' }
 import {
+  parseReleaseKeys,
   RELEASE_KEY_TYPE,
   RELEASE_SIGNATURE_BYTES,
-  releaseKeys,
   releasePrivateKey,
-  signedByReleaseKey,
   signRelease,
+  verifyReleaseKey,
 } from '../src/release-signature.ts'
 
 const usage = [
-  'release-sign.ts sign <statement> <signature-out>   (the key in RELEASE_KEY)',
+  'release-sign.ts sign [--recovery] <statement> <signature-out>   (the key in RELEASE_KEY)',
   'release-sign.ts verify <statement> <signature>',
   'release-sign.ts keygen <private-out> <public-out>',
   'release-sign.ts placeholder <signature-out>...',
@@ -36,24 +36,39 @@ const usage = [
 const [command, ...files] = process.argv.slice(2)
 const spki = (key: ReturnType<typeof createPublicKey>) =>
   key.export({ type: 'spki', format: 'der' })
+const keysPem = process.env.HERMITBOX_RELEASE_KEYS_FILE
+  ? readFileSync(process.env.HERMITBOX_RELEASE_KEYS_FILE, 'utf8')
+  : releaseKeysPem
 
-if (command === 'sign' && files.length === 2) {
-  const [statementFile, signatureFile] = files as [string, string]
+if (command === 'sign') {
+  const recovery = files.includes('--recovery')
+  const positional = files.filter((arg) => arg !== '--recovery')
+  if (positional.length !== 2) throw new Error(usage)
+  const [statementFile, signatureFile] = positional as [string, string]
   const pem = process.env.RELEASE_KEY
   if (!pem) throw new Error('RELEASE_KEY holds no private key')
   const key = releasePrivateKey(pem)
   const published = spki(createPublicKey(key))
-  if (
-    !releaseKeys(releaseKeysPem).some((trusted) =>
-      spki(trusted).equals(published),
-    )
+  const matched = parseReleaseKeys(keysPem).find((trusted) =>
+    spki(trusted.key).equals(published),
   )
+  if (!matched)
     throw new Error(
       "RELEASE_KEY's public half isn't in deploy/release-keys.pem",
     )
+  if (matched.role === 'recovery' && !recovery)
+    throw new Error(
+      `Release key "${matched.id}" has role recovery and refuses routine signing without --recovery`,
+    )
   const statement = readFileSync(statementFile)
   const signature = signRelease(key, statement)
-  if (!signedByReleaseKey(releaseKeysPem, statement, signature))
+  if (
+    !verifyReleaseKey(keysPem, statement, signature, {
+      keyId: matched.id,
+      algorithm: RELEASE_KEY_TYPE,
+      role: matched.role,
+    })
+  )
     throw new Error(
       `The ${RELEASE_KEY_TYPE} signature of ${statementFile} doesn't verify`,
     )
@@ -61,8 +76,8 @@ if (command === 'sign' && files.length === 2) {
 } else if (command === 'verify' && files.length === 2) {
   const [statementFile, signatureFile] = files as [string, string]
   if (
-    !signedByReleaseKey(
-      releaseKeysPem,
+    !verifyReleaseKey(
+      keysPem,
       readFileSync(statementFile),
       readFileSync(signatureFile),
     )

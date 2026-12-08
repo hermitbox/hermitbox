@@ -73,3 +73,27 @@ test('a state directory another uid owns is refused with that uid and what to ru
     if (self === 0) rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('fresh image state generates independent operator, provider seal and secrets keys', async () => {
+  const { writeFileSync } = await import('node:fs')
+  const { privateDirectory } = await import('../../deploy/local-layout.ts')
+  const root = mkdtempSync(join(tmpdir(), 'hermitbox-fresh-state-'))
+  try {
+    const first = await credentials(root)
+    expect(first.providerSealKey).toBeTruthy()
+    expect(first.providerSealKey).not.toBe(first.operator)
+    expect(first.secrets).toBeTruthy()
+    expect(first.secrets).not.toBe(first.providerSealKey)
+    expect(await credentials(root)).toEqual(first)
+
+    // Pre-existing credentials without providerSealKey keep working without forcing key loss.
+    const credPath = join(privateDirectory(root), 'credentials.json')
+    const { providerSealKey: _dropped, ...legacy } = first
+    writeFileSync(credPath, JSON.stringify(legacy), { mode: 0o600 })
+    const loaded = await credentials(root)
+    expect(loaded.providerSealKey).toBeUndefined()
+    expect(loaded.operator).toBe(first.operator)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

@@ -17,6 +17,8 @@
 import { createHash } from 'node:crypto'
 
 export const JOIN_TOKEN_PREFIX = 'bk1.'
+export const JOIN_TOKEN_VERSION = 1
+export const JOIN_TOKEN_HASH_ALG = 'sha256'
 
 /** What a host needs to find the control plane and trust it before anything else. */
 export interface JoinPoint {
@@ -39,6 +41,8 @@ export function joinToken(
   node?: string,
 ): string {
   const payload = {
+    v: JOIN_TOKEN_VERSION,
+    alg: JOIN_TOKEN_HASH_ALG,
     u: join.url,
     h: caSha256(join.caPem),
     d: join.deployment,
