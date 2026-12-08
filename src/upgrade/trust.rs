@@ -133,116 +133,17 @@ pub(crate) fn statement(version: &str, sha256: &str) -> Option<String> {
     })
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum PreId<'a> {
-    Num(u64),
-    Alpha(&'a str),
-}
-
-impl Ord for PreId<'_> {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        match (self, other) {
-            (Self::Num(a), Self::Num(b)) => a.cmp(b),
-            (Self::Num(_), Self::Alpha(_)) => std::cmp::Ordering::Less,
-            (Self::Alpha(_), Self::Num(_)) => std::cmp::Ordering::Greater,
-            (Self::Alpha(a), Self::Alpha(b)) => a.cmp(b),
-        }
-    }
-}
-
-impl PartialOrd for PreId<'_> {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
 /// SemVer 2.0.0 (`MAJOR.MINOR.PATCH[-PRERELEASE]`, no build metadata) in precedence order.
-#[derive(PartialEq, Eq)]
-struct SemVer<'a> {
-    major: u64,
-    minor: u64,
-    patch: u64,
-    pre: Vec<PreId<'a>>,
-}
-
-impl<'a> SemVer<'a> {
-    fn parse(version: &'a str) -> Option<Self> {
-        let (core, pre_raw) = match version.split_once('-') {
-            Some((core, pre)) => (core, Some(pre)),
-            None => (version, None),
-        };
-        let mut core_parts = core.split('.').map(parse_core_num);
-        let major = core_parts.next()??;
-        let minor = core_parts.next()??;
-        let patch = core_parts.next()??;
-        if core_parts.next().is_some() {
-            return None;
-        }
-        let mut pre = Vec::new();
-        if let Some(raw) = pre_raw {
-            if raw.is_empty() {
-                return None;
-            }
-            for id in raw.split('.') {
-                pre.push(parse_pre_id(id)?);
-            }
-        }
-        Some(Self {
-            major,
-            minor,
-            patch,
-            pre,
-        })
-    }
-}
-
-fn parse_core_num(part: &str) -> Option<u64> {
-    if part.is_empty()
-        || !part.bytes().all(|b| b.is_ascii_digit())
-        || (part.len() > 1 && part.starts_with('0'))
-    {
-        return None;
-    }
-    part.parse().ok()
-}
-
-fn parse_pre_id(part: &str) -> Option<PreId<'_>> {
-    if part.is_empty() || !part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
-        return None;
-    }
-    if part.bytes().all(|b| b.is_ascii_digit()) {
-        if part.len() > 1 && part.starts_with('0') {
-            return None;
-        }
-        return Some(PreId::Num(part.parse().ok()?));
-    }
-    Some(PreId::Alpha(part))
-}
-
-impl Ord for SemVer<'_> {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        (self.major, self.minor, self.patch)
-            .cmp(&(other.major, other.minor, other.patch))
-            .then_with(|| match (self.pre.is_empty(), other.pre.is_empty()) {
-                (true, true) => std::cmp::Ordering::Equal,
-                (true, false) => std::cmp::Ordering::Greater,
-                (false, true) => std::cmp::Ordering::Less,
-                (false, false) => self.pre.cmp(&other.pre),
-            })
-    }
-}
-
-impl PartialOrd for SemVer<'_> {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
+fn parse_release_version(version: &str) -> Option<semver::Version> {
+    let parsed = semver::Version::parse(version).ok()?;
+    parsed.build.is_empty().then_some(parsed)
 }
 
 /// Whether a node that runs `from` installs `offer`: signed by one of `keys`, and not older than
 /// `from`. Says why not.
 pub(crate) fn check(offer: &UpgradeOffer, from: &str, keys: &ReleaseKeys) -> Result<(), String> {
     let to = &offer.version;
-    match (SemVer::parse(to), SemVer::parse(from)) {
+    match (parse_release_version(to), parse_release_version(from)) {
         (Some(offered), Some(running)) if offered < running => {
             return Err(format!(
                 "hermitboxd {to} is older than the {from} this node runs, and a node never goes back"
@@ -479,7 +380,7 @@ mod tests {
         )
         .unwrap_err();
         assert!(older_nightly.contains("never goes back"), "{older_nightly}");
-        for malformed in ["0.4.0-", "0.4.0-01", "0.4.0+1", "dev"] {
+        for malformed in ["0.4.0-", "0.4.0-01", "0.4.0+1", "v0.4.0", "dev"] {
             assert!(
                 check(&signed(malformed), "0.3.5", &keys)
                     .unwrap_err()
@@ -487,6 +388,11 @@ mod tests {
                 "expected refusal for {malformed}"
             );
         }
+        assert!(
+            check(&offer(" 0.4.0", &sha, None), "0.3.5", &keys)
+                .unwrap_err()
+                .contains("can't be told apart")
+        );
         assert!(
             check(&signed("0.4.0"), "dev", &keys)
                 .unwrap_err()

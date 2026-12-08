@@ -75,11 +75,22 @@ const events = async (node: EnrolledNode) =>
     )
   ).map((e) => e.kind)
 
-test('versions compare by their numbers, and a version that is not one is never older', () => {
+test('versions compare by their numbers and prereleases, and a version that is not a valid release is never older', () => {
   expect(isOlder('0.2.0', '0.3.0')).toBe(true)
   expect(isOlder('0.10.0', '0.9.9')).toBe(false)
   expect(isOlder('0.3.0', '0.3.0')).toBe(false)
   expect(isOlder('1.0.0', '0.3.0')).toBe(false)
+  expect(isOlder('0.3.5-nightly.20261208.1', '0.3.5-nightly.20261209.2')).toBe(
+    true,
+  )
+  expect(isOlder('0.3.5-nightly.20261208.2', '0.3.5-nightly.20261208.10')).toBe(
+    true,
+  )
+  expect(isOlder('0.3.5-nightly.20261208.1', '0.3.5')).toBe(true)
+  expect(isOlder('0.3.5-nightly.20261209.2', '0.3.5-nightly.20261208.1')).toBe(
+    false,
+  )
+  expect(isOlder('0.3.5', '0.3.5-nightly.20261208.1')).toBe(false)
   expect(isOlder('dev', '0.3.0')).toBe(false)
   expect(isOlder(null, '0.3.0')).toBe(false)
 })

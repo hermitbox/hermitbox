@@ -424,6 +424,7 @@ Each line records one choice Hermitbox has made and why. A change that makes a n
 - util-linux's setpriv (GPL-2.0-or-later) drops credentials as a separate program, and systemd (LGPL-2.1-or-later) supervises user and system services.
 - Bun 1.4.5 (MIT, with its bundled notices) runs control, edge and the CLI; control's lifecycle lock uses the SQLite embedded in Bun.
 - Control uses Hono (MIT), Zod 4 (MIT), http-status-codes 2.3.0 (MIT) and tar-stream 3.3.0 (MIT).
+- `hermitboxd` uses semver 1.0.28 (MIT OR Apache-2.0) and TypeScript (`control`, CLI, and `infra/get/`) uses semver 7.8.6 (ISC, with dev typings @types/semver 7.8.0 MIT) for SemVer 2.0.0 parsing and ordering across releases, nightlies, and fleet rollouts, adding explicit checks to reject `+build` metadata, leading `v`, and whitespace.
 - The input mirror's Worker (`infra/cache/`) uses http-status-codes 2.3.0 (MIT) and jose 6.2.18 (MIT) from the root install.
 - asn1js 4.0.0 (BSD-3-Clause), the major after the 3.1.0 locked under @peculiar/x509 3.1.0 (MIT), reads an ML-DSA release key's PKCS#8 (`control/src/release-signature.ts`), because Bun's crypto reads only RFC 9881's seed form and OpenSSL's genpkey writes the `both` form; the seed is taken and the expanded key left aside, so no ASN.1 is parsed by hand.
 - @prometheus-io/client 0.16.1 (Apache-2.0); OpenTelemetry JavaScript API 1.10.0, core, context-async-hooks, resources and sdk-trace 3.1.1, and the OTLP HTTP trace exporter 0.301.2, the release built on them (Apache-2.0).

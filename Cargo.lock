@@ -1913,6 +1913,7 @@ dependencies = [
  "rustls-pki-types",
  "rustls-webpki",
  "schemars",
+ "semver",
  "serde",
  "serde_json",
  "sha2 0.11.1",

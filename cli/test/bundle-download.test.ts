@@ -471,7 +471,15 @@ test('SemVer prereleases sort nightlies strictly before their matching stable ve
   expect(isNightlyVersion('0.3.5-nightly.20261208.1')).toBe(true)
   expect(isNightlyVersion('0.3.5')).toBe(false)
   expect(isNightlyVersion('0.3.5-rc.1')).toBe(false)
-  for (const bad of ['0.3.5-', '0.3.5-01', '0.3.5+1', '03.5.0', 'dev']) {
+  for (const bad of [
+    '0.3.5-',
+    '0.3.5-01',
+    '0.3.5+1',
+    '03.5.0',
+    'v0.3.5',
+    ' 0.3.5',
+    'dev',
+  ]) {
     expect(isReleaseVersion(bad)).toBe(false)
   }
   const ordered = [
