@@ -33,7 +33,8 @@ pub fn nonce_valid(nonce: &str) -> bool {
 fn bytes(observation: &Observation) -> Vec<u8> {
     serde_json::to_vec(&(CONTEXT, observation)).expect("fixed observation serializes")
 }
-pub(crate) fn sign(key: &SigningKey, observation: Observation) -> Proof {
+/// The agent's health route signs with it; a host's tests sign as a namespaced agent would.
+pub fn sign(key: &SigningKey, observation: Observation) -> Proof {
     let signature = key.sign_bytes(&bytes(&observation));
     Proof {
         observation,

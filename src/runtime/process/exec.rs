@@ -168,7 +168,7 @@ impl ProcessRuntime {
                 &nonce,
                 &boot.sandbox,
                 boot.epoch,
-                pid,
+                super::legacy::signed_agent_pid(entry, pid),
             )
     }
     pub(super) async fn agent_health(&self, name: &str) -> Result<(), RuntimeError> {
@@ -275,6 +275,7 @@ impl ProcessRuntime {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::ProcessConfig;
     use hermitbox_agent::paths::DataDir;
     use hermitbox_agent::ports::Ports;
     use hermitbox_agent::process::Processes;
@@ -359,5 +360,82 @@ mod tests {
         assert_eq!(decoded.observation.sandbox, "sandbox-scope");
         assert_eq!(decoded.observation.epoch, 3);
         assert_eq!(decoded.observation.pid, std::process::id());
+    }
+
+    /// A namespaced supervisor's agent is PID 1 of its own namespace and signs that; the host proves
+    /// it as such, so a second sandbox's native tools stay on while the first one runs.
+    #[tokio::test]
+    async fn a_namespaced_agent_signing_pid_one_is_proven_scoped_and_a_plain_one_is_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = ProcessRuntime::new(dir.path(), ProcessConfig::default()).unwrap();
+        let (key, encoded) = SigningKey::generate().unwrap();
+        let signer = Arc::new(key);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let router = axum::Router::new().route(
+            "/_hermitbox/health",
+            axum::routing::get(move |headers: axum::http::HeaderMap| {
+                let signer = signer.clone();
+                async move {
+                    let nonce = headers
+                        .get(hermitbox_agent::process_observation::NONCE_HEADER)
+                        .and_then(|value| value.to_str().ok())
+                        .unwrap_or_default()
+                        .to_string();
+                    let proof = hermitbox_agent::process_observation::sign(
+                        &signer,
+                        hermitbox_agent::process_observation::Observation {
+                            nonce,
+                            sandbox: "scoped".into(),
+                            epoch: 4,
+                            pid: 1,
+                            ipc_scoped: true,
+                        },
+                    );
+                    axum::Json(serde_json::json!({ "processObservation": proof }))
+                }
+            }),
+        );
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, router).await;
+        });
+        let mut supervisor = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let spec: crate::runtime::ContainerSpec = serde_json::from_value(serde_json::json!({
+            "name": "scoped", "image": "", "env": [["HERMITBOX_AGENT_SECRET", encoded]],
+            "labels": {},
+            "agent": {"binary": "", "sandbox": "scoped", "epoch": 4,
+                "secret_env": "HERMITBOX_AGENT_SECRET", "domain": "hermitbox.test",
+                "agent_port": hermitbox_agent::contract::AGENT_PORT, "spare_ports": [],
+                "keep_alive": true},
+            "user": "", "memory_bytes": 0, "cpu_shares": 0, "pids_limit": 0,
+            "read_only_rootfs": true, "tmp_size_mb": 0, "data_dir": dir.path(),
+            "mount_path": "/data",
+            "ports": [{"container_port": hermitbox_agent::contract::AGENT_PORT, "protocol": "tcp",
+                "host_ips": ["127.0.0.1"], "host_port": port}],
+            "stop_signal": "SIGTERM", "stop_timeout_secs": 0, "network": "",
+            "internal_network": false, "log_max_size_mb": 0, "log_max_files": 0,
+            "oom_score_adj": 0
+        }))
+        .unwrap();
+        runtime.create_entry(&spec).unwrap();
+        let mut entry = runtime.entry("scoped").unwrap();
+        entry.pid = Some(supervisor.id());
+        entry.ticks = super::super::observe::identity(supervisor.id());
+        entry.namespaced = Some(super::super::namespaces::Namespaced {
+            private_network: false,
+        });
+        runtime.save(entry.clone()).unwrap();
+        let namespaced = runtime.agent_scope_proven(&entry).await;
+        entry.namespaced = None;
+        runtime.save(entry.clone()).unwrap();
+        let plain = runtime.agent_scope_proven(&entry).await;
+        supervisor.kill().unwrap();
+        supervisor.wait().unwrap();
+        server.abort();
+        assert!(namespaced, "a namespaced agent's PID 1 proof is its own");
+        assert!(!plain, "a plain launch's proof must name the host's PID");
     }
 }
