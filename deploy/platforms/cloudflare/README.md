@@ -22,6 +22,15 @@ hermitbox deploy cloudflare
 
 `HERMITBOX_API_KEY` is required as a Worker secret when deploying with the button; `hermitbox deploy cloudflare` generates and uploads it automatically and saves client credentials locally. See [Hermitbox on Cloudflare](../../../docs/hosting/cloudflare.md) for tiers, guarantees, and limits.
 
+To remove a deploy, delete the Worker and its Container application, which deleting the Worker leaves running and billing:
+
+```sh
+npx wrangler delete
+npx wrangler containers list                  # the id of hermitbox-sandbox
+npx wrangler containers delete <id>
+npx wrangler r2 bucket delete <worker-name>-snapshots   # once emptied in the dashboard
+```
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../../../.github/assets/divider-dark.png">

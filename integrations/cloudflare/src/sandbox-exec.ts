@@ -734,6 +734,25 @@ export function createNoFollowFallbackFiles(
 
 export const RESTORE_READY_MARKER = '/tmp/.hermitbox-restored'
 
+/**
+ * Where `@cloudflare/sandbox` runs its helper for `Files` and `DirectoryBackup`
+ * (`SHIM_PATH` in the package, which it doesn't export; its README's
+ * Requirements). An image without it, such as `cloudflare/debian-trixie`,
+ * takes the shell and `tar` paths instead.
+ */
+export const SANDBOX_SHIM_PATH = '/usr/local/bin/sandbox-shim'
+
+/** Whether the running container's image ships `sandbox-shim`. */
+export async function probeSandboxShim(
+  container: ExecCapableContainer,
+): Promise<boolean> {
+  const proc = await container.exec(
+    ['sh', '-c', 'test -x "$1"', 'hermitbox-shim-probe', SANDBOX_SHIM_PATH],
+    { stdout: 'ignore', stderr: 'ignore' },
+  )
+  return (await proc.output()).exitCode === 0
+}
+
 export function buildBootEntrypoint(
   entrypoint: readonly string[] | undefined,
   options?: { workdir?: string; waitForRestoreMarker?: string },

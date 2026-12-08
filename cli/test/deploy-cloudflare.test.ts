@@ -35,7 +35,10 @@ import {
   deploy,
   extractWorkersDevUrl,
   persistedSecretsPath,
+  READY_IN_A_ROW,
+  removalCommands,
   renderWranglerConfig,
+  waitForHealthz,
 } from '../src/deploy-cloudflare.ts'
 import {
   CLOUDFLARE_TEMPLATE_FILES,
@@ -281,7 +284,15 @@ describe('hermitbox deploy cloudflare', () => {
         url: 'https://hermitbox-test.example-acct.workers.dev',
         key: deploySecrets?.HERMITBOX_API_KEY ?? '',
       })
-      expect(healthzHits).toBe(3)
+      expect(healthzHits).toBe(1 + READY_IN_A_ROW)
+      expect(result).toMatchObject({
+        remove: [
+          'npx wrangler delete',
+          'npx wrangler containers list',
+          'npx wrangler containers delete <id of hermitbox-sandbox>',
+          'npx wrangler r2 bucket delete hermitbox-test-snapshots',
+        ],
+      })
     })
   })
 
@@ -757,5 +768,43 @@ describe('hermitbox deploy cloudflare', () => {
         expect(deployCall?.env.CLOUDFLARE_API_TOKEN).toBe('cf-top-secret')
       }
     })
+  })
+
+  test('waits out workers.dev answering error code 1042 between the Worker answers', async () => {
+    // What workers.dev did for a few seconds after a fresh deploy: Cloudflare's
+    // plain-text 1042 mixed with the Worker's JSON.
+    const answers = ['1042', 'ok', '1042', 'ok', 'ok', '1042', 'ok', '1042']
+    let hits = 0
+    const progress: string[] = []
+    await waitForHealthz('https://hermitbox-test.example-acct.workers.dev', {
+      fetcher: (async () => {
+        const answer = answers[hits] ?? 'ok'
+        hits += 1
+        return answer === 'ok'
+          ? Response.json({ status: 'ok', backend: 'cloudflare' })
+          : new Response('error code: 1042', {
+              status: StatusCodes.NOT_FOUND,
+            })
+      }) as unknown as typeof fetch,
+      sleep: async () => undefined,
+      now: () => 0,
+      onProgress: (line) => progress.push(line),
+    })
+    expect(hits).toBe(answers.length + READY_IN_A_ROW)
+    expect(progress.some((line) => line.includes('error code: 1042'))).toBe(
+      true,
+    )
+  })
+
+  test('lists the Container application among the steps that remove a deploy', () => {
+    const template = JSON.stringify({
+      name: 'hermitbox',
+      containers: [{ name: 'hermitbox-sandbox', class_name: 'X' }],
+    })
+    expect(removalCommands(template, 'boxes', false)).toEqual([
+      'npx wrangler delete',
+      'npx wrangler containers list',
+      'npx wrangler containers delete <id of hermitbox-sandbox>',
+    ])
   })
 })

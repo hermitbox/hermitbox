@@ -64,8 +64,14 @@ const HOSTNAME_RE =
 const WRANGLER_SPEC = 'wrangler@4.169.0'
 const SECRET_BYTES = 32
 const READY_WAIT_MS = 60 * SECOND_MS
-const READY_POLL_MS = 2 * SECOND_MS
-const READY_IN_A_ROW = 2
+const READY_POLL_MS = SECOND_MS
+/**
+ * Right after a deploy, workers.dev answers some requests with Cloudflare's
+ * plain-text `error code: 1042` while the new route reaches every edge, mixed
+ * with the Worker's own answers for a few seconds. Ready means this many
+ * answers in a row, a poll apart, all from the Worker.
+ */
+export const READY_IN_A_ROW = 8
 const USAGE =
   'Usage: hermitbox deploy cloudflare [--name <worker-name>] [--domain <hostname>] [--dockerfile <path>] [--dir <path>] [--check] [--no-save-config]'
 
@@ -245,6 +251,32 @@ type WranglerConfigShape = {
   }>
   vars?: Record<string, string>
   [key: string]: unknown
+}
+
+/**
+ * The commands, run in the staging directory, that take a deploy off
+ * Cloudflare. Deleting the Worker leaves its Container application running
+ * and billing, so it is deleted by its id as well.
+ */
+export function removalCommands(
+  rawTemplate: string,
+  workerName: string,
+  snapshots: boolean,
+): string[] {
+  const parsed = JSON.parse(rawTemplate) as WranglerConfigShape
+  const application = parsed.containers?.[0]?.name
+  return [
+    'npx wrangler delete',
+    ...(application
+      ? [
+          'npx wrangler containers list',
+          `npx wrangler containers delete <id of ${application}>`,
+        ]
+      : []),
+    ...(snapshots
+      ? [`npx wrangler r2 bucket delete ${workerName}-snapshots`]
+      : []),
+  ]
 }
 
 export function renderWranglerConfig(
@@ -465,7 +497,7 @@ export function extractWorkersDevUrl(
   )
 }
 
-async function waitForHealthz(
+export async function waitForHealthz(
   url: string,
   deps: {
     fetcher: typeof fetch
@@ -493,7 +525,10 @@ async function waitForHealthz(
         }
       } else {
         okInARow = 0
-        lastStatus = String(response.status)
+        const text = (await response.text().catch(() => '')).trim()
+        lastStatus = text.startsWith('error code:')
+          ? `${response.status} ${text}, Cloudflare is still publishing the route`
+          : String(response.status)
       }
     } catch {
       okInARow = 0
@@ -732,7 +767,7 @@ export async function deploy(args: string[], deps: DeployDeps = {}) {
     } else if (/enable r2|10042/i.test(combined)) {
       snapshots = false
       snapshotsNote =
-        'R2 is not enabled on this Cloudflare account; enable R2 in the Cloudflare dashboard and re-run to enable directory snapshots'
+        'R2 is not enabled on this Cloudflare account; enable R2 in the Cloudflare dashboard and re-run to enable directory snapshots and sleep that keeps /data'
       writeStagedFile(
         dir,
         'wrangler.jsonc',
@@ -813,6 +848,7 @@ export async function deploy(args: string[], deps: DeployDeps = {}) {
     snapshots,
     ...(snapshotsNote ? { snapshotsNote } : {}),
     ...(domain ? { edgeDomain: domain } : {}),
+    remove: removalCommands(wranglerTemplate, workerName, snapshots),
     savedConfig: !noSaveConfig,
     ...(noSaveConfig ? {} : { configPath: clientConfigPath(env) }),
   }

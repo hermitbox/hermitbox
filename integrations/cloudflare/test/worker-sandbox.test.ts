@@ -35,6 +35,11 @@ import {
   type StoredSandbox,
   type StoredSnapshot,
 } from '../src/index.ts'
+import {
+  RESTORE_READY_MARKER,
+  resolvePosixSignal,
+  SANDBOX_SHIM_PATH,
+} from '../src/sandbox-exec.ts'
 
 ;(
   globalThis as { IdentityTransformStream?: typeof TransformStream }
@@ -146,9 +151,35 @@ function createContainerHarness(
     envOverrides?: Record<string, unknown>
     onGatewayLookup?: () => unknown
     onInterceptOutboundHttp?: (hostname: string) => void
+    /** The image ships sandbox-shim (default true). */
+    shim?: boolean
+    /** PID 1 has no SIGTERM handler, as `sleep` doesn't. */
+    ignoreSigterm?: boolean
   },
 ) {
   const db = new Database(':memory:')
+  const r2 = new Map<string, Uint8Array<ArrayBuffer>>()
+  const snapshotsBucket = {
+    put: async (key: string, value: Uint8Array | ArrayBuffer | string) => {
+      r2.set(
+        key,
+        typeof value === 'string'
+          ? new TextEncoder().encode(value)
+          : new Uint8Array(value),
+      )
+    },
+    get: async (key: string) => {
+      const bytes = r2.get(key)
+      if (!bytes) return null
+      return {
+        body: new Response(bytes).body,
+        json: async () => JSON.parse(new TextDecoder().decode(bytes)),
+      }
+    },
+    delete: async (key: string) => {
+      r2.delete(key)
+    },
+  }
   const kvStore = new Map<string, unknown>()
   const doStore = new Map<string, unknown>()
   const startConfigs: Array<Record<string, unknown>> = []
@@ -191,6 +222,9 @@ function createContainerHarness(
       return running
     },
     start: (cfg: Record<string, unknown>) => {
+      if (running) {
+        throw new Error('The container is already up; it was started twice.')
+      }
       startConfigs.push(cfg)
       running = true
       monitorPromise = new Promise<void>((resolve) => {
@@ -200,6 +234,9 @@ function createContainerHarness(
     monitor: () => monitorPromise,
     signal: (sig: number) => {
       signals.push(sig)
+      if (options?.ignoreSigterm && sig === resolvePosixSignal('SIGTERM')) {
+        return
+      }
       running = false
       resolveMonitor?.()
     },
@@ -231,13 +268,21 @@ function createContainerHarness(
     }),
     exec: async (command: string[]) => {
       execCommands.push(command)
+      const shim = options?.shim ?? true
+      if (command[0] === SANDBOX_SHIM_PATH && !shim) {
+        throw new Error(`No program at ${command[0]} in this image.`)
+      }
+      const probe = command.includes('hermitbox-shim-probe')
+      const archive = command.includes('hermitbox-snapshot-tar')
       return {
         stdin: null,
         stdout: null,
         stderr: null,
         output: async () => ({
-          exitCode: 0,
-          stdout: new Uint8Array(),
+          exitCode: probe && !shim ? 1 : 0,
+          stdout: archive
+            ? new TextEncoder().encode('tar of /data')
+            : new Uint8Array(),
           stderr: new Uint8Array(),
         }),
         monitor: async () => undefined,
@@ -288,6 +333,7 @@ function createContainerHarness(
     HERMITBOX_TOKEN_SECRET: TOKEN_SECRET,
     HERMITBOX_API_KEY: API_KEY,
     HERMITBOX_EDGE_DOMAIN: 'cf.test',
+    SNAPSHOTS: snapshotsBucket,
     ...options?.envOverrides,
   }
 
@@ -302,6 +348,7 @@ function createContainerHarness(
     inactivityTimeouts,
     portFetches,
     execCommands,
+    r2,
     isRunning: () => running,
     simulateCrash: async () => {
       running = false
@@ -819,6 +866,91 @@ describe('HermitboxContainer Durable Object hardening', () => {
     const snap = await h.instance.snapshotData(h.id)
     expect(gatewayLookups).toBeGreaterThan(0)
     expect(bucketWrites.has(`snapshots/${snap.id}.tar.gz`)).toBe(true)
+  })
+
+  const sleepyConfig: CloudflareContainerBootConfig = {
+    image: CLOUDFLARE_MANAGED_IMAGE,
+    imageKey: 'default',
+    instanceType: 'lite',
+    workdir: '/data',
+    entrypoint: ['sleep', '300'],
+    egress: {
+      enableInternet: true,
+      interceptHttps: false,
+      hostFirewall: false,
+    },
+  }
+
+  test('sleep stops a container whose PID 1 ignores SIGTERM and keeps /data for wake', async () => {
+    const h = createContainerHarness('sbx-sleep-sigterm', {
+      ignoreSigterm: true,
+      envOverrides: { HERMITBOX_SCHEDULING_POLICY: 'durable_object' },
+    })
+    ;(h.instance as unknown as { stopGraceMs: number }).stopGraceMs = 1
+    await h.instance.startWithGeneration(h.id, 1, sleepyConfig)
+
+    await h.instance.sleepInstance(1)
+    expect(h.isRunning()).toBe(false)
+    expect((await h.instance.readRecord())?.state).toBe('sleeping')
+    const archives = [...h.r2.keys()]
+    expect(archives).toHaveLength(1)
+    expect(archives[0]).toMatch(/^snapshots\/.+\.tar\.gz$/)
+
+    const woke = await h.instance.wakeInstance(1)
+    expect(woke.state).toBe('running')
+    expect(h.startConfigs).toHaveLength(2)
+    expect(h.startConfigs[1]?.entrypoint).toContain(RESTORE_READY_MARKER)
+    expect(
+      h.execCommands.some((command) =>
+        command.includes('hermitbox-restore-tar'),
+      ),
+    ).toBe(true)
+    expect(h.r2.size).toBe(0)
+  })
+
+  test('wake on a running sandbox answers its state without a second start', async () => {
+    const h = createContainerHarness('sbx-wake-running', {
+      envOverrides: { HERMITBOX_SCHEDULING_POLICY: 'durable_object' },
+    })
+    await h.instance.startWithGeneration(h.id, 1, sleepyConfig)
+    const woke = await h.instance.wakeInstance(1)
+    expect(woke.state).toBe('running')
+    expect(h.startConfigs).toHaveLength(1)
+  })
+
+  test('sleep without an R2 bucket refuses and leaves the sandbox running', async () => {
+    const h = createContainerHarness('sbx-sleep-no-r2', {
+      envOverrides: {
+        HERMITBOX_SCHEDULING_POLICY: 'durable_object',
+        SNAPSHOTS: undefined,
+      },
+    })
+    await h.instance.startWithGeneration(h.id, 1, sleepyConfig)
+    await expect(h.instance.sleepInstance(1)).rejects.toMatchObject({
+      code: 'unsupported_capability',
+      missing: 'SNAPSHOTS',
+    })
+    expect(h.isRunning()).toBe(true)
+    expect((await h.instance.readRecord())?.state).toBe('running')
+  })
+
+  test('snapshots an image without sandbox-shim through tar', async () => {
+    const h = createContainerHarness('sbx-no-shim', {
+      shim: false,
+      onGatewayLookup: () => () => ({
+        createUpload: async () => 'upload-1',
+        completeUpload: async () => 0,
+        abortUpload: async () => undefined,
+        deleteObject: async () => undefined,
+      }),
+      envOverrides: { HERMITBOX_SCHEDULING_POLICY: 'durable_object' },
+    })
+    await h.instance.startWithGeneration(h.id, 1, sleepyConfig)
+    const snap = await h.instance.snapshotData(h.id)
+    expect(h.r2.has(`snapshots/${snap.id}.tar.gz`)).toBe(true)
+    expect(
+      h.execCommands.some((command) => command[0] === SANDBOX_SHIM_PATH),
+    ).toBe(false)
   })
 
   test('deploy/platforms/cloudflare/generated/worker.mjs matches bundle output', async () => {

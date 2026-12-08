@@ -3484,6 +3484,15 @@ ${scriptBody}`, "_", ...args],
 }
 __name(createNoFollowFallbackFiles, "createNoFollowFallbackFiles");
 var RESTORE_READY_MARKER = "/tmp/.hermitbox-restored";
+var SANDBOX_SHIM_PATH = "/usr/local/bin/sandbox-shim";
+async function probeSandboxShim(container) {
+  const proc = await container.exec(
+    ["sh", "-c", 'test -x "$1"', "hermitbox-shim-probe", SANDBOX_SHIM_PATH],
+    { stdout: "ignore", stderr: "ignore" }
+  );
+  return (await proc.output()).exitCode === 0;
+}
+__name(probeSandboxShim, "probeSandboxShim");
 function buildBootEntrypoint(entrypoint, options) {
   if (!entrypoint?.length) {
     if (options?.waitForRestoreMarker) {
@@ -3526,6 +3535,8 @@ __name(buildBootEntrypoint, "buildBootEntrypoint");
 // integrations/cloudflare/worker/sandbox.ts
 var DEFAULT_AGENT_PORT = 8080;
 var INACTIVITY_BACKSTOP_SECONDS = 30;
+var STOP_GRACE_MS = 10 * SDK_DEFAULTS.secondMs;
+var STOP_POLL_MS = 100;
 var SNAPSHOT_PREFIX2 = "snapshots/";
 var WS_NORMAL_CLOSURE = 1e3;
 var WS_NO_STATUS = 1005;
@@ -3540,51 +3551,50 @@ function toFileKind(type) {
   return type === "file" || type === "directory" || type === "symlink" ? type : "other";
 }
 __name(toFileKind, "toFileKind");
-function createContainerFileBridge(container) {
+function createContainerFileBridge(container, shimPresent) {
   const sdkFiles = new Files(container);
   const fallback = createNoFollowFallbackFiles(container);
+  const viaShim = /* @__PURE__ */ __name(async (shim, plain) => {
+    if (!await shimPresent()) return plain();
+    try {
+      return await shim();
+    } catch (error) {
+      if (!SandboxProtocolError.is(error)) throw error;
+      return plain();
+    }
+  }, "viaShim");
   return {
-    readFile: /* @__PURE__ */ __name(async (path) => {
-      try {
+    readFile: /* @__PURE__ */ __name((path) => viaShim(
+      async () => {
         const response = await sdkFiles.readFile(path);
         return new Uint8Array(await response.arrayBuffer());
-      } catch (error) {
-        if (!SandboxProtocolError.is(error)) throw error;
-        return fallback.readFile(path);
-      }
-    }, "readFile"),
-    writeFile: /* @__PURE__ */ __name(async (path, data) => {
-      try {
-        await sdkFiles.writeFile(path, data);
-      } catch (error) {
-        if (!SandboxProtocolError.is(error)) throw error;
-        await fallback.writeFile(path, data);
-      }
-    }, "writeFile"),
-    removeFile: /* @__PURE__ */ __name(async (path) => {
-      try {
-        await sdkFiles.remove(path);
-      } catch (error) {
-        if (!SandboxProtocolError.is(error)) throw error;
-        await fallback.removeFile(path);
-      }
-    }, "removeFile"),
-    stat: /* @__PURE__ */ __name(async (path) => {
-      try {
+      },
+      () => fallback.readFile(path)
+    ), "readFile"),
+    writeFile: /* @__PURE__ */ __name((path, data) => viaShim(
+      () => sdkFiles.writeFile(path, data).then(() => void 0),
+      () => fallback.writeFile(path, data)
+    ), "writeFile"),
+    removeFile: /* @__PURE__ */ __name((path) => viaShim(
+      () => sdkFiles.remove(path).then(() => void 0),
+      () => fallback.removeFile(path)
+    ), "removeFile"),
+    stat: /* @__PURE__ */ __name((path) => viaShim(
+      async () => {
         const st = await sdkFiles.stat(path);
         return {
           name: baseName2(path),
           kind: toFileKind(st.type),
           size: Number(st.size),
-          modified: Math.floor(st.modifiedAt.getTime() / SDK_DEFAULTS.secondMs)
+          modified: Math.floor(
+            st.modifiedAt.getTime() / SDK_DEFAULTS.secondMs
+          )
         };
-      } catch (error) {
-        if (!SandboxProtocolError.is(error)) throw error;
-        return fallback.stat(path);
-      }
-    }, "stat"),
-    list: /* @__PURE__ */ __name(async (path) => {
-      try {
+      },
+      () => fallback.stat(path)
+    ), "stat"),
+    list: /* @__PURE__ */ __name((path) => viaShim(
+      async () => {
         const entries = await sdkFiles.readDirectory(path);
         return entries.map((entry) => ({
           name: entry.name,
@@ -3592,31 +3602,21 @@ function createContainerFileBridge(container) {
           size: 0,
           modified: 0
         }));
-      } catch (error) {
-        if (!SandboxProtocolError.is(error)) throw error;
-        return fallback.list(path);
-      }
-    }, "list"),
-    mkdir: /* @__PURE__ */ __name(async (path) => {
-      try {
-        await sdkFiles.mkdir(path, { recursive: true });
-      } catch (error) {
-        if (!SandboxProtocolError.is(error)) throw error;
-        await fallback.mkdir(path);
-      }
-    }, "mkdir"),
-    move: /* @__PURE__ */ __name(async (from, to) => {
-      try {
-        await sdkFiles.rename(from, to);
-      } catch (error) {
-        if (!SandboxProtocolError.is(error)) throw error;
-        await fallback.move(from, to);
-      }
-    }, "move")
+      },
+      () => fallback.list(path)
+    ), "list"),
+    mkdir: /* @__PURE__ */ __name((path) => viaShim(
+      () => sdkFiles.mkdir(path, { recursive: true }).then(() => void 0),
+      () => fallback.mkdir(path)
+    ), "mkdir"),
+    move: /* @__PURE__ */ __name((from, to) => viaShim(
+      () => sdkFiles.rename(from, to).then(() => void 0),
+      () => fallback.move(from, to)
+    ), "move")
   };
 }
 __name(createContainerFileBridge, "createContainerFileBridge");
-async function captureSnapshotArchive(container, env, sandboxId, gatewayOverride) {
+async function captureSnapshotArchive(container, env, sandboxId, shimPresent, gatewayOverride) {
   const bucket = env.SNAPSHOTS;
   if (!bucket) {
     throw new ContainerBackendError(
@@ -3626,7 +3626,7 @@ async function captureSnapshotArchive(container, env, sandboxId, gatewayOverride
     );
   }
   const gateway = gatewayOverride ?? env.DIRECTORY_BACKUP_GATEWAY;
-  if (gateway) {
+  if (gateway && shimPresent) {
     try {
       const backup = new DirectoryBackup2(container, gateway, {
         binding: "SNAPSHOTS",
@@ -3768,6 +3768,8 @@ var HermitboxContainer = class extends Container {
   registry = new ProcessRegistry();
   metaInitialized = false;
   lifecycleLock = Promise.resolve();
+  shimProbe;
+  stopGraceMs = STOP_GRACE_MS;
   constructor(...args) {
     super(...args);
     const meta = this.loadMeta();
@@ -3852,6 +3854,76 @@ var HermitboxContainer = class extends Container {
   backupGateway() {
     return this.env.DIRECTORY_BACKUP_GATEWAY ?? this.ctx.exports?.DirectoryBackupGateway;
   }
+  /** Whether this container's image ships `sandbox-shim`, asked once per boot. */
+  shimPresent() {
+    if (!this.shimProbe) {
+      const probe = probeSandboxShim(this.requireContainer());
+      this.shimProbe = probe;
+      probe.catch(() => {
+        if (this.shimProbe === probe) this.shimProbe = void 0;
+      });
+    }
+    return this.shimProbe;
+  }
+  /**
+   * Sends `signal`, waits up to `stopGraceMs` for the container to exit, then
+   * destroys it, so a stop or a sleep never leaves it running.
+   */
+  async stopContainer(signal) {
+    const native = this.ctx.container;
+    this.shimProbe = void 0;
+    if (!native?.running) return;
+    await this.stop(signal);
+    const deadline = Date.now() + this.stopGraceMs;
+    while (native.running && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, STOP_POLL_MS));
+    }
+    if (native.running) await this.destroy();
+  }
+  /**
+   * Saves `/data` to R2 before the container stops, since a Cloudflare
+   * Container's disk ends with it. Refuses when the Worker has no bucket.
+   */
+  async saveDataForSleep() {
+    if (!this.env.SNAPSHOTS) {
+      throw new ContainerBackendError(
+        "unsupported_capability",
+        "Sleeping a Cloudflare Container keeps /data only in R2, and this Worker has no SNAPSHOTS bucket",
+        "SNAPSHOTS",
+        "Enable R2 on the Cloudflare account and deploy again (hermitbox deploy cloudflare creates <worker>-snapshots), or stop or delete the sandbox instead."
+      );
+    }
+    const record = await captureSnapshotArchive(
+      this.requireContainer(),
+      this.env,
+      this.loadMeta()?.id ?? "",
+      await this.shimPresent(),
+      this.backupGateway()
+    );
+    return record.id;
+  }
+  /** Removes a sleep archive from R2; best effort, it is never read again. */
+  async dropArchive(snapshotId) {
+    const bucket = this.env.SNAPSHOTS;
+    if (!snapshotId || !bucket) return;
+    try {
+      const metaKey = `${SNAPSHOT_PREFIX2}records/${snapshotId}.json`;
+      const metaObj = await bucket.get(metaKey);
+      const gateway = this.backupGateway();
+      if (metaObj && gateway && this.ctx.container) {
+        const record = await metaObj.json();
+        await new DirectoryBackup2(this.ctx.container, gateway, {
+          binding: "SNAPSHOTS",
+          prefix: SNAPSHOT_PREFIX2
+        }).delete(record);
+        await bucket.delete(metaKey);
+        return;
+      }
+      await bucket.delete(`${SNAPSHOT_PREFIX2}${snapshotId}.tar.gz`);
+    } catch (error) {
+      console.error("Could not remove sleep archive", snapshotId, error);
+    }
+  }
   async declaredImages() {
     const raw = this.ctx.container?.images;
     return raw ? { ...raw } : {};
@@ -3922,9 +3994,11 @@ var HermitboxContainer = class extends Container {
       );
     }
     const sealedSecrets = freshlySealed ?? latest?.sealedSecrets;
+    const heldArchive = latest?.sleepSnapshotId;
+    const restoreHeld = heldArchive !== void 0 && !config.snapshotId;
     const bootEntrypoint = buildBootEntrypoint(config.entrypoint, {
       workdir: config.workdir,
-      waitForRestoreMarker: config.snapshotId ? RESTORE_READY_MARKER : void 0
+      waitForRestoreMarker: config.snapshotId || restoreHeld && config.entrypoint?.length ? RESTORE_READY_MARKER : void 0
     });
     this.interceptHttps = config.egress.interceptHttps;
     this.enableInternet = config.egress.enableInternet;
@@ -3940,9 +4014,11 @@ var HermitboxContainer = class extends Container {
       state: "running",
       config: persistedConfig,
       sealedSecrets,
-      lastChangeMs: Date.now()
+      lastChangeMs: Date.now(),
+      ...restoreHeld ? { sleepSnapshotId: heldArchive } : {}
     };
     this.saveMeta(meta);
+    this.shimProbe = void 0;
     try {
       if (durableObjectPolicy && this.ctx.container) {
         this.ctx.container.start({
@@ -3983,7 +4059,16 @@ var HermitboxContainer = class extends Container {
           (config.idleSeconds + INACTIVITY_BACKSTOP_SECONDS) * SDK_DEFAULTS.secondMs
         );
       }
+      if (restoreHeld) {
+        await this.restoreArchive(heldArchive, generation);
+        const restored = this.loadMeta();
+        if (restored && restored.generation === generation) {
+          this.saveMeta({ ...restored, sleepSnapshotId: void 0 });
+        }
+        meta.sleepSnapshotId = void 0;
+      }
     } catch (error) {
+      if (restoreHeld) await this.destroy().catch(() => void 0);
       const current = this.loadMeta();
       if (!current || current.generation <= generation) {
         if (!existing) {
@@ -3999,6 +4084,7 @@ var HermitboxContainer = class extends Container {
       }
       throw error;
     }
+    if (heldArchive !== void 0) await this.dropArchive(heldArchive);
     return this.inspectionOf(meta);
   }
   async waitPorts(ports, timeoutMs) {
@@ -4015,7 +4101,7 @@ var HermitboxContainer = class extends Container {
   async signalInstance(signal, generation) {
     await this.withLifecycleLock(async () => {
       const meta = this.assertGeneration(this.loadMeta(), generation);
-      await this.stop(signal);
+      await this.stopContainer(signal);
       const after = this.loadMeta();
       if (after && after.generation === meta.generation) {
         this.saveMeta({
@@ -4029,15 +4115,23 @@ var HermitboxContainer = class extends Container {
   async sleepInstance(generation) {
     await this.withLifecycleLock(async () => {
       const meta = this.assertGeneration(this.loadMeta(), generation);
-      await this.stop("SIGTERM");
-      const after = this.loadMeta();
-      if (after && after.generation === meta.generation) {
-        this.saveMeta({
-          ...after,
-          state: "sleeping",
-          lastChangeMs: Date.now()
-        });
-      }
+      const saved = this.ctx.container?.running ? await this.saveDataForSleep() : void 0;
+      await this.stopContainer("SIGTERM");
+      this.markSleeping(meta.generation, saved);
+    });
+  }
+  /** Records a sleep, with the archive that holds its `/data` when one was saved. */
+  markSleeping(generation, saved) {
+    const after = this.loadMeta();
+    if (!after || after.generation !== generation) {
+      void this.dropArchive(saved);
+      return;
+    }
+    this.saveMeta({
+      ...after,
+      state: "sleeping",
+      lastChangeMs: Date.now(),
+      ...saved ? { sleepSnapshotId: saved } : {}
     });
   }
   async onActivityExpired() {
@@ -4045,20 +4139,39 @@ var HermitboxContainer = class extends Container {
       const meta = this.loadMeta();
       if (!meta) return;
       if (meta.state !== "running") return;
+      let saved;
       if (this.ctx.container?.running) {
-        await this.stop("SIGTERM");
+        if (this.env.SNAPSHOTS) {
+          try {
+            saved = await this.saveDataForSleep();
+          } catch (error) {
+            console.error("Inactivity sleep kept the container running", error);
+            this.renewActivityTimeout();
+            return;
+          }
+        }
+        await this.stopContainer("SIGTERM");
       }
-      const after = this.loadMeta();
-      if (after && after.generation === meta.generation && after.state === "running") {
-        this.saveMeta({
-          ...after,
-          state: "sleeping",
-          lastChangeMs: Date.now()
-        });
+      if (this.loadMeta()?.state !== "running") {
+        void this.dropArchive(saved);
+        return;
       }
+      this.markSleeping(meta.generation, saved);
     });
   }
   async wakeLocked(meta) {
+    if (this.ctx.container?.running) {
+      if (meta.state === "running") return this.inspectionOf(meta);
+      const awake = {
+        ...meta,
+        state: "running",
+        lastChangeMs: Date.now(),
+        sleepSnapshotId: void 0
+      };
+      this.saveMeta(awake);
+      await this.dropArchive(meta.sleepSnapshotId);
+      return this.inspectionOf(awake);
+    }
     const secrets = meta.sealedSecrets ? await unsealSecrets(
       tokenSecretFor(this.env),
       meta.id,
@@ -4124,6 +4237,7 @@ var HermitboxContainer = class extends Container {
       if (after && after.generation === meta.generation) {
         this.ensureMetaTable();
         this.ctx.storage.sql.exec("DELETE FROM container_meta");
+        await this.dropArchive(after.sleepSnapshotId);
       }
     });
   }
@@ -4176,10 +4290,14 @@ var HermitboxContainer = class extends Container {
       this.requireContainer(),
       this.env,
       sandboxId,
+      await this.shimPresent(),
       this.backupGateway()
     );
   }
   async restoreData(snapshotId, generation) {
+    await this.restoreArchive(snapshotId, generation);
+  }
+  async restoreArchive(snapshotId, generation) {
     this.assertGeneration(this.loadMeta(), generation);
     const bucket = this.env.SNAPSHOTS;
     if (!bucket) {
@@ -4196,6 +4314,14 @@ var HermitboxContainer = class extends Container {
     const gateway = this.backupGateway();
     if (metaObj && gateway) {
       const record = await metaObj.json();
+      if (!await this.shimPresent()) {
+        throw new ContainerBackendError(
+          "unsupported_capability",
+          `Snapshot ${snapshotId} is a directory backup, which only an image with ${SANDBOX_SHIM_PATH} can restore`,
+          "sandbox-shim",
+          "Deploy with --dockerfile and an image that copies sandbox-shim from the Cloudflare sandbox image, as deploy/platforms/cloudflare/Dockerfile does."
+        );
+      }
       this.assertGeneration(this.loadMeta(), generation);
       const backup = new DirectoryBackup2(container, gateway, {
         binding: "SNAPSHOTS",
@@ -4324,7 +4450,10 @@ var HermitboxContainer = class extends Container {
               cwd: req.cwd ?? currentMeta?.config.workdir ?? meta.config.workdir
             });
           }, "spawn"),
-          files: createContainerFileBridge(this.requireContainer()),
+          files: createContainerFileBridge(
+            this.requireContainer(),
+            () => this.shimPresent()
+          ),
           guardMutation: /* @__PURE__ */ __name((fn) => this.runAtGeneration(expectedGeneration, fn), "guardMutation"),
           ports: /* @__PURE__ */ __name(async () => {
             const currentMeta = this.loadMeta();

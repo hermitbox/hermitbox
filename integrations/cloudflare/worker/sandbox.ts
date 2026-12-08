@@ -48,7 +48,9 @@ import {
   buildBootEntrypoint,
   createNoFollowFallbackFiles,
   executeContainerCommand,
+  probeSandboxShim,
   RESTORE_READY_MARKER,
+  SANDBOX_SHIM_PATH,
   spawnContainerCommand,
 } from '../src/sandbox-exec.ts'
 import { sealSecrets, unsealSecrets } from '../src/tokens.ts'
@@ -65,10 +67,18 @@ type PersistedContainerMeta = {
   config: CloudflareContainerBootConfig
   sealedSecrets?: string
   lastChangeMs: number
+  /** `/data` saved to R2 when it went to sleep, restored when it boots again. */
+  sleepSnapshotId?: string
 }
 
 const DEFAULT_AGENT_PORT = 8080
 const INACTIVITY_BACKSTOP_SECONDS = 30
+/**
+ * How long a stop or a sleep waits after its signal before it destroys the
+ * container: a PID 1 with no handler (`sleep`, `tail`) ignores SIGTERM.
+ */
+const STOP_GRACE_MS = 10 * SDK_DEFAULTS.secondMs
+const STOP_POLL_MS = 100
 const SNAPSHOT_PREFIX = 'snapshots/'
 /** RFC 6455 section 7.4.1 WebSocket close status codes. */
 const WS_NORMAL_CLOSURE = 1000
@@ -98,79 +108,79 @@ function toFileKind(
 
 function createContainerFileBridge(
   container: NonNullable<Container['ctx']['container']>,
+  shimPresent: () => Promise<boolean>,
 ): ContainerFileBridge {
   const sdkFiles = new Files(container)
   const fallback = createNoFollowFallbackFiles(container)
+  const viaShim = async <T>(
+    shim: () => Promise<T>,
+    plain: () => Promise<T>,
+  ): Promise<T> => {
+    if (!(await shimPresent())) return plain()
+    try {
+      return await shim()
+    } catch (error) {
+      if (!SandboxProtocolError.is(error)) throw error
+      return plain()
+    }
+  }
   return {
-    readFile: async (path) => {
-      try {
-        const response = await sdkFiles.readFile(path)
-        return new Uint8Array(await response.arrayBuffer())
-      } catch (error) {
-        if (!SandboxProtocolError.is(error)) throw error
-        return fallback.readFile(path)
-      }
-    },
-    writeFile: async (path, data) => {
-      try {
-        await sdkFiles.writeFile(path, data)
-      } catch (error) {
-        if (!SandboxProtocolError.is(error)) throw error
-        await fallback.writeFile(path, data)
-      }
-    },
-    removeFile: async (path) => {
-      try {
-        await sdkFiles.remove(path)
-      } catch (error) {
-        if (!SandboxProtocolError.is(error)) throw error
-        await fallback.removeFile(path)
-      }
-    },
-    stat: async (path) => {
-      try {
-        const st = await sdkFiles.stat(path)
-        return {
-          name: baseName(path),
-          kind: toFileKind(st.type),
-          size: Number(st.size),
-          modified: Math.floor(st.modifiedAt.getTime() / SDK_DEFAULTS.secondMs),
-        }
-      } catch (error) {
-        if (!SandboxProtocolError.is(error)) throw error
-        return fallback.stat(path)
-      }
-    },
-    list: async (path) => {
-      try {
-        const entries = await sdkFiles.readDirectory(path)
-        return entries.map((entry) => ({
-          name: entry.name,
-          kind: toFileKind(entry.type),
-          size: 0,
-          modified: 0,
-        }))
-      } catch (error) {
-        if (!SandboxProtocolError.is(error)) throw error
-        return fallback.list(path)
-      }
-    },
-    mkdir: async (path) => {
-      try {
-        await sdkFiles.mkdir(path, { recursive: true })
-      } catch (error) {
-        if (!SandboxProtocolError.is(error)) throw error
-        await fallback.mkdir(path)
-      }
-    },
-    move: async (from, to) => {
-      try {
-        await sdkFiles.rename(from, to)
-      } catch (error) {
-        if (!SandboxProtocolError.is(error)) throw error
-        await fallback.move(from, to)
-      }
-    },
+    readFile: (path) =>
+      viaShim(
+        async () => {
+          const response = await sdkFiles.readFile(path)
+          return new Uint8Array(await response.arrayBuffer())
+        },
+        () => fallback.readFile(path),
+      ),
+    writeFile: (path, data) =>
+      viaShim(
+        () => sdkFiles.writeFile(path, data).then(() => undefined),
+        () => fallback.writeFile(path, data),
+      ),
+    removeFile: (path) =>
+      viaShim(
+        () => sdkFiles.remove(path).then(() => undefined),
+        () => fallback.removeFile(path),
+      ),
+    stat: (path) =>
+      viaShim(
+        async () => {
+          const st = await sdkFiles.stat(path)
+          return {
+            name: baseName(path),
+            kind: toFileKind(st.type),
+            size: Number(st.size),
+            modified: Math.floor(
+              st.modifiedAt.getTime() / SDK_DEFAULTS.secondMs,
+            ),
+          }
+        },
+        () => fallback.stat(path),
+      ),
+    list: (path) =>
+      viaShim(
+        async () => {
+          const entries = await sdkFiles.readDirectory(path)
+          return entries.map((entry) => ({
+            name: entry.name,
+            kind: toFileKind(entry.type),
+            size: 0,
+            modified: 0,
+          }))
+        },
+        () => fallback.list(path),
+      ),
+    mkdir: (path) =>
+      viaShim(
+        () => sdkFiles.mkdir(path, { recursive: true }).then(() => undefined),
+        () => fallback.mkdir(path),
+      ),
+    move: (from, to) =>
+      viaShim(
+        () => sdkFiles.rename(from, to).then(() => undefined),
+        () => fallback.move(from, to),
+      ),
   }
 }
 
@@ -178,6 +188,7 @@ async function captureSnapshotArchive(
   container: NonNullable<Container['ctx']['container']>,
   env: CloudflareWorkerEnv,
   sandboxId: string,
+  shimPresent: boolean,
   gatewayOverride?: DirectoryBackupGatewayBinding,
 ): Promise<ContainerSnapshotRecord> {
   const bucket = env.SNAPSHOTS
@@ -189,7 +200,7 @@ async function captureSnapshotArchive(
     )
   }
   const gateway = gatewayOverride ?? env.DIRECTORY_BACKUP_GATEWAY
-  if (gateway) {
+  if (gateway && shimPresent) {
     try {
       const backup = new DirectoryBackup(container, gateway, {
         binding: 'SNAPSHOTS',
@@ -344,6 +355,8 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
   private readonly registry = new ProcessRegistry()
   private metaInitialized = false
   private lifecycleLock: Promise<void> = Promise.resolve()
+  private shimProbe: Promise<boolean> | undefined
+  protected stopGraceMs = STOP_GRACE_MS
 
   constructor(
     ...args: ConstructorParameters<typeof Container<CloudflareWorkerEnv>>
@@ -457,6 +470,80 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
     )
   }
 
+  /** Whether this container's image ships `sandbox-shim`, asked once per boot. */
+  private shimPresent(): Promise<boolean> {
+    if (!this.shimProbe) {
+      const probe = probeSandboxShim(this.requireContainer())
+      this.shimProbe = probe
+      probe.catch(() => {
+        if (this.shimProbe === probe) this.shimProbe = undefined
+      })
+    }
+    return this.shimProbe
+  }
+
+  /**
+   * Sends `signal`, waits up to `stopGraceMs` for the container to exit, then
+   * destroys it, so a stop or a sleep never leaves it running.
+   */
+  private async stopContainer(signal: ContainerSignal): Promise<void> {
+    const native = this.ctx.container
+    this.shimProbe = undefined
+    if (!native?.running) return
+    await this.stop(signal)
+    const deadline = Date.now() + this.stopGraceMs
+    while (native.running && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, STOP_POLL_MS))
+    }
+    if (native.running) await this.destroy()
+  }
+
+  /**
+   * Saves `/data` to R2 before the container stops, since a Cloudflare
+   * Container's disk ends with it. Refuses when the Worker has no bucket.
+   */
+  private async saveDataForSleep(): Promise<string> {
+    if (!this.env.SNAPSHOTS) {
+      throw new ContainerBackendError(
+        'unsupported_capability',
+        'Sleeping a Cloudflare Container keeps /data only in R2, and this Worker has no SNAPSHOTS bucket',
+        'SNAPSHOTS',
+        'Enable R2 on the Cloudflare account and deploy again (hermitbox deploy cloudflare creates <worker>-snapshots), or stop or delete the sandbox instead.',
+      )
+    }
+    const record = await captureSnapshotArchive(
+      this.requireContainer(),
+      this.env,
+      this.loadMeta()?.id ?? '',
+      await this.shimPresent(),
+      this.backupGateway(),
+    )
+    return record.id
+  }
+
+  /** Removes a sleep archive from R2; best effort, it is never read again. */
+  private async dropArchive(snapshotId: string | undefined): Promise<void> {
+    const bucket = this.env.SNAPSHOTS
+    if (!snapshotId || !bucket) return
+    try {
+      const metaKey = `${SNAPSHOT_PREFIX}records/${snapshotId}.json`
+      const metaObj = await bucket.get(metaKey)
+      const gateway = this.backupGateway()
+      if (metaObj && gateway && this.ctx.container) {
+        const record = (await metaObj.json()) as DirectoryBackupRecord
+        await new DirectoryBackup(this.ctx.container, gateway, {
+          binding: 'SNAPSHOTS',
+          prefix: SNAPSHOT_PREFIX,
+        }).delete(record)
+        await bucket.delete(metaKey)
+        return
+      }
+      await bucket.delete(`${SNAPSHOT_PREFIX}${snapshotId}.tar.gz`)
+    } catch (error) {
+      console.error('Could not remove sleep archive', snapshotId, error)
+    }
+  }
+
   async declaredImages(): Promise<Record<string, string>> {
     const raw = this.ctx.container?.images
     return raw ? { ...raw } : {}
@@ -557,12 +644,15 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
       )
     }
     const sealedSecrets = freshlySealed ?? latest?.sealedSecrets
+    const heldArchive = latest?.sleepSnapshotId
+    const restoreHeld = heldArchive !== undefined && !config.snapshotId
 
     const bootEntrypoint = buildBootEntrypoint(config.entrypoint, {
       workdir: config.workdir,
-      waitForRestoreMarker: config.snapshotId
-        ? RESTORE_READY_MARKER
-        : undefined,
+      waitForRestoreMarker:
+        config.snapshotId || (restoreHeld && config.entrypoint?.length)
+          ? RESTORE_READY_MARKER
+          : undefined,
     })
 
     this.interceptHttps = config.egress.interceptHttps
@@ -581,8 +671,10 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
       config: persistedConfig,
       sealedSecrets,
       lastChangeMs: Date.now(),
+      ...(restoreHeld ? { sleepSnapshotId: heldArchive } : {}),
     }
     this.saveMeta(meta)
+    this.shimProbe = undefined
 
     try {
       if (durableObjectPolicy && this.ctx.container) {
@@ -625,7 +717,16 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
             SDK_DEFAULTS.secondMs,
         )
       }
+      if (restoreHeld) {
+        await this.restoreArchive(heldArchive, generation)
+        const restored = this.loadMeta()
+        if (restored && restored.generation === generation) {
+          this.saveMeta({ ...restored, sleepSnapshotId: undefined })
+        }
+        meta.sleepSnapshotId = undefined
+      }
     } catch (error) {
+      if (restoreHeld) await this.destroy().catch(() => undefined)
       const current = this.loadMeta()
       if (!current || current.generation <= generation) {
         if (!existing) {
@@ -642,6 +743,7 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
       throw error
     }
 
+    if (heldArchive !== undefined) await this.dropArchive(heldArchive)
     return this.inspectionOf(meta)
   }
 
@@ -665,7 +767,7 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
   ): Promise<void> {
     await this.withLifecycleLock(async () => {
       const meta = this.assertGeneration(this.loadMeta(), generation)
-      await this.stop(signal)
+      await this.stopContainer(signal)
       const after = this.loadMeta()
       if (after && after.generation === meta.generation) {
         this.saveMeta({
@@ -680,15 +782,26 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
   async sleepInstance(generation?: number): Promise<void> {
     await this.withLifecycleLock(async () => {
       const meta = this.assertGeneration(this.loadMeta(), generation)
-      await this.stop('SIGTERM')
-      const after = this.loadMeta()
-      if (after && after.generation === meta.generation) {
-        this.saveMeta({
-          ...after,
-          state: 'sleeping',
-          lastChangeMs: Date.now(),
-        })
-      }
+      const saved = this.ctx.container?.running
+        ? await this.saveDataForSleep()
+        : undefined
+      await this.stopContainer('SIGTERM')
+      this.markSleeping(meta.generation, saved)
+    })
+  }
+
+  /** Records a sleep, with the archive that holds its `/data` when one was saved. */
+  private markSleeping(generation: number, saved: string | undefined) {
+    const after = this.loadMeta()
+    if (!after || after.generation !== generation) {
+      void this.dropArchive(saved)
+      return
+    }
+    this.saveMeta({
+      ...after,
+      state: 'sleeping',
+      lastChangeMs: Date.now(),
+      ...(saved ? { sleepSnapshotId: saved } : {}),
     })
   }
 
@@ -697,27 +810,42 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
       const meta = this.loadMeta()
       if (!meta) return
       if (meta.state !== 'running') return
+      let saved: string | undefined
       if (this.ctx.container?.running) {
-        await this.stop('SIGTERM')
+        if (this.env.SNAPSHOTS) {
+          try {
+            saved = await this.saveDataForSleep()
+          } catch (error) {
+            console.error('Inactivity sleep kept the container running', error)
+            this.renewActivityTimeout()
+            return
+          }
+        }
+        await this.stopContainer('SIGTERM')
       }
-      const after = this.loadMeta()
-      if (
-        after &&
-        after.generation === meta.generation &&
-        after.state === 'running'
-      ) {
-        this.saveMeta({
-          ...after,
-          state: 'sleeping',
-          lastChangeMs: Date.now(),
-        })
+      if (this.loadMeta()?.state !== 'running') {
+        void this.dropArchive(saved)
+        return
       }
+      this.markSleeping(meta.generation, saved)
     })
   }
 
   private async wakeLocked(
     meta: PersistedContainerMeta,
   ): Promise<ContainerInspection> {
+    if (this.ctx.container?.running) {
+      if (meta.state === 'running') return this.inspectionOf(meta)
+      const awake: PersistedContainerMeta = {
+        ...meta,
+        state: 'running',
+        lastChangeMs: Date.now(),
+        sleepSnapshotId: undefined,
+      }
+      this.saveMeta(awake)
+      await this.dropArchive(meta.sleepSnapshotId)
+      return this.inspectionOf(awake)
+    }
     const secrets = meta.sealedSecrets
       ? await unsealSecrets(
           tokenSecretFor(this.env),
@@ -794,6 +922,7 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
       if (after && after.generation === meta.generation) {
         this.ensureMetaTable()
         this.ctx.storage.sql.exec('DELETE FROM container_meta')
+        await this.dropArchive(after.sleepSnapshotId)
       }
     })
   }
@@ -854,11 +983,19 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
       this.requireContainer(),
       this.env,
       sandboxId,
+      await this.shimPresent(),
       this.backupGateway(),
     )
   }
 
   async restoreData(snapshotId: string, generation?: number): Promise<void> {
+    await this.restoreArchive(snapshotId, generation)
+  }
+
+  private async restoreArchive(
+    snapshotId: string,
+    generation?: number,
+  ): Promise<void> {
     this.assertGeneration(this.loadMeta(), generation)
     const bucket = this.env.SNAPSHOTS
     if (!bucket) {
@@ -875,6 +1012,14 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
     const gateway = this.backupGateway()
     if (metaObj && gateway) {
       const record = (await metaObj.json()) as DirectoryBackupRecord
+      if (!(await this.shimPresent())) {
+        throw new ContainerBackendError(
+          'unsupported_capability',
+          `Snapshot ${snapshotId} is a directory backup, which only an image with ${SANDBOX_SHIM_PATH} can restore`,
+          'sandbox-shim',
+          'Deploy with --dockerfile and an image that copies sandbox-shim from the Cloudflare sandbox image, as deploy/platforms/cloudflare/Dockerfile does.',
+        )
+      }
       this.assertGeneration(this.loadMeta(), generation)
       const backup = new DirectoryBackup(container, gateway, {
         binding: 'SNAPSHOTS',
@@ -1016,7 +1161,9 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
                 req.cwd ?? currentMeta?.config.workdir ?? meta.config.workdir,
             })
           },
-          files: createContainerFileBridge(this.requireContainer()),
+          files: createContainerFileBridge(this.requireContainer(), () =>
+            this.shimPresent(),
+          ),
           guardMutation: (fn) => this.runAtGeneration(expectedGeneration, fn),
           ports: async () => {
             const currentMeta = this.loadMeta()
