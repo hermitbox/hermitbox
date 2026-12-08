@@ -108,6 +108,20 @@ async function releaseUnitForForeground(
   writeInstallation(current)
   return current
 }
+export function shouldSwitchFromNightly(
+  previous: Pick<LocalInstallation, 'version' | 'channel'> | undefined,
+  offeredVersion: string | undefined,
+  explicitChannel: ReleaseChannel | undefined,
+): boolean {
+  if (!previous || !offeredVersion) return false
+  if (previous.channel !== 'nightly' && !isNightlyVersion(previous.version))
+    return false
+  if (isNightlyVersion(offeredVersion)) return false
+  if (explicitChannel === 'stable') return true
+  return (
+    isNightlyVersion(previous.version) || offeredVersion !== previous.version
+  )
+}
 export async function upLocal(
   args: string[],
   preset: 'user' | 'container',
@@ -161,11 +175,11 @@ export async function upLocal(
     // place, installs its own release: rerunning the install command upgrades.
     const offered =
       previous && !upgrading ? await selectedRelease(false, source) : undefined
-    const switchingChannel =
-      previous &&
-      offered &&
-      (previous.channel === 'nightly' || isNightlyVersion(previous.version)) &&
-      !isNightlyVersion(offered.version)
+    const switchingChannel = shouldSwitchFromNightly(
+      previous,
+      offered?.version,
+      explicitChannel,
+    )
     if (
       previous &&
       offered &&

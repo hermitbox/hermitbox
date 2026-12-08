@@ -927,13 +927,13 @@ jobs:
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           publish() { # output name, image name, then docker build's arguments
-            local output=$1 image="$REGISTRY/$2:$version" digest
+            local output=$1 name=$2 image="$REGISTRY/$2:$version" digest
             shift 2
             docker build -t "$image" "$@"
             docker push -q "$image"
             if [ "${CHANNEL:-release}" = nightly ]; then
-              docker tag "$image" "$REGISTRY/$2:nightly"
-              docker push -q "$REGISTRY/$2:nightly"
+              docker tag "$image" "$REGISTRY/$name:nightly"
+              docker push -q "$REGISTRY/$name:nightly"
             fi
             digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$image" | cut -d@ -f2)
             [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "No pushed digest for $image" >&2; exit 1; }

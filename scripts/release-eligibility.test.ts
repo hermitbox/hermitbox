@@ -586,7 +586,8 @@ test('nightly workflow_run and dispatch select channel=nightly, skip crates.io, 
   expect(relRuns).toContain('scripts/nightly-version.py stamp "$version"')
 
   const tplRuns = jobs.templates.steps.map((s) => s.run ?? '').join('\n')
-  expect(tplRuns).toContain('docker tag "$image" "$REGISTRY/$2:nightly"')
+  expect(tplRuns).toContain('local output=$1 name=$2')
+  expect(tplRuns).toContain('docker tag "$image" "$REGISTRY/$name:nightly"')
 
   const docsRuns = jobs.docs.steps.map((s) => s.run ?? '').join('\n')
   expect(docsRuns).toContain('tooling/infra/docs/releases.sh --nightly "$SHA" site/dist')

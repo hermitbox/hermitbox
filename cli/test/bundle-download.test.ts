@@ -42,6 +42,7 @@ import {
 } from '../src/bundle-download.ts'
 import { verifyBootstrapOffer } from '../src/join-trust.ts'
 import { quietProgress, streamProgress } from '../src/progress.ts'
+import { shouldSwitchFromNightly } from '../src/up-local.ts'
 import { upgrade } from '../src/upgrade.ts'
 
 const BODY = 'the whole release asset, in a number of pieces'
@@ -615,4 +616,42 @@ test('upgrade validates --channel choices', async () => {
   await expect(
     upgrade(['--preset', 'user', '--channel', 'beta']),
   ).rejects.toThrow('--channel must be stable or nightly')
+})
+
+test('shouldSwitchFromNightly preserves superseding stable enrollment on ordinary up', () => {
+  expect(
+    shouldSwitchFromNightly(
+      { version: '0.3.5', channel: 'nightly' },
+      '0.3.5',
+      undefined,
+    ),
+  ).toBe(false)
+  expect(
+    shouldSwitchFromNightly(
+      { version: '0.3.5', channel: 'nightly' },
+      '0.3.5',
+      'stable',
+    ),
+  ).toBe(true)
+  expect(
+    shouldSwitchFromNightly(
+      { version: '0.3.5-nightly.20261208.1', channel: 'nightly' },
+      '0.3.4',
+      undefined,
+    ),
+  ).toBe(true)
+  expect(
+    shouldSwitchFromNightly(
+      { version: '0.3.5', channel: 'nightly' },
+      '0.3.6',
+      undefined,
+    ),
+  ).toBe(true)
+  expect(
+    shouldSwitchFromNightly(
+      { version: '0.3.5-nightly.20261208.1', channel: 'nightly' },
+      '0.3.5-nightly.20261208.2',
+      undefined,
+    ),
+  ).toBe(false)
 })
