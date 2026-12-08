@@ -44,6 +44,14 @@ export function selectPreset(
     'Root without a container or systemd cannot start embedded PostgreSQL. Run this command as an ordinary user for the user preset',
   )
 }
+/** A server-only flag named on a preset that would drop it: refused, never ignored. */
+export function presetFlagProblem(
+  preset: Preset,
+  named: { domain: boolean; image: boolean },
+): string | undefined {
+  if (named.domain && preset !== 'server' && !named.image)
+    return `--domain is for the server preset, and this host takes the ${preset} preset. Run it as root on a systemd host, or name --preset server`
+}
 export function localProblem(
   preset: Preset,
   probe: HostProbe,

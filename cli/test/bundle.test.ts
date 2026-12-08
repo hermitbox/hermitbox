@@ -31,7 +31,7 @@ import { bundleFiles, hashFile } from '../src/bundle-download.ts'
 import { stageBundle } from '../src/bundle-install.ts'
 import { verifyBundleSignature } from '../src/bundle-trust.ts'
 import { userPaths } from '../src/up-paths.ts'
-import { selectPreset } from '../src/up-preset.ts'
+import { presetFlagProblem, selectPreset } from '../src/up-preset.ts'
 
 async function fixture(architecture = HOST_MACHINE) {
   const directory = mkdtempSync(join(tmpdir(), 'hermitbox-bundle-'))
@@ -521,4 +521,22 @@ test('XDG paths cannot redirect user installation beyond its home', () => {
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }
+})
+
+test('a server-only --domain is refused on a preset that would drop it', () => {
+  expect(presetFlagProblem('user', { domain: true, image: false })).toContain(
+    '--domain is for the server preset',
+  )
+  expect(
+    presetFlagProblem('container', { domain: true, image: false }),
+  ).toContain('container preset')
+  expect(
+    presetFlagProblem('server', { domain: true, image: false }),
+  ).toBeUndefined()
+  expect(
+    presetFlagProblem('user', { domain: true, image: true }),
+  ).toBeUndefined()
+  expect(
+    presetFlagProblem('user', { domain: false, image: false }),
+  ).toBeUndefined()
 })
