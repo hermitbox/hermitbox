@@ -190,17 +190,34 @@ test('a task page with steps needs an agent prompt, named in the failure', () =>
 test('every sidebar entry resolves to an icon, named in the failure', () => {
   const map = {
     groups: { Guides: 'book' },
-    pages: { index: 'home', 'guides/webhooks': 'webhook' },
+    pages: {
+      index: 'home',
+      'guides/webhooks': 'webhook',
+      'guides/new': 'stamp',
+    },
   }
   const guides = {
     label: 'Guides',
     items: [
       { label: 'Webhooks', link: '/guides/webhooks/' },
-      // Not in the map: it takes its section's icon.
       { label: 'A new guide', link: '/guides/new/' },
     ],
   }
   checkSidebarIcons([{ label: 'Introduction', link: '/' }, guides], map)
+  // A page not in the map takes its section's icon, which repeats the section's.
+  expect(() =>
+    checkSidebarIcons([{ label: 'Introduction', link: '/' }, guides], {
+      ...map,
+      pages: { index: 'home', 'guides/webhooks': 'webhook' },
+    }),
+  ).toThrow(`"A new guide" repeats the section's book`)
+  // Two pages under one section never share a design icon.
+  expect(() =>
+    checkSidebarIcons([{ label: 'Introduction', link: '/' }, guides], {
+      ...map,
+      pages: { ...map.pages, 'guides/new': 'webhook' },
+    }),
+  ).toThrow(`"A new guide" repeats "Webhooks"'s webhook`)
   // A product logo is an icon name like the design system's.
   checkSidebarIcons([{ label: 'Introduction', link: '/' }, guides], {
     ...map,
@@ -209,7 +226,7 @@ test('every sidebar entry resolves to an icon, named in the failure', () => {
   expect(() =>
     checkSidebarIcons([{ label: 'Changelog', link: '/changelog/' }, guides], {
       ...map,
-      pages: { 'guides/webhooks': 'webhook' },
+      pages: { 'guides/webhooks': 'webhook', 'guides/new': 'stamp' },
     }),
   ).toThrow('page "Changelog" (/changelog/)')
   expect(() =>
