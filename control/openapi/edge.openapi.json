@@ -30,6 +30,14 @@
           },
           {
             "in": "header",
+            "name": "x-routes-wait",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Milliseconds the control plane may hold an ask for an unchanged list; it answers once the list changes and says back the wait it kept, at most one second."
+          },
+          {
+            "in": "header",
             "name": "x-hermitbox-edge-features",
             "schema": {
               "type": "string"

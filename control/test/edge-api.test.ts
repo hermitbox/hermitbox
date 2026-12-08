@@ -7,6 +7,8 @@ import { sql } from 'drizzle-orm'
 import { StatusCodes } from 'http-status-codes'
 import { SECOND_MS } from '../src/durations.ts'
 import { edgeApi } from '../src/edge-api.ts'
+import { ROUTES_WAIT_HEADER } from '../src/edge-headers.ts'
+import { ROUTES_WAIT_MS } from '../src/edge-routed.ts'
 import { EdgeService } from '../src/edge-service.ts'
 import { one } from '../src/sql.ts'
 import { hasDatabase } from './nodes.ts'
@@ -92,6 +94,53 @@ describe.skipIf(!hasDatabase)('edge control', () => {
     ).toBeNull()
     await ctx.boxes.delete(made.id)
     await ctx.db.execute(sql`DELETE FROM edges WHERE id='edge'`)
+  })
+  test('an ask for an unchanged list that offers a wait is held until a sandbox changes', async () => {
+    const app = edgeApi(service, token)
+    const ask = (headers: Record<string, string> = {}) =>
+      app.request('http://c/routes', {
+        headers: {
+          authorization: `Bearer ${token}`,
+          'x-edge-id': 'waiter',
+          ...headers,
+        },
+      })
+    const made = (await (
+      await ctx.request('/sandboxes', 'POST', {
+        image: 'alpine:3.22',
+        ports: [{ name: 'http', port: 8080, audience: 'public' }],
+      })
+    ).json()) as { id: string }
+    const etag = (await ask()).headers.get('etag') ?? ''
+    const quietMs = SECOND_MS / 5
+    const quiet = performance.now()
+    const unchanged = await ask({
+      'if-none-match': etag,
+      [ROUTES_WAIT_HEADER]: String(quietMs),
+    })
+    expect(unchanged.status).toBe(StatusCodes.NOT_MODIFIED)
+    expect(unchanged.headers.get(ROUTES_WAIT_HEADER)).toBe(String(quietMs))
+    expect(performance.now() - quiet).toBeGreaterThanOrEqual(quietMs * 0.9)
+    // An ask without a wait is answered at once, as before.
+    expect((await ask({ 'if-none-match': etag })).status).toBe(
+      StatusCodes.NOT_MODIFIED,
+    )
+    // The wait is capped; a sleep in this instance ends it with the list that says so.
+    const held = ask({
+      'if-none-match': etag,
+      [ROUTES_WAIT_HEADER]: String(10 * ROUTES_WAIT_MS),
+    })
+    await Bun.sleep(SECOND_MS / 10)
+    await ctx.boxes.sleep(made.id)
+    const answer = await held
+    expect(answer.status).toBe(StatusCodes.OK)
+    expect(answer.headers.get(ROUTES_WAIT_HEADER)).toBe(String(ROUTES_WAIT_MS))
+    const { routes } = (await answer.json()) as {
+      routes: Array<{ sandbox: string; state?: string }>
+    }
+    expect(routes.find((r) => r.sandbox === made.id)?.state).toBe('asleep')
+    await ctx.boxes.delete(made.id)
+    await ctx.db.execute(sql`DELETE FROM edges WHERE id='waiter'`)
   })
   test('raw port reservations stay quarantined after delete and host collisions are refused', async () => {
     const spec = {

@@ -10,6 +10,10 @@ import { jsonb, one } from './sql.ts'
 export const EDGE_SAID_EVERY_MS = 20 * SECOND_MS
 export const EDGE_SEEN_MS = 2 * EDGE_SAID_EVERY_MS + 5 * SECOND_MS
 export const EDGE_BEHIND_MS = 15 * SECOND_MS
+/** The longest a route ask is held for a change: the second an edge waited between asks before. */
+export const ROUTES_WAIT_MS = SECOND_MS
+/** How long a held ask gathers changes that come together before it lists the routes again. */
+export const ROUTES_GATHER_MS = SECOND_MS / 50
 export async function shownState(
   db: Db,
   id: string,

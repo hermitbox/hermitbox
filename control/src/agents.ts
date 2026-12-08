@@ -274,8 +274,11 @@ export class Agents {
         if (
           issued.epoch === ref.epoch &&
           issued.agent.publicKey === ref.agent?.publicKey
-        )
+        ) {
           entry.value = { token: issued.token, expiresAt: issued.expiresAt }
+          // A held route ask hands the edge its new capability now, not at its next ask.
+          this.boxes.routeChanges.changed()
+        }
       }
     } catch {
       // A missing capability is optional. The edge still has the epoch-bound port manifest.
