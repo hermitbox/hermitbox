@@ -364,6 +364,7 @@ describe.skipIf(!hasDatabase)('fleet archive encryption', () => {
         id: key,
         epoch,
         generation: 1,
+        specDigest: 'test-spec-digest',
         supersededBy: null,
         state,
         changedAt: new Date().toISOString(),
@@ -544,5 +545,42 @@ describe.skipIf(!hasDatabase)('fleet archive encryption', () => {
     expect(Buffer.from(rebuildDecryption?.fileKey ?? '', 'base64').length).toBe(
       16,
     )
+
+    // With archive encryption required, moving a running workload off a legacy source refuses BEFORE stopping it.
+    const legacyWorkload = 'box-legacy-src'
+    const legacyHandle = encodeHandle({
+      deployment: 'test',
+      key: legacyWorkload,
+      node: legacyPeer.id,
+      nodeName: 'legacy-big-peer',
+      epoch: 1,
+      region,
+      edgeHost: null,
+      controlHost: null,
+      ports: {},
+    })
+    await db.execute(sql`
+      INSERT INTO fleet_placements (workload, node_id, epoch, state, region_key, memory_mb, cpu_millis, disk_gb, desired_power, power_changed_at, move_requested_at)
+      VALUES (${legacyWorkload}, ${legacyPeer.id}, 1, 'placed', ${region}, 512, 250, 1, 'running', now(), now())`)
+    await db.execute(sql`
+      INSERT INTO fleet_placement_history (workload, epoch, node_id, reason)
+      VALUES (${legacyWorkload}, 1, ${legacyPeer.id}, 'placed')`)
+    await expect(
+      rehoming.relocate(legacyHandle, region, spec, noopProgress),
+    ).rejects.toThrow(ENCRYPTED_ARCHIVES_FEATURE)
+    expect(stopCalls).toEqual([srcNode.id])
+    const [legacyUntouched] = await rows<{
+      node_id: string
+      state: string
+      epoch: string
+    }>(
+      db,
+      sql`SELECT node_id, state, epoch FROM fleet_placements WHERE workload = ${legacyWorkload}`,
+    )
+    expect(legacyUntouched).toEqual({
+      node_id: legacyPeer.id,
+      state: 'placed',
+      epoch: '1',
+    })
   })
 })

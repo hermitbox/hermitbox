@@ -89,6 +89,7 @@ export class Rehoming {
     | 'uploadBeforeDelete'
     | 'stored'
     | 'willEncryptFor'
+    | 'assertCanExport'
   >
   readonly #provider: string
   readonly #log: (message: string, fields?: object) => void
@@ -125,6 +126,7 @@ export class Rehoming {
       | 'uploadBeforeDelete'
       | 'stored'
       | 'willEncryptFor'
+      | 'assertCanExport'
     >
     provider: string
     log: (message: string, fields?: object) => void
@@ -394,6 +396,7 @@ export class Rehoming {
       !requested
     )
       return handle
+    this.#transfers.assertCanExport(source)
     const request = this.#choice.request(
       spec,
       region,
@@ -504,6 +507,7 @@ export class Rehoming {
     )
     const here = await this.#startHere(source, row, spec, progress, request)
     if (typeof here !== 'string') return here
+    this.#transfers.assertCanExport(source)
     const why = here === '' ? refusal : here
     const full = (considered: readonly Considered[]) =>
       new RuntimeFull(
@@ -736,11 +740,7 @@ export class Rehoming {
   ): Promise<RuntimeHandle> {
     const key = row.workload
     const epoch = Number(row.epoch)
-    const archive = requireReadyArchive(
-      row.restore_from === null
-        ? null
-        : await this.#archives.archiveOf(row.restore_from),
-    )
+    const archive = await loadReadyArchive(this.#archives, row.restore_from)
     const node = await this.#ledger.nodeOf(row.node_id)
     await progress.step('compute')
     const ensured = await this.#admission.put(node, key, spec, epoch, false)
@@ -748,17 +748,7 @@ export class Rehoming {
     const restored = await this.#api.restore(node, key, epoch, source)
     const handle = await this.#ledger.settle(key, node, epoch, ensured.workload)
     await progress.handle(handle)
-    await event(this.#db, 'placement.restored', {
-      node: node.id,
-      workload: key,
-      epoch,
-      data: {
-        sizeBytes: restored.sizeBytes,
-        entries: restored.entries,
-        ms: restored.durationMs,
-        from: archive.id,
-      },
-    })
+    await recordRestored(this.#db, node.id, key, epoch, restored, archive.id)
     // A move's copy has done its work; a rebuild's is a snapshot the application still holds.
     if (archive.purpose === 'move')
       await this.#archives.discardExport({
@@ -835,9 +825,12 @@ async function declineMove(
   )
 }
 
-function requireReadyArchive(
-  archive: ArchiveRow | null,
-): ArchiveRow & { object_key: string } {
+async function loadReadyArchive(
+  archives: Pick<Archives, 'archiveOf'>,
+  restoreFrom: string | null,
+): Promise<ArchiveRow & { object_key: string }> {
+  const archive =
+    restoreFrom === null ? null : await archives.archiveOf(restoreFrom)
   if (
     archive === null ||
     archive.object_key === null ||
@@ -846,6 +839,27 @@ function requireReadyArchive(
     throw new Error('The copy this move restores from is gone')
   }
   return archive as ArchiveRow & { object_key: string }
+}
+
+function recordRestored(
+  db: Db,
+  nodeId: string,
+  key: string,
+  epoch: number,
+  restored: { sizeBytes: number; entries: number; durationMs: number },
+  archiveId: string,
+) {
+  return event(db, 'placement.restored', {
+    node: nodeId,
+    workload: key,
+    epoch,
+    data: {
+      sizeBytes: restored.sizeBytes,
+      entries: restored.entries,
+      ms: restored.durationMs,
+      from: archiveId,
+    },
+  })
 }
 
 function readyArchiveSource(

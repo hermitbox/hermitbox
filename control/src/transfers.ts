@@ -158,10 +158,23 @@ export class Transfers {
   /** Whether an archive exported or uploaded from `node` will be stored encrypted. */
   willEncryptFor(node: Pick<NodeRow, 'features'>): boolean {
     return Boolean(
-      this.#archiveKeys &&
-        (this.#requireArchiveEncryption ||
-          node.features.includes(ENCRYPTED_ARCHIVES_FEATURE)),
+      this.#archiveKeys && node.features.includes(ENCRYPTED_ARCHIVES_FEATURE),
     )
+  }
+
+  /** Refuse before stopping a workload when policy requires encryption this node cannot perform. */
+  assertCanExport(node: Pick<NodeRow, 'id' | 'features'>): void {
+    if (!this.#requireArchiveEncryption) return
+    if (!this.#archiveKeys) {
+      throw new Error(
+        'HERMITBOX_ARCHIVE_ENCRYPTION=required requires HERMITBOX_ARCHIVE_KEYS',
+      )
+    }
+    if (!node.features.includes(ENCRYPTED_ARCHIVES_FEATURE)) {
+      throw new Error(
+        `Node ${node.id} lacks required ${ENCRYPTED_ARCHIVES_FEATURE} capability`,
+      )
+    }
   }
 
   /**
