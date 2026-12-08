@@ -288,7 +288,6 @@ export async function startControl(
           ),
         )
         await api.model.warmTemplates()
-        await api.webhooks.tick()
       })
       .catch((error) =>
         console.error(
@@ -298,6 +297,24 @@ export async function startControl(
       )
       .finally(() => {
         maintaining = false
+      })
+  }, MINUTE_MS)
+  // Deliveries keep their own timer: a slow or failing upkeep step above never holds them, and
+  // their leases keep two control instances from sending one delivery twice.
+  let delivering = false
+  const deliveries = setInterval(() => {
+    if (delivering) return
+    delivering = true
+    api.webhooks
+      .tick()
+      .catch((error) =>
+        console.error(
+          'webhook delivery failed',
+          error instanceof Error ? error.name : 'error',
+        ),
+      )
+      .finally(() => {
+        delivering = false
       })
   }, MINUTE_MS)
   const rotation = setInterval(() => {
@@ -344,6 +361,7 @@ export async function startControl(
     apiUrl: publicServer.url.toString(),
     stop: async () => {
       clearInterval(upkeep)
+      clearInterval(deliveries)
       clearInterval(rotation)
       clearTimeout(overlapTimer)
       await hosts.settle()
