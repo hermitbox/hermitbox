@@ -4,20 +4,16 @@
 /**
  * Durable Object extending `@cloudflare/containers`'s `Container` with
  * `@cloudflare/sandbox` `Files`/`DirectoryBackup`, durable SQLite generation
- * fencing, `/data` snapshot capture/restore to R2, and `/_hermitbox/*` agent HTTP
- * handling. Falls back to `ctx.container.exec` when an image omits `sandbox-shim`.
+ * fencing, `/data` snapshot capture/restore to R2 (`snapshot-archive.ts`), and
+ * `/_hermitbox/*` agent HTTP handling. Falls back to `ctx.container.exec` when
+ * an image omits `sandbox-shim`.
  *
  * This module does not expose external authentication or multi-sandbox placement
  * (`control.ts`).
  */
 
 import { Container } from '@cloudflare/containers'
-import {
-  DirectoryBackup,
-  type DirectoryBackupRecord,
-  Files,
-  SandboxProtocolError,
-} from '@cloudflare/sandbox'
+import { Files, SandboxProtocolError } from '@cloudflare/sandbox'
 import {
   ContainerBackendError,
   type ContainerExecRequest,
@@ -33,7 +29,6 @@ import {
   type ContainerFileBridge,
   handleAgentRequest,
   ProcessRegistry,
-  SANDBOX_DATA_DIR,
   type SandboxFileStatInfo,
 } from '../src/agent-http.ts'
 import type { CloudflareContainerBootConfig } from '../src/backend.ts'
@@ -57,6 +52,10 @@ import {
   type DirectoryBackupGatewayBinding,
   tokenSecretFor,
 } from './env.ts'
+import {
+  captureSnapshotArchive,
+  restoreSnapshotArchive,
+} from './snapshot-archive.ts'
 
 type PersistedContainerMeta = {
   id: string
@@ -69,7 +68,6 @@ type PersistedContainerMeta = {
 
 const DEFAULT_AGENT_PORT = 8080
 const INACTIVITY_BACKSTOP_SECONDS = 30
-const SNAPSHOT_PREFIX = 'snapshots/'
 /** RFC 6455 section 7.4.1 WebSocket close status codes. */
 const WS_NORMAL_CLOSURE = 1000
 const WS_NO_STATUS = 1005
@@ -171,92 +169,6 @@ function createContainerFileBridge(
         await fallback.move(from, to)
       }
     },
-  }
-}
-
-async function captureSnapshotArchive(
-  container: NonNullable<Container['ctx']['container']>,
-  env: CloudflareWorkerEnv,
-  sandboxId: string,
-  gatewayOverride?: DirectoryBackupGatewayBinding,
-): Promise<ContainerSnapshotRecord> {
-  const bucket = env.SNAPSHOTS
-  if (!bucket) {
-    throw new ContainerBackendError(
-      'unsupported_capability',
-      'R2 SNAPSHOTS bucket binding is required for container snapshots',
-      'SNAPSHOTS',
-    )
-  }
-  const gateway = gatewayOverride ?? env.DIRECTORY_BACKUP_GATEWAY
-  if (gateway) {
-    try {
-      const backup = new DirectoryBackup(container, gateway, {
-        binding: 'SNAPSHOTS',
-        prefix: SNAPSHOT_PREFIX,
-      })
-      const record = await backup.backup({ dir: SANDBOX_DATA_DIR })
-      await bucket.put(
-        `${SNAPSHOT_PREFIX}records/${record.id}.json`,
-        JSON.stringify(record),
-      )
-      return {
-        id: record.id,
-        sizeBytes: record.size,
-        at: new Date().toISOString(),
-        dir: record.dir,
-      }
-    } catch (error) {
-      if (!SandboxProtocolError.is(error)) throw error
-    }
-  }
-
-  const snapId = crypto.randomUUID()
-  const proc = await container.exec(
-    [
-      'sh',
-      '-c',
-      'mkdir -p "$1" && tar -czf - -C "$1" .',
-      'hermitbox-snapshot-tar',
-      SANDBOX_DATA_DIR,
-    ],
-    { stdout: 'pipe', stderr: 'pipe' },
-  )
-  const out = await proc.output()
-  if (out.exitCode !== 0) {
-    throw new ContainerBackendError(
-      'backend_failed',
-      `Snapshot archive failed: ${new TextDecoder().decode(out.stderr)}`,
-    )
-  }
-  await bucket.put(`${SNAPSHOT_PREFIX}${snapId}.tar.gz`, out.stdout)
-  return {
-    id: snapId,
-    sizeBytes: out.stdout.byteLength,
-    at: new Date().toISOString(),
-    dir: `${SANDBOX_DATA_DIR} (${sandboxId})`,
-  }
-}
-
-async function signalContainerRestoreReady(
-  container: NonNullable<Container['ctx']['container']>,
-): Promise<void> {
-  const proc = await container.exec(
-    [
-      'sh',
-      '-c',
-      'mkdir -p "$(dirname "$1")" && : > "$1"',
-      'hermitbox-restore-ready',
-      RESTORE_READY_MARKER,
-    ],
-    { stdout: 'ignore', stderr: 'pipe' },
-  )
-  const out = await proc.output()
-  if (out.exitCode !== 0) {
-    throw new ContainerBackendError(
-      'backend_failed',
-      `Restore completion marker failed: ${new TextDecoder().decode(out.stderr)}`,
-    )
   }
 }
 
@@ -859,61 +771,16 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
   }
 
   async restoreData(snapshotId: string, generation?: number): Promise<void> {
-    this.assertGeneration(this.loadMeta(), generation)
-    const bucket = this.env.SNAPSHOTS
-    if (!bucket) {
-      throw new ContainerBackendError(
-        'unsupported_capability',
-        'R2 SNAPSHOTS bucket binding is required to restore snapshots',
-        'SNAPSHOTS',
-      )
-    }
-    const container = this.requireContainer()
-    const metaObj = await bucket.get(
-      `${SNAPSHOT_PREFIX}records/${snapshotId}.json`,
-    )
-    const gateway = this.backupGateway()
-    if (metaObj && gateway) {
-      const record = (await metaObj.json()) as DirectoryBackupRecord
+    const assertCurrent = () =>
       this.assertGeneration(this.loadMeta(), generation)
-      const backup = new DirectoryBackup(container, gateway, {
-        binding: 'SNAPSHOTS',
-        prefix: SNAPSHOT_PREFIX,
-      })
-      await backup.restore(record, { dir: SANDBOX_DATA_DIR })
-      this.assertGeneration(this.loadMeta(), generation)
-      await signalContainerRestoreReady(container)
-      return
-    }
-
-    const tarObj = await bucket.get(`${SNAPSHOT_PREFIX}${snapshotId}.tar.gz`)
-    if (!tarObj?.body) {
-      throw new ContainerBackendError(
-        'not_found',
-        `Snapshot ${snapshotId} not found`,
-        snapshotId,
-      )
-    }
-    this.assertGeneration(this.loadMeta(), generation)
-    const proc = await container.exec(
-      [
-        'sh',
-        '-c',
-        'mkdir -p "$1" && tar -xzf - -C "$1"',
-        'hermitbox-restore-tar',
-        SANDBOX_DATA_DIR,
-      ],
-      { stdin: tarObj.body, stdout: 'ignore', stderr: 'pipe' },
+    assertCurrent()
+    await restoreSnapshotArchive(
+      () => this.requireContainer(),
+      this.env,
+      snapshotId,
+      assertCurrent,
+      this.backupGateway(),
     )
-    const out = await proc.output()
-    if (out.exitCode !== 0) {
-      throw new ContainerBackendError(
-        'backend_failed',
-        `Snapshot restore failed: ${new TextDecoder().decode(out.stderr)}`,
-      )
-    }
-    this.assertGeneration(this.loadMeta(), generation)
-    await signalContainerRestoreReady(container)
   }
 
   async forwardPort(port: number, request: Request): Promise<Response> {
