@@ -30,6 +30,7 @@ import {
   requireOwnedSandbox,
   type StoredSandbox,
   type StoredSnapshot,
+  withSandboxLock,
 } from './control-store.ts'
 import {
   encodeBase64,
@@ -716,7 +717,9 @@ export async function handleControlRequest(
       let reaped = false
       for (const item of records) {
         if (isExpired(item)) {
-          const kept = await destroyExpiredRecord(item, store, backend)
+          const kept = await withSandboxLock(store, item.id, () =>
+            destroyExpiredRecord(item, store, backend),
+          )
           reaped = true
           if (kept) active.push(kept)
         } else {
@@ -752,14 +755,276 @@ export async function handleControlRequest(
     const dataOp = sbMatch[4]
 
     if (method === 'DELETE' && !action && !deleteSnapId && !dataOp) {
-      const record = await store.getSandbox(id)
-      if (!record || record.project !== project) {
-        return Response.json({ existed: false })
+      return await withSandboxLock(store, id, async () => {
+        const record = await store.getSandbox(id)
+        if (!record || record.project !== project) {
+          return Response.json({ existed: false })
+        }
+        await backend.destroy(id, record.generation)
+        await store.deleteSandbox(id)
+        await store.syncExpirationAlarm?.()
+        return Response.json({ existed: true })
+      })
+    }
+
+    if (method === 'POST' && action === 'start') {
+      return await withSandboxLock(store, id, async () => {
+        const record = await requireOwnedSandbox(store, backend, id, project)
+        const nextGen = record.generation + 1
+        const secrets = record.sealedSecrets
+          ? await unsealSecrets(options.tokenSecret, id, record.sealedSecrets)
+          : undefined
+        let handle: Awaited<ReturnType<typeof backend.start>>
+        try {
+          handle = await backend.start({
+            ...record.spec,
+            generation: nextGen,
+            secrets,
+            ...(record.spec.network === 'none' ? { egress: undefined } : {}),
+          })
+        } catch (error) {
+          const live = await backend.inspect(id).catch(() => null)
+          const latest = await store.getSandbox(id)
+          if (latest && live && live.generation > latest.generation) {
+            await store.putSandbox({
+              ...latest,
+              generation: live.generation,
+              state: live.state,
+              updatedAt: new Date().toISOString(),
+            })
+          }
+          throw error
+        }
+        const latest = await store.getSandbox(id)
+        if (!latest) {
+          throw new ContainerBackendError(
+            'not_found',
+            `No such sandbox ${id}`,
+            id,
+          )
+        }
+        const updated: StoredSandbox = {
+          ...latest,
+          generation: nextGen,
+          spec: { ...latest.spec, snapshotId: undefined },
+          state: handle.state,
+          guarantees: { ...handle.guarantees },
+          updatedAt: new Date().toISOString(),
+        }
+        await store.putSandbox(updated)
+        return Response.json({ sandbox: toView(updated, origin, edgeDomain) })
+      })
+    }
+
+    if (method === 'POST' && action === 'wake') {
+      return await withSandboxLock(store, id, async () => {
+        const record = await requireOwnedSandbox(store, backend, id, project)
+        const handle = await backend.wake(id, record.generation)
+        const latest = await store.getSandbox(id)
+        if (!latest) {
+          throw new ContainerBackendError(
+            'not_found',
+            `No such sandbox ${id}`,
+            id,
+          )
+        }
+        const updated: StoredSandbox = {
+          ...latest,
+          state: handle.state,
+          updatedAt: new Date().toISOString(),
+        }
+        await store.putSandbox(updated)
+        return Response.json({
+          sandbox: toView(updated, origin, edgeDomain),
+          tier: 'booted',
+        })
+      })
+    }
+
+    if (method === 'POST' && action === 'sleep') {
+      return await withSandboxLock(store, id, async () => {
+        const record = await requireOwnedSandbox(store, backend, id, project)
+        await backend.sleep(id, record.generation)
+        const latest = await store.getSandbox(id)
+        if (!latest) {
+          throw new ContainerBackendError(
+            'not_found',
+            `No such sandbox ${id}`,
+            id,
+          )
+        }
+        const updated: StoredSandbox = {
+          ...latest,
+          state: 'sleeping',
+          updatedAt: new Date().toISOString(),
+        }
+        await store.putSandbox(updated)
+        return Response.json({
+          sandbox: toView(updated, origin, edgeDomain),
+          tier: 'stopped',
+        })
+      })
+    }
+
+    if (method === 'POST' && action === 'stop') {
+      return await withSandboxLock(store, id, async () => {
+        const record = await requireOwnedSandbox(store, backend, id, project)
+        await backend.signal(id, 'SIGTERM', record.generation)
+        const latest = await store.getSandbox(id)
+        if (!latest) {
+          throw new ContainerBackendError(
+            'not_found',
+            `No such sandbox ${id}`,
+            id,
+          )
+        }
+        const updated: StoredSandbox = {
+          ...latest,
+          state: 'stopped',
+          updatedAt: new Date().toISOString(),
+        }
+        await store.putSandbox(updated)
+        return Response.json({ sandbox: toView(updated, origin, edgeDomain) })
+      })
+    }
+
+    if (method === 'POST' && action === 'lifetime') {
+      const body = (await request.json()) as {
+        ttl?: number
+        idle?: number
+        keepAlive?: number
       }
-      await backend.destroy(id, record.generation)
-      await store.deleteSandbox(id)
-      await store.syncExpirationAlarm?.()
-      return Response.json({ existed: true })
+      return await withSandboxLock(store, id, async () => {
+        const record = await requireOwnedSandbox(store, backend, id, project)
+        const nowMs = Date.now()
+        let idle = record.idle
+        if (body.idle !== undefined) {
+          idle = body.idle
+          await backend.setInactivityTimeout(id, idle)
+        }
+        const latest = await store.getSandbox(id)
+        if (!latest) {
+          throw new ContainerBackendError(
+            'not_found',
+            `No such sandbox ${id}`,
+            id,
+          )
+        }
+        let expiresAt = latest.expiresAt
+        if (body.ttl !== undefined) expiresAt = computeExpiry(nowMs, body.ttl)
+        if (body.keepAlive !== undefined && expiresAt !== null) {
+          const currentMs = Date.parse(expiresAt)
+          const candidateMs = nowMs + body.keepAlive * SDK_DEFAULTS.secondMs
+          expiresAt = new Date(
+            Number.isFinite(currentMs)
+              ? Math.max(currentMs, candidateMs)
+              : candidateMs,
+          ).toISOString()
+        }
+        const nextIdle = body.idle !== undefined ? idle : latest.idle
+        const updated: StoredSandbox = {
+          ...latest,
+          idle: nextIdle,
+          expiresAt,
+          spec: { ...latest.spec, idleSeconds: nextIdle },
+          updatedAt: new Date(nowMs).toISOString(),
+        }
+        await store.putSandbox(updated)
+        await store.syncExpirationAlarm?.()
+        return Response.json(toView(updated, origin, edgeDomain))
+      })
+    }
+
+    if (method === 'POST' && action === 'network') {
+      const body = (await request.json()) as { network: 'internet' | 'none' }
+      return await withSandboxLock(store, id, async () => {
+        const record = await requireOwnedSandbox(store, backend, id, project)
+        if (record.state !== 'running' && record.state !== 'stopped') {
+          throw new ContainerBackendError(
+            'not_running',
+            'Wake or stop the sandbox before changing network policy',
+            id,
+          )
+        }
+        if (record.state === 'stopped') {
+          const { policy } = await backend.validateAsync({
+            ...record.spec,
+            network: body.network,
+            secrets: undefined,
+            ...(body.network === 'none' ? { egress: undefined } : {}),
+          })
+          const latest = await store.getSandbox(id)
+          if (!latest) {
+            throw new ContainerBackendError(
+              'not_found',
+              `No such sandbox ${id}`,
+              id,
+            )
+          }
+          const updated: StoredSandbox = {
+            ...latest,
+            spec: { ...latest.spec, network: body.network, secrets: undefined },
+            state: 'stopped',
+            guarantees: cloudflareGuaranteesFor(policy.hostFirewall),
+            updatedAt: new Date().toISOString(),
+          }
+          await store.putSandbox(updated)
+          return Response.json(toView(updated, origin, edgeDomain))
+        }
+
+        const nextGen = record.generation + 1
+        const secrets = record.sealedSecrets
+          ? await unsealSecrets(options.tokenSecret, id, record.sealedSecrets)
+          : undefined
+        const startSpec: ContainerStartSpec = {
+          ...record.spec,
+          generation: nextGen,
+          secrets,
+          network: body.network,
+          ...(body.network === 'none' ? { egress: undefined } : {}),
+        }
+        let handle: Awaited<ReturnType<typeof backend.start>>
+        try {
+          handle = await backend.start(startSpec)
+        } catch (error) {
+          const live = await backend.inspect(id).catch(() => null)
+          const latest = await store.getSandbox(id)
+          if (latest && live && live.generation > latest.generation) {
+            await store.putSandbox({
+              ...latest,
+              generation: live.generation,
+              state: live.state,
+              updatedAt: new Date().toISOString(),
+            })
+          }
+          throw error
+        }
+        const latest = await store.getSandbox(id)
+        if (!latest) {
+          throw new ContainerBackendError(
+            'not_found',
+            `No such sandbox ${id}`,
+            id,
+          )
+        }
+        const nextSpec: ContainerStartSpec = {
+          ...latest.spec,
+          generation: nextGen,
+          network: body.network,
+          secrets: undefined,
+          snapshotId: undefined,
+        }
+        const updated: StoredSandbox = {
+          ...latest,
+          generation: nextGen,
+          spec: nextSpec,
+          state: handle.state,
+          guarantees: { ...handle.guarantees },
+          updatedAt: new Date().toISOString(),
+        }
+        await store.putSandbox(updated)
+        return Response.json(toView(updated, origin, edgeDomain))
+      })
     }
 
     let record = await requireOwnedSandbox(store, backend, id, project)
@@ -817,164 +1082,6 @@ export async function handleControlRequest(
           },
         ],
       })
-    }
-
-    if (method === 'POST' && action === 'start') {
-      const nextGen = record.generation + 1
-      const secrets = record.sealedSecrets
-        ? await unsealSecrets(options.tokenSecret, id, record.sealedSecrets)
-        : undefined
-      let handle: Awaited<ReturnType<typeof backend.start>>
-      try {
-        handle = await backend.start({
-          ...record.spec,
-          generation: nextGen,
-          secrets,
-          ...(record.spec.network === 'none' ? { egress: undefined } : {}),
-        })
-      } catch (error) {
-        const live = await backend.inspect(id).catch(() => null)
-        if (live && live.generation > record.generation) {
-          await store.putSandbox({
-            ...record,
-            generation: live.generation,
-            state: live.state,
-            updatedAt: new Date().toISOString(),
-          })
-        }
-        throw error
-      }
-      record = {
-        ...record,
-        generation: nextGen,
-        spec: { ...record.spec, snapshotId: undefined },
-        state: handle.state,
-        guarantees: { ...handle.guarantees },
-        updatedAt: new Date().toISOString(),
-      }
-      await store.putSandbox(record)
-      return Response.json({ sandbox: toView(record, origin, edgeDomain) })
-    }
-
-    if (method === 'POST' && action === 'wake') {
-      const handle = await backend.wake(id, record.generation)
-      record = {
-        ...record,
-        state: handle.state,
-        updatedAt: new Date().toISOString(),
-      }
-      await store.putSandbox(record)
-      return Response.json({
-        sandbox: toView(record, origin, edgeDomain),
-        tier: 'booted',
-      })
-    }
-
-    if (method === 'POST' && action === 'sleep') {
-      await backend.sleep(id, record.generation)
-      record = {
-        ...record,
-        state: 'sleeping',
-        updatedAt: new Date().toISOString(),
-      }
-      await store.putSandbox(record)
-      return Response.json({
-        sandbox: toView(record, origin, edgeDomain),
-        tier: 'stopped',
-      })
-    }
-
-    if (method === 'POST' && action === 'stop') {
-      await backend.signal(id, 'SIGTERM', record.generation)
-      record = {
-        ...record,
-        state: 'stopped',
-        updatedAt: new Date().toISOString(),
-      }
-      await store.putSandbox(record)
-      return Response.json({ sandbox: toView(record, origin, edgeDomain) })
-    }
-
-    if (method === 'POST' && action === 'lifetime') {
-      const body = (await request.json()) as {
-        ttl?: number
-        idle?: number
-        keepAlive?: number
-      }
-      const nowMs = Date.now()
-      let expiresAt = record.expiresAt
-      let idle = record.idle
-      if (body.ttl !== undefined) expiresAt = computeExpiry(nowMs, body.ttl)
-      if (body.keepAlive !== undefined && expiresAt !== null) {
-        const currentMs = Date.parse(expiresAt)
-        const candidateMs = nowMs + body.keepAlive * SDK_DEFAULTS.secondMs
-        expiresAt = new Date(
-          Number.isFinite(currentMs)
-            ? Math.max(currentMs, candidateMs)
-            : candidateMs,
-        ).toISOString()
-      }
-      if (body.idle !== undefined) {
-        idle = body.idle
-        await backend.setInactivityTimeout(id, idle)
-      }
-      record = {
-        ...record,
-        idle,
-        expiresAt,
-        spec: { ...record.spec, idleSeconds: idle },
-        updatedAt: new Date(nowMs).toISOString(),
-      }
-      await store.putSandbox(record)
-      await store.syncExpirationAlarm?.()
-      return Response.json(toView(record, origin, edgeDomain))
-    }
-
-    if (method === 'POST' && action === 'network') {
-      const body = (await request.json()) as { network: 'internet' | 'none' }
-      const nextGen = record.generation + 1
-      const secrets = record.sealedSecrets
-        ? await unsealSecrets(options.tokenSecret, id, record.sealedSecrets)
-        : undefined
-      const startSpec: ContainerStartSpec = {
-        ...record.spec,
-        generation: nextGen,
-        secrets,
-        network: body.network,
-        ...(body.network === 'none' ? { egress: undefined } : {}),
-      }
-      let handle: Awaited<ReturnType<typeof backend.start>>
-      try {
-        handle = await backend.start(startSpec)
-      } catch (error) {
-        const live = await backend.inspect(id).catch(() => null)
-        if (live && live.generation > record.generation) {
-          await store.putSandbox({
-            ...record,
-            generation: live.generation,
-            state: live.state,
-            updatedAt: new Date().toISOString(),
-          })
-        }
-        throw error
-      }
-      const nextSpec: ContainerStartSpec = {
-        ...record.spec,
-        generation: nextGen,
-        network: body.network,
-        secrets: undefined,
-        snapshotId: undefined,
-      }
-      record = {
-        ...record,
-        generation: nextGen,
-        spec: nextSpec,
-        state: handle.state,
-        guarantees: { ...handle.guarantees },
-        updatedAt: new Date().toISOString(),
-      }
-      await store.putSandbox(record)
-      return Response.json(toView(record, origin, edgeDomain))
     }
 
     if (method === 'POST' && action === 'snapshots') {

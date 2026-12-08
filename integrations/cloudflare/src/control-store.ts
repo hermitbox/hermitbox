@@ -127,6 +127,39 @@ export async function destroyExpiredRecord(
   return target
 }
 
+const storeSandboxLocks = new WeakMap<
+  ControlStore,
+  Map<string, Promise<void>>
+>()
+
+export async function withSandboxLock<T>(
+  store: ControlStore,
+  id: string,
+  fn: () => Promise<T>,
+): Promise<T> {
+  let locks = storeSandboxLocks.get(store)
+  if (!locks) {
+    locks = new Map()
+    storeSandboxLocks.set(store, locks)
+  }
+  const previous = locks.get(id) ?? Promise.resolve()
+  let release: () => void = () => undefined
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const tail = previous.then(() => gate)
+  locks.set(id, tail)
+  await previous
+  try {
+    return await fn()
+  } finally {
+    release()
+    if (locks.get(id) === tail) {
+      locks.delete(id)
+    }
+  }
+}
+
 export async function reapExpiredSandboxes(
   store: ControlStore,
   backend: CloudflareContainerBackend,
@@ -140,7 +173,9 @@ export async function reapExpiredSandboxes(
     const expiryMs = Date.parse(record.expiresAt)
     if (!Number.isFinite(expiryMs)) continue
     if (expiryMs <= nowMs) {
-      const kept = await destroyExpiredRecord(record, store, backend, nowMs)
+      const kept = await withSandboxLock(store, record.id, () =>
+        destroyExpiredRecord(record, store, backend, nowMs),
+      )
       const keptMs = kept?.expiresAt ? Date.parse(kept.expiresAt) : Number.NaN
       if (Number.isFinite(keptMs)) {
         const retryAt = Math.max(keptMs, nowMs + SDK_DEFAULTS.secondMs)

@@ -705,3 +705,268 @@ describe('CloudflareContainerBackend', () => {
     expect(sandboxes.has(created.id)).toBe(false)
   })
 })
+
+describe('Cloudflare control mutation serialization and stopped network policy', () => {
+  test('preserves stopped state on /network, refuses sleeping sandboxes, and keeps saved egress for subsequent start', async () => {
+    const fake = createFakeHost()
+    const sandboxes = new Map<string, StoredSandbox>()
+    const startedEgress: Array<{
+      generation: number
+      enableInternet: boolean
+      allowedHosts?: string[]
+      hostFirewall: boolean
+    }> = []
+    const baseInstance = fake.host.instance.bind(fake.host)
+    const host: CloudflareContainerHost = {
+      ...fake.host,
+      instance: (id) => {
+        const rt = baseInstance(id)
+        return {
+          ...rt,
+          startWithGeneration: async (generation, config) => {
+            startedEgress.push({
+              generation,
+              enableInternet: config.egress.enableInternet,
+              allowedHosts: config.egress.allowedHosts,
+              hostFirewall: config.egress.hostFirewall,
+            })
+            return rt.startWithGeneration(generation, config)
+          },
+        }
+      },
+    }
+    const store: ControlStore = {
+      getSandbox: async (id) => sandboxes.get(id) ?? null,
+      findSandboxByName: async () => null,
+      listSandboxes: async (proj) =>
+        [...sandboxes.values()].filter((s) => s.project === proj),
+      putSandbox: async (rec) => {
+        sandboxes.set(rec.id, rec)
+      },
+      deleteSandbox: async (id) => sandboxes.delete(id),
+      getSnapshot: async () => null,
+      listSnapshots: async () => [],
+      putSnapshot: async () => undefined,
+      deleteSnapshot: async () => false,
+      getIdempotent: async () => null,
+      putIdempotent: async () => undefined,
+    }
+    const backend = new CloudflareContainerBackend(host)
+    const call = (method: 'GET' | 'POST', path: string, body?: unknown) =>
+      handleControlRequest(
+        new Request(`https://cf.example${path}`, {
+          method,
+          headers: {
+            authorization: 'Bearer k',
+            ...(body !== undefined
+              ? { 'content-type': 'application/json' }
+              : {}),
+          },
+          body: body !== undefined ? JSON.stringify(body) : undefined,
+        }),
+        { apiKey: 'k', tokenSecret: 's', backend, store },
+      )
+
+    const createRes = await call('POST', '/v1/sandboxes', {
+      image: 'node:24-bookworm-slim',
+      egress: { allow: ['registry.npmjs.org'] },
+      start: false,
+    })
+    expect(createRes.status).toBe(StatusCodes.CREATED)
+    const box = (await createRes.json()) as { id: string; state: string }
+    expect(box.state).toBe('stopped')
+    expect(startedEgress).toEqual([])
+
+    const netOffRes = await call('POST', `/v1/sandboxes/${box.id}/network`, {
+      network: 'none',
+    })
+    expect(netOffRes.status).toBe(StatusCodes.OK)
+    const netOffView = (await netOffRes.json()) as {
+      state: string
+      guarantees?: Record<string, boolean>
+    }
+    expect(netOffView.state).toBe('stopped')
+    expect(netOffView.guarantees?.['host-firewall']).toBe(true)
+    expect(startedEgress).toEqual([])
+
+    const firstStart = await call('POST', `/v1/sandboxes/${box.id}/start`, {})
+    expect(firstStart.status).toBe(StatusCodes.OK)
+    expect(startedEgress).toEqual([
+      {
+        generation: 2,
+        enableInternet: false,
+        allowedHosts: [],
+        hostFirewall: true,
+      },
+    ])
+
+    expect(
+      (await call('POST', `/v1/sandboxes/${box.id}/sleep`, {})).status,
+    ).toBe(StatusCodes.OK)
+    const sleepingNet = await call('POST', `/v1/sandboxes/${box.id}/network`, {
+      network: 'internet',
+    })
+    expect(sleepingNet.status).toBe(StatusCodes.CONFLICT)
+    expect(
+      ((await sleepingNet.json()) as { error: { code: string } }).error.code,
+    ).toBe('not_running')
+
+    expect(
+      (await call('POST', `/v1/sandboxes/${box.id}/stop`, {})).status,
+    ).toBe(StatusCodes.OK)
+    const stoppedNet = await call('POST', `/v1/sandboxes/${box.id}/network`, {
+      network: 'internet',
+    })
+    expect(stoppedNet.status).toBe(StatusCodes.OK)
+    expect(((await stoppedNet.json()) as { state: string }).state).toBe(
+      'stopped',
+    )
+    expect(startedEgress.length).toBe(1)
+
+    expect(
+      (await call('POST', `/v1/sandboxes/${box.id}/start`, {})).status,
+    ).toBe(StatusCodes.OK)
+    expect(startedEgress.at(-1)).toEqual({
+      generation: 3,
+      enableInternet: false,
+      allowedHosts: ['registry.npmjs.org'],
+      hostFirewall: true,
+    })
+  })
+
+  test('serializes concurrent /network and /lifetime mutations and preserves out-of-band lifetime updates', async () => {
+    const fake = createFakeHost()
+    const sandboxes = new Map<string, StoredSandbox>()
+    let holdNetworkBoot = true
+    let enteredBoot: (() => void) | undefined
+    let releaseBoot: (() => void) | undefined
+    const baseInstance = fake.host.instance.bind(fake.host)
+    const host: CloudflareContainerHost = {
+      ...fake.host,
+      instance: (id) => {
+        const rt = baseInstance(id)
+        return {
+          ...rt,
+          startWithGeneration: async (generation, config) => {
+            if (generation === 2 && holdNetworkBoot) {
+              enteredBoot?.()
+              await new Promise<void>((resolve) => {
+                releaseBoot = resolve
+              })
+            }
+            return rt.startWithGeneration(generation, config)
+          },
+        }
+      },
+    }
+    const store: ControlStore = {
+      getSandbox: async (id) => sandboxes.get(id) ?? null,
+      findSandboxByName: async () => null,
+      listSandboxes: async (proj) =>
+        [...sandboxes.values()].filter((s) => s.project === proj),
+      putSandbox: async (rec) => {
+        sandboxes.set(rec.id, rec)
+      },
+      deleteSandbox: async (id) => sandboxes.delete(id),
+      getSnapshot: async () => null,
+      listSnapshots: async () => [],
+      putSnapshot: async () => undefined,
+      deleteSnapshot: async () => false,
+      getIdempotent: async () => null,
+      putIdempotent: async () => undefined,
+    }
+    const backend = new CloudflareContainerBackend(host)
+    const call = (method: 'GET' | 'POST', path: string, body?: unknown) =>
+      handleControlRequest(
+        new Request(`https://cf.example${path}`, {
+          method,
+          headers: {
+            authorization: 'Bearer k',
+            ...(body !== undefined
+              ? { 'content-type': 'application/json' }
+              : {}),
+          },
+          body: body !== undefined ? JSON.stringify(body) : undefined,
+        }),
+        { apiKey: 'k', tokenSecret: 's', backend, store },
+      )
+
+    const createRes = await call('POST', '/v1/sandboxes', {
+      image: 'node:24-bookworm-slim',
+      ttl: 60,
+    })
+    expect(createRes.status).toBe(StatusCodes.CREATED)
+    const created = (await createRes.json()) as {
+      id: string
+      expiresAt: string
+    }
+
+    const bootEntered = new Promise<void>((resolve) => {
+      enteredBoot = resolve
+    })
+    const netReq = call('POST', `/v1/sandboxes/${created.id}/network`, {
+      network: 'none',
+    })
+    await bootEntered
+    const lifeReq = call('POST', `/v1/sandboxes/${created.id}/lifetime`, {
+      ttl: 3600,
+    })
+
+    // Also test out-of-band expiresAt updates during backend.start are preserved when /network commits.
+    const outOfBandExpiry = new Date(Date.now() + 7200_000).toISOString()
+    const beforeCommit = sandboxes.get(created.id)
+    if (beforeCommit) {
+      sandboxes.set(created.id, { ...beforeCommit, expiresAt: outOfBandExpiry })
+    }
+
+    releaseBoot?.()
+    const [netRes, lifeRes] = await Promise.all([netReq, lifeReq])
+    expect(netRes.status).toBe(StatusCodes.OK)
+    expect(lifeRes.status).toBe(StatusCodes.OK)
+    const lifeView = (await lifeRes.json()) as { expiresAt: string }
+    const saved = sandboxes.get(created.id)
+    expect(saved?.generation).toBe(2)
+    expect(saved?.spec.network).toBe('none')
+    expect(saved?.expiresAt).toBe(lifeView.expiresAt)
+    expect(Date.parse(saved?.expiresAt ?? '')).toBeGreaterThan(
+      Date.parse(created.expiresAt),
+    )
+
+    holdNetworkBoot = false
+    let netBoot2Entered: (() => void) | undefined
+    const boot2Promise = new Promise<void>((resolve) => {
+      netBoot2Entered = resolve
+    })
+    let releaseBoot2: (() => void) | undefined
+    const origStart = host.instance.bind(host)
+    host.instance = (id) => {
+      const rt = origStart(id)
+      return {
+        ...rt,
+        startWithGeneration: async (generation, config) => {
+          netBoot2Entered?.()
+          await new Promise<void>((resolve) => {
+            releaseBoot2 = resolve
+          })
+          return rt.startWithGeneration(generation, config)
+        },
+      }
+    }
+    const net2Req = call('POST', `/v1/sandboxes/${created.id}/network`, {
+      network: 'internet',
+    })
+    await boot2Promise
+    const currentBeforeCommit = sandboxes.get(created.id)
+    if (currentBeforeCommit) {
+      sandboxes.set(created.id, {
+        ...currentBeforeCommit,
+        expiresAt: outOfBandExpiry,
+      })
+    }
+    releaseBoot2?.()
+    const net2Res = await net2Req
+    expect(net2Res.status).toBe(StatusCodes.OK)
+    expect(sandboxes.get(created.id)?.expiresAt).toBe(outOfBandExpiry)
+    expect(sandboxes.get(created.id)?.spec.network).toBe('internet')
+  })
+})
