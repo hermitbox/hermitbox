@@ -39,6 +39,7 @@ import {
   RESTORE_READY_MARKER,
   resolvePosixSignal,
   SANDBOX_SHIM_PATH,
+  SLEEP_MARKERS,
 } from '../src/sandbox-exec.ts'
 
 ;(
@@ -153,7 +154,7 @@ function createContainerHarness(
     onInterceptOutboundHttp?: (hostname: string) => void
     /** The image ships sandbox-shim (default true). */
     shim?: boolean
-    /** PID 1 has no SIGTERM handler, as `sleep` doesn't. */
+    /** The workload ignores SIGTERM: as PID 1 with no handler, or by trapping it. */
     ignoreSigterm?: boolean
   },
 ) {
@@ -190,6 +191,10 @@ function createContainerHarness(
   const execCommands: string[][] = []
   let currentAlarm: number | null = null
   let running = false
+  let supervised = false
+  let sleepRequested = false
+  let quiesced = false
+  let workloadData = 'before'
   let resolveMonitor: (() => void) | undefined
   let monitorPromise: Promise<void> = new Promise((resolve) => {
     resolveMonitor = resolve
@@ -227,6 +232,11 @@ function createContainerHarness(
       }
       startConfigs.push(cfg)
       running = true
+      const entry = (cfg.entrypoint as string[] | undefined) ?? []
+      supervised = entry.includes(SLEEP_MARKERS.requested)
+      sleepRequested = false
+      quiesced = false
+      workloadData = 'before'
       monitorPromise = new Promise<void>((resolve) => {
         resolveMonitor = resolve
       })
@@ -235,6 +245,12 @@ function createContainerHarness(
     signal: (sig: number) => {
       signals.push(sig)
       if (options?.ignoreSigterm && sig === resolvePosixSignal('SIGTERM')) {
+        return
+      }
+      // The workload writes what it holds on its way out.
+      workloadData = 'flushed on SIGTERM'
+      if (supervised && sleepRequested) {
+        quiesced = true
         return
       }
       running = false
@@ -274,14 +290,27 @@ function createContainerHarness(
       }
       const probe = command.includes('hermitbox-shim-probe')
       const archive = command.includes('hermitbox-snapshot-tar')
+      let exitCode = probe && !shim ? 1 : 0
+      if (command[3] === 'hermitbox-sleep') {
+        const script = command[2] ?? ''
+        if (script.includes('test -s')) {
+          sleepRequested = supervised
+          exitCode = supervised ? 0 : 1
+        } else if (script.includes('kill -KILL')) {
+          if (supervised && sleepRequested) quiesced = true
+        } else if (script.includes('test -e')) {
+          exitCode = quiesced ? 0 : 1
+        }
+      }
+      const archived = `tar of ${workloadData}`
       return {
         stdin: null,
         stdout: null,
         stderr: null,
         output: async () => ({
-          exitCode: probe && !shim ? 1 : 0,
+          exitCode,
           stdout: archive
-            ? new TextEncoder().encode('tar of /data')
+            ? new TextEncoder().encode(archived)
             : new Uint8Array(),
           stderr: new Uint8Array(),
         }),
@@ -459,6 +488,7 @@ describe('HermitboxContainer Durable Object hardening', () => {
       imageKey: 'default',
       instanceType: 'lite',
       workdir: '/workspace',
+      entrypoint: ['node', 'server.js'],
       ports: [3000],
       publicPorts: [3000],
       egress: {
@@ -881,7 +911,7 @@ describe('HermitboxContainer Durable Object hardening', () => {
     },
   }
 
-  test('sleep stops a container whose PID 1 ignores SIGTERM and keeps /data for wake', async () => {
+  test('sleep kills a workload that ignores SIGTERM and keeps /data for wake', async () => {
     const h = createContainerHarness('sbx-sleep-sigterm', {
       ignoreSigterm: true,
       envOverrides: { HERMITBOX_SCHEDULING_POLICY: 'durable_object' },
@@ -906,6 +936,49 @@ describe('HermitboxContainer Durable Object hardening', () => {
       ),
     ).toBe(true)
     expect(h.r2.size).toBe(0)
+  })
+
+  test('sleep saves what the workload writes on SIGTERM', async () => {
+    const h = createContainerHarness('sbx-sleep-flush', {
+      envOverrides: { HERMITBOX_SCHEDULING_POLICY: 'durable_object' },
+    })
+    await h.instance.startWithGeneration(h.id, 1, sleepyConfig)
+    expect(h.startConfigs[0]?.entrypoint).toContain(SLEEP_MARKERS.requested)
+
+    await h.instance.sleepInstance(1)
+    expect(h.isRunning()).toBe(false)
+    const [archive] = [...h.r2.values()]
+    expect(new TextDecoder().decode(archive)).toBe('tar of flushed on SIGTERM')
+  })
+
+  test('stop destroys a PID 1 that ignores SIGTERM', async () => {
+    const h = createContainerHarness('sbx-stop-sigterm', {
+      ignoreSigterm: true,
+      envOverrides: { HERMITBOX_SCHEDULING_POLICY: 'durable_object' },
+    })
+    ;(h.instance as unknown as { stopGraceMs: number }).stopGraceMs = 1
+    await h.instance.startWithGeneration(h.id, 1, {
+      ...sleepyConfig,
+      entrypoint: undefined,
+    })
+    await h.instance.signalInstance('SIGTERM', 1)
+    expect(h.isRunning()).toBe(false)
+    expect((await h.instance.readRecord())?.state).toBe('stopped')
+  })
+
+  test('sleep of a sandbox on its image command refuses, naming the entrypoint', async () => {
+    const h = createContainerHarness('sbx-sleep-image-cmd', {
+      envOverrides: { HERMITBOX_SCHEDULING_POLICY: 'durable_object' },
+    })
+    await h.instance.startWithGeneration(h.id, 1, {
+      ...sleepyConfig,
+      entrypoint: undefined,
+    })
+    await expect(h.instance.sleepInstance(1)).rejects.toMatchObject({
+      code: 'unsupported_capability',
+      missing: 'entrypoint',
+    })
+    expect(h.isRunning()).toBe(true)
   })
 
   test('wake on a running sandbox answers its state without a second start', async () => {

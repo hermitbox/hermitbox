@@ -45,6 +45,7 @@ import {
   executeContainerCommand,
   probeSandboxShim,
   RESTORE_READY_MARKER,
+  SLEEP_MARKERS,
   spawnContainerCommand,
 } from '../src/sandbox-exec.ts'
 import { sealSecrets, unsealSecrets } from '../src/tokens.ts'
@@ -54,10 +55,10 @@ import {
   tokenSecretFor,
 } from './env.ts'
 import {
-  captureSleepArchive,
   captureSnapshotArchive,
   deleteSnapshotArchive,
   restoreSnapshotArchive,
+  saveSleepArchive,
 } from './snapshot-archive.ts'
 
 type PersistedContainerMeta = {
@@ -410,14 +411,18 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
     if (native.running) await this.destroy()
   }
 
-  private async saveDataForSleep(): Promise<string> {
-    return captureSleepArchive(
-      this.requireContainer(),
-      this.env,
-      this.loadMeta()?.id ?? '',
-      await this.shimPresent(),
-      this.backupGateway(),
-    )
+  /**
+   * Stops the workload with the container held, then saves `/data` to R2,
+   * so what the workload wrote on SIGTERM is kept. The caller destroys it.
+   */
+  private saveDataForSleep(meta: PersistedContainerMeta): Promise<string> {
+    return saveSleepArchive(this.requireContainer(), this.env, meta.id, {
+      entrypoint: meta.config.entrypoint,
+      stop: () => this.stop('SIGTERM'),
+      graceMs: this.stopGraceMs,
+      shimPresent: () => this.shimPresent(),
+      gateway: this.backupGateway(),
+    })
   }
 
   private dropArchive(snapshotId: string | undefined): Promise<void> {
@@ -535,9 +540,8 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
     const bootEntrypoint = buildBootEntrypoint(config.entrypoint, {
       workdir: config.workdir,
       waitForRestoreMarker:
-        config.snapshotId || (restoreHeld && config.entrypoint?.length)
-          ? RESTORE_READY_MARKER
-          : undefined,
+        config.snapshotId || restoreHeld ? RESTORE_READY_MARKER : undefined,
+      supervise: SLEEP_MARKERS,
     })
 
     this.interceptHttps = config.egress.interceptHttps
@@ -668,9 +672,10 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
     await this.withLifecycleLock(async () => {
       const meta = this.assertGeneration(this.loadMeta(), generation)
       const saved = this.ctx.container?.running
-        ? await this.saveDataForSleep()
+        ? await this.saveDataForSleep(meta)
         : undefined
-      await this.stopContainer('SIGTERM')
+      if (saved) await this.destroy()
+      else await this.stopContainer('SIGTERM')
       this.markSleeping(meta.generation, saved)
     })
   }
@@ -697,16 +702,19 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
       if (meta.state !== 'running') return
       let saved: string | undefined
       if (this.ctx.container?.running) {
-        if (this.env.SNAPSHOTS) {
+        if (this.env.SNAPSHOTS && meta.config.entrypoint?.length) {
           try {
-            saved = await this.saveDataForSleep()
+            saved = await this.saveDataForSleep(meta)
           } catch (error) {
-            console.error('Inactivity sleep kept the container running', error)
-            this.renewActivityTimeout()
-            return
+            console.error('Inactivity sleep could not save /data', error)
+            if (this.ctx.container?.running) {
+              this.renewActivityTimeout()
+              return
+            }
           }
         }
-        await this.stopContainer('SIGTERM')
+        if (saved) await this.destroy()
+        else await this.stopContainer('SIGTERM')
       }
       if (this.loadMeta()?.state !== 'running') {
         void this.dropArchive(saved)

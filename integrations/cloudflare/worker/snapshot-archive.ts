@@ -23,7 +23,11 @@ import {
   type ContainerSnapshotRecord,
 } from 'hermitbox/backend'
 import { SANDBOX_DATA_DIR } from '../src/agent-http.ts'
-import { RESTORE_READY_MARKER, SANDBOX_SHIM_PATH } from '../src/sandbox-exec.ts'
+import {
+  quiesceSupervisedWorkload,
+  RESTORE_READY_MARKER,
+  SANDBOX_SHIM_PATH,
+} from '../src/sandbox-exec.ts'
 import type {
   CloudflareWorkerEnv,
   DirectoryBackupGatewayBinding,
@@ -190,16 +194,14 @@ export async function restoreSnapshotArchive(
 }
 
 /**
- * Saves `/data` before a sleep stops the container, since a Cloudflare
- * Container's disk ends with it. Refuses when the Worker has no bucket.
+ * Refuses a sleep that couldn't keep `/data`: a Cloudflare Container's disk
+ * ends with it, so `/data` is kept in R2, and restored before an explicit
+ * entrypoint starts. An image's own command can't be held back that way.
  */
-export async function captureSleepArchive(
-  container: NonNullable<Container['ctx']['container']>,
+export function assertSleepKeepsData(
   env: CloudflareWorkerEnv,
-  sandboxId: string,
-  shimPresent: boolean,
-  gateway?: DirectoryBackupGatewayBinding,
-): Promise<string> {
+  entrypoint: readonly string[] | undefined,
+): void {
   if (!env.SNAPSHOTS) {
     throw new ContainerBackendError(
       'unsupported_capability',
@@ -208,12 +210,52 @@ export async function captureSleepArchive(
       'Enable R2 on the Cloudflare account and deploy again (hermitbox deploy cloudflare creates <worker>-snapshots), or stop or delete the sandbox instead.',
     )
   }
+  if (!entrypoint?.length) {
+    throw new ContainerBackendError(
+      'unsupported_capability',
+      'Sleeping a Cloudflare Container restores /data before the entrypoint starts, and this sandbox runs its image command instead of an explicit entrypoint',
+      'entrypoint',
+      'Create the sandbox with an explicit entrypoint (the Hermitbox SDK supplies one), or stop or delete it instead.',
+    )
+  }
+}
+
+/**
+ * Saves `/data` for a sleep and answers the archive's id: stops the workload
+ * under the boot shell first (`stop` signals PID 1, killing it after
+ * `graceMs`), so the archive holds what it wrote on its way out.
+ */
+export async function saveSleepArchive(
+  container: NonNullable<Container['ctx']['container']>,
+  env: CloudflareWorkerEnv,
+  sandboxId: string,
+  sleep: {
+    entrypoint: readonly string[] | undefined
+    stop: () => Promise<void>
+    graceMs: number
+    shimPresent: () => Promise<boolean>
+    gateway?: DirectoryBackupGatewayBinding
+  },
+): Promise<string> {
+  assertSleepKeepsData(env, sleep.entrypoint)
+  const held = await quiesceSupervisedWorkload(
+    container,
+    sleep.stop,
+    sleep.graceMs,
+  )
+  if (!container.running) {
+    throw new ContainerBackendError(
+      'backend_failed',
+      'The container exited before /data was saved; the sandbox is stopped',
+    )
+  }
+  if (!held) console.error('Saving /data of a container booted unsupervised')
   const record = await captureSnapshotArchive(
     container,
     env,
     sandboxId,
-    shimPresent,
-    gateway,
+    await sleep.shimPresent(),
+    sleep.gateway,
   )
   return record.id
 }

@@ -3489,6 +3489,25 @@ async function probeSandboxShim(container) {
   return (await proc.output()).exitCode === 0;
 }
 __name(probeSandboxShim, "probeSandboxShim");
+var SLEEP_MARKERS = {
+  requested: "/tmp/.hermitbox-sleep-requested",
+  quiesced: "/tmp/.hermitbox-sleep-quiesced",
+  child: "/tmp/.hermitbox-workload-pid"
+};
+var QUIESCE_POLL_MS = 100;
+var QUIESCE_AFTER_KILL_MS = 2 * SDK_DEFAULTS.secondMs;
+var QUIESCED_HOLD_SECONDS = 600;
+var SUPERVISE_SH = [
+  'requested="$1"; quiesced="$2"; childfile="$3"; shift 3',
+  "set +e",
+  '"$@" & child=$!',
+  'echo "$child" > "$childfile"',
+  `trap 'kill -TERM "$child" 2>/dev/null' TERM`,
+  `trap 'kill -INT "$child" 2>/dev/null' INT`,
+  'while :; do wait "$child"; code=$?; kill -0 "$child" 2>/dev/null || break; done',
+  `if [ -e "$requested" ]; then : > "$quiesced"; sleep ${QUIESCED_HOLD_SECONDS}; fi`,
+  'exit "$code"'
+].join("; ");
 function buildBootEntrypoint(entrypoint, options) {
   if (!entrypoint?.length) {
     if (options?.waitForRestoreMarker) {
@@ -3503,7 +3522,8 @@ function buildBootEntrypoint(entrypoint, options) {
   }
   const waitForRestoreMarker = options?.waitForRestoreMarker;
   const workdir = options?.workdir;
-  if (!waitForRestoreMarker && !workdir) return [...entrypoint];
+  const supervise = options?.supervise;
+  if (!waitForRestoreMarker && !workdir && !supervise) return [...entrypoint];
   const parts = ["set -e"];
   const args = [];
   if (waitForRestoreMarker) {
@@ -3516,7 +3536,12 @@ function buildBootEntrypoint(entrypoint, options) {
     parts.push('workdir="$1"; shift; mkdir -p "$workdir" && cd "$workdir"');
     args.push(workdir);
   }
-  parts.push('exec "$@"');
+  if (supervise) {
+    parts.push(SUPERVISE_SH);
+    args.push(supervise.requested, supervise.quiesced, supervise.child);
+  } else {
+    parts.push('exec "$@"');
+  }
   return [
     "sh",
     "-c",
@@ -3527,6 +3552,38 @@ function buildBootEntrypoint(entrypoint, options) {
   ];
 }
 __name(buildBootEntrypoint, "buildBootEntrypoint");
+async function execSucceeds(container, script, args) {
+  const proc = await container.exec(
+    ["sh", "-c", script, "hermitbox-sleep", ...args],
+    { stdout: "ignore", stderr: "ignore" }
+  );
+  return (await proc.output()).exitCode === 0;
+}
+__name(execSucceeds, "execSucceeds");
+async function quiesceSupervisedWorkload(container, signal, graceMs, markers = SLEEP_MARKERS) {
+  const marked = await execSucceeds(container, 'test -s "$2" && : > "$1"', [
+    markers.requested,
+    markers.child
+  ]);
+  if (!marked) return false;
+  await signal();
+  const quiesced = /* @__PURE__ */ __name(() => execSucceeds(container, 'test -e "$1"', [markers.quiesced]).catch(
+    () => false
+  ), "quiesced");
+  const pollUntil = /* @__PURE__ */ __name(async (deadline) => {
+    while (Date.now() < deadline) {
+      if (await quiesced()) return true;
+      await new Promise((resolve) => setTimeout(resolve, QUIESCE_POLL_MS));
+    }
+    return quiesced();
+  }, "pollUntil");
+  if (await pollUntil(Date.now() + graceMs)) return true;
+  await execSucceeds(container, 'kill -KILL "$(cat "$1")"', [
+    markers.child
+  ]).catch(() => false);
+  return pollUntil(Date.now() + QUIESCE_AFTER_KILL_MS);
+}
+__name(quiesceSupervisedWorkload, "quiesceSupervisedWorkload");
 
 // integrations/cloudflare/worker/snapshot-archive.ts
 import {
@@ -3675,7 +3732,7 @@ async function restoreSnapshotArchive(requireContainer, env, snapshotId, assertC
   await signalContainerRestoreReady(container);
 }
 __name(restoreSnapshotArchive, "restoreSnapshotArchive");
-async function captureSleepArchive(container, env, sandboxId, shimPresent, gateway) {
+function assertSleepKeepsData(env, entrypoint) {
   if (!env.SNAPSHOTS) {
     throw new ContainerBackendError(
       "unsupported_capability",
@@ -3684,16 +3741,40 @@ async function captureSleepArchive(container, env, sandboxId, shimPresent, gatew
       "Enable R2 on the Cloudflare account and deploy again (hermitbox deploy cloudflare creates <worker>-snapshots), or stop or delete the sandbox instead."
     );
   }
+  if (!entrypoint?.length) {
+    throw new ContainerBackendError(
+      "unsupported_capability",
+      "Sleeping a Cloudflare Container restores /data before the entrypoint starts, and this sandbox runs its image command instead of an explicit entrypoint",
+      "entrypoint",
+      "Create the sandbox with an explicit entrypoint (the Hermitbox SDK supplies one), or stop or delete it instead."
+    );
+  }
+}
+__name(assertSleepKeepsData, "assertSleepKeepsData");
+async function saveSleepArchive(container, env, sandboxId, sleep) {
+  assertSleepKeepsData(env, sleep.entrypoint);
+  const held = await quiesceSupervisedWorkload(
+    container,
+    sleep.stop,
+    sleep.graceMs
+  );
+  if (!container.running) {
+    throw new ContainerBackendError(
+      "backend_failed",
+      "The container exited before /data was saved; the sandbox is stopped"
+    );
+  }
+  if (!held) console.error("Saving /data of a container booted unsupervised");
   const record = await captureSnapshotArchive(
     container,
     env,
     sandboxId,
-    shimPresent,
-    gateway
+    await sleep.shimPresent(),
+    sleep.gateway
   );
   return record.id;
 }
-__name(captureSleepArchive, "captureSleepArchive");
+__name(saveSleepArchive, "saveSleepArchive");
 async function deleteSnapshotArchive(container, env, snapshotId, gateway) {
   const bucket = env.SNAPSHOTS;
   if (!snapshotId || !bucket) return;
@@ -3985,14 +4066,18 @@ var HermitboxContainer = class extends Container {
     }
     if (native.running) await this.destroy();
   }
-  async saveDataForSleep() {
-    return captureSleepArchive(
-      this.requireContainer(),
-      this.env,
-      this.loadMeta()?.id ?? "",
-      await this.shimPresent(),
-      this.backupGateway()
-    );
+  /**
+   * Stops the workload with the container held, then saves `/data` to R2,
+   * so what the workload wrote on SIGTERM is kept. The caller destroys it.
+   */
+  saveDataForSleep(meta) {
+    return saveSleepArchive(this.requireContainer(), this.env, meta.id, {
+      entrypoint: meta.config.entrypoint,
+      stop: /* @__PURE__ */ __name(() => this.stop("SIGTERM"), "stop"),
+      graceMs: this.stopGraceMs,
+      shimPresent: /* @__PURE__ */ __name(() => this.shimPresent(), "shimPresent"),
+      gateway: this.backupGateway()
+    });
   }
   dropArchive(snapshotId) {
     return deleteSnapshotArchive(
@@ -4076,7 +4161,8 @@ var HermitboxContainer = class extends Container {
     const restoreHeld = heldArchive !== void 0 && !config.snapshotId;
     const bootEntrypoint = buildBootEntrypoint(config.entrypoint, {
       workdir: config.workdir,
-      waitForRestoreMarker: config.snapshotId || restoreHeld && config.entrypoint?.length ? RESTORE_READY_MARKER : void 0
+      waitForRestoreMarker: config.snapshotId || restoreHeld ? RESTORE_READY_MARKER : void 0,
+      supervise: SLEEP_MARKERS
     });
     this.interceptHttps = config.egress.interceptHttps;
     this.enableInternet = config.egress.enableInternet;
@@ -4193,8 +4279,9 @@ var HermitboxContainer = class extends Container {
   async sleepInstance(generation) {
     await this.withLifecycleLock(async () => {
       const meta = this.assertGeneration(this.loadMeta(), generation);
-      const saved = this.ctx.container?.running ? await this.saveDataForSleep() : void 0;
-      await this.stopContainer("SIGTERM");
+      const saved = this.ctx.container?.running ? await this.saveDataForSleep(meta) : void 0;
+      if (saved) await this.destroy();
+      else await this.stopContainer("SIGTERM");
       this.markSleeping(meta.generation, saved);
     });
   }
@@ -4219,16 +4306,19 @@ var HermitboxContainer = class extends Container {
       if (meta.state !== "running") return;
       let saved;
       if (this.ctx.container?.running) {
-        if (this.env.SNAPSHOTS) {
+        if (this.env.SNAPSHOTS && meta.config.entrypoint?.length) {
           try {
-            saved = await this.saveDataForSleep();
+            saved = await this.saveDataForSleep(meta);
           } catch (error) {
-            console.error("Inactivity sleep kept the container running", error);
-            this.renewActivityTimeout();
-            return;
+            console.error("Inactivity sleep could not save /data", error);
+            if (this.ctx.container?.running) {
+              this.renewActivityTimeout();
+              return;
+            }
           }
         }
-        await this.stopContainer("SIGTERM");
+        if (saved) await this.destroy();
+        else await this.stopContainer("SIGTERM");
       }
       if (this.loadMeta()?.state !== "running") {
         void this.dropArchive(saved);

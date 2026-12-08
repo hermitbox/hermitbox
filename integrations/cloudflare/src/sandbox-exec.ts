@@ -753,9 +753,54 @@ export async function probeSandboxShim(
   return (await proc.output()).exitCode === 0
 }
 
+/**
+ * Files through which a sleep asks the boot shell to hold the container after
+ * its workload exits, so `/data` can be saved with whatever the workload wrote
+ * on its way out: `requested` asks, `quiesced` answers, `child` holds the
+ * workload's pid.
+ */
+export type SleepMarkers = {
+  requested: string
+  quiesced: string
+  child: string
+}
+
+export const SLEEP_MARKERS: SleepMarkers = {
+  requested: '/tmp/.hermitbox-sleep-requested',
+  quiesced: '/tmp/.hermitbox-sleep-quiesced',
+  child: '/tmp/.hermitbox-workload-pid',
+}
+
+const QUIESCE_POLL_MS = 100
+const QUIESCE_AFTER_KILL_MS = 2 * SDK_DEFAULTS.secondMs
+
+/** How long a held container waits to be destroyed before it exits itself. */
+const QUIESCED_HOLD_SECONDS = 600
+
+/**
+ * The boot shell stays PID 1, runs the workload as its child, passes it
+ * SIGTERM and SIGINT, and exits with its status, or holds the container when a
+ * sleep asked for it.
+ */
+const SUPERVISE_SH = [
+  'requested="$1"; quiesced="$2"; childfile="$3"; shift 3',
+  'set +e',
+  '"$@" & child=$!',
+  'echo "$child" > "$childfile"',
+  `trap 'kill -TERM "$child" 2>/dev/null' TERM`,
+  `trap 'kill -INT "$child" 2>/dev/null' INT`,
+  'while :; do wait "$child"; code=$?; kill -0 "$child" 2>/dev/null || break; done',
+  `if [ -e "$requested" ]; then : > "$quiesced"; sleep ${QUIESCED_HOLD_SECONDS}; fi`,
+  'exit "$code"',
+].join('; ')
+
 export function buildBootEntrypoint(
   entrypoint: readonly string[] | undefined,
-  options?: { workdir?: string; waitForRestoreMarker?: string },
+  options?: {
+    workdir?: string
+    waitForRestoreMarker?: string
+    supervise?: SleepMarkers
+  },
 ): string[] | undefined {
   if (!entrypoint?.length) {
     if (options?.waitForRestoreMarker) {
@@ -770,7 +815,8 @@ export function buildBootEntrypoint(
   }
   const waitForRestoreMarker = options?.waitForRestoreMarker
   const workdir = options?.workdir
-  if (!waitForRestoreMarker && !workdir) return [...entrypoint]
+  const supervise = options?.supervise
+  if (!waitForRestoreMarker && !workdir && !supervise) return [...entrypoint]
   const parts = ['set -e']
   const args: string[] = []
   if (waitForRestoreMarker) {
@@ -783,7 +829,12 @@ export function buildBootEntrypoint(
     parts.push('workdir="$1"; shift; mkdir -p "$workdir" && cd "$workdir"')
     args.push(workdir)
   }
-  parts.push('exec "$@"')
+  if (supervise) {
+    parts.push(SUPERVISE_SH)
+    args.push(supervise.requested, supervise.quiesced, supervise.child)
+  } else {
+    parts.push('exec "$@"')
+  }
   return [
     'sh',
     '-c',
@@ -792,4 +843,52 @@ export function buildBootEntrypoint(
     ...args,
     ...entrypoint,
   ]
+}
+
+async function execSucceeds(
+  container: ExecCapableContainer,
+  script: string,
+  args: string[],
+): Promise<boolean> {
+  const proc = await container.exec(
+    ['sh', '-c', script, 'hermitbox-sleep', ...args],
+    { stdout: 'ignore', stderr: 'ignore' },
+  )
+  return (await proc.output()).exitCode === 0
+}
+
+/**
+ * Asks a supervised workload to stop for a sleep: marks the request, calls
+ * `signal` (which sends SIGTERM to PID 1), and waits up to `graceMs` for the
+ * boot shell to report the workload gone, killing it after that. Resolves
+ * whether the container is held with its workload stopped.
+ */
+export async function quiesceSupervisedWorkload(
+  container: ExecCapableContainer,
+  signal: () => Promise<void>,
+  graceMs: number,
+  markers: SleepMarkers = SLEEP_MARKERS,
+): Promise<boolean> {
+  const marked = await execSucceeds(container, 'test -s "$2" && : > "$1"', [
+    markers.requested,
+    markers.child,
+  ])
+  if (!marked) return false
+  await signal()
+  const quiesced = () =>
+    execSucceeds(container, 'test -e "$1"', [markers.quiesced]).catch(
+      () => false,
+    )
+  const pollUntil = async (deadline: number) => {
+    while (Date.now() < deadline) {
+      if (await quiesced()) return true
+      await new Promise((resolve) => setTimeout(resolve, QUIESCE_POLL_MS))
+    }
+    return quiesced()
+  }
+  if (await pollUntil(Date.now() + graceMs)) return true
+  await execSucceeds(container, 'kill -KILL "$(cat "$1")"', [
+    markers.child,
+  ]).catch(() => false)
+  return pollUntil(Date.now() + QUIESCE_AFTER_KILL_MS)
 }
