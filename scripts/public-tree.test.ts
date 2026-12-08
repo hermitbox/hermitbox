@@ -7,7 +7,7 @@
  * Not for: licence inventories (docs/licences/) or third-party notices, which are the product's.
  */
 import { expect, test } from 'bun:test'
-import { join } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 
 const root = join(import.meta.dir, '..')
 const tracked = Bun.spawnSync(['git', 'ls-files', '-z'], { cwd: root })
@@ -40,4 +40,26 @@ test('prose names no milestone, internal run or other sandbox product', async ()
     })
   }
   expect(found).toEqual([])
+})
+
+test('no installed package or link out of the checkout is tracked', () => {
+  const links = Bun.spawnSync(['git', 'ls-files', '-s', '-z'], { cwd: root })
+    .stdout.toString()
+    .split('\0')
+    .filter((entry) => entry.startsWith('120000 '))
+    .map((entry) => {
+      const [meta = '', path = ''] = entry.split('\t')
+      const blob = meta.split(' ')[1] ?? ''
+      const target = Bun.spawnSync(['git', 'cat-file', 'blob', blob], {
+        cwd: root,
+      }).stdout.toString()
+      return { path, target }
+    })
+  const outside = links
+    .filter(({ path, target }) =>
+      relative(root, resolve(root, dirname(path), target)).startsWith('..'),
+    )
+    .map(({ path, target }) => `${path} -> ${target}`)
+  expect(outside).toEqual([])
+  expect(tracked.filter((path) => /(^|\/)node_modules(\/|$)/.test(path))).toEqual([])
 })
