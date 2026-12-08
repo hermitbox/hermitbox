@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /** The hermitbox binary: operator commands and public sandbox workflows. */
+// First: the compiled binary can start @peculiar/x509 before control/src/ca.ts loads its polyfill.
+import '../../control/src/reflect-polyfill.ts'
 import { HermitboxError } from 'hermitbox'
 import { HERMITBOX_VERSION } from '../../control/src/generated/release.ts'
 import { bootstrapInstall } from './bootstrap-install.ts'
