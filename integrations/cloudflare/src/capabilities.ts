@@ -162,6 +162,49 @@ export function selectCloudflareInstance(
   return match
 }
 
+export function parseCloudflareInstanceType(
+  raw?: string,
+): CloudflareInstanceTypeName {
+  const normalized = raw?.trim()
+  if (!normalized) return 'lite'
+  const match = CLOUDFLARE_INSTANCE_TYPES.find(
+    (profile) => profile.name === normalized,
+  )
+  if (!match) {
+    throw new ContainerBackendError(
+      'unsupported_resources',
+      `Unknown Cloudflare instance type "${raw}" (expected one of ${CLOUDFLARE_INSTANCE_TYPES.map((profile) => profile.name).join(', ')})`,
+      'instanceType',
+    )
+  }
+  return match.name
+}
+
+export function assertCloudflareInstanceFits(
+  requested: CloudflareInstanceTypeName,
+  configured: CloudflareInstanceTypeName,
+): void {
+  const reqProfile = CLOUDFLARE_INSTANCE_TYPES.find(
+    (profile) => profile.name === requested,
+  )
+  const cfgProfile = CLOUDFLARE_INSTANCE_TYPES.find(
+    (profile) => profile.name === configured,
+  )
+  if (!reqProfile || !cfgProfile) return
+  if (
+    cfgProfile.cpuMillis < reqProfile.cpuMillis ||
+    cfgProfile.memoryMb < reqProfile.memoryMb ||
+    cfgProfile.diskMb < reqProfile.diskMb
+  ) {
+    throw new ContainerBackendError(
+      'unsupported_resources',
+      `Requested resources require Cloudflare instance "${requested}" (${reqProfile.cpuMillis} cpuMillis, ${reqProfile.memoryMb} MiB RAM, ${reqProfile.diskMb} MB disk), exceeding this single-image deployment's configured "${configured}" instance (${cfgProfile.cpuMillis} cpuMillis, ${cfgProfile.memoryMb} MiB RAM, ${cfgProfile.diskMb} MB disk)`,
+      'resources',
+      `Raise instance_type in wrangler.toml (and HERMITBOX_INSTANCE_TYPE) to "${requested}" or deploy with multi-image containers.`,
+    )
+  }
+}
+
 export type ResolvedCloudflareImage = {
   imageKey: string
   imageRef: string
@@ -298,6 +341,7 @@ export function validateCloudflareSpec(
   spec: ContainerStartSpec,
   declaredImages: Readonly<Record<string, string>>,
   aliases?: Readonly<Record<string, string>>,
+  fixedInstanceType?: CloudflareInstanceTypeName,
 ) {
   const policy = cloudflareEgressPolicy(spec.network, spec.egress)
   assertBackendSupports(
@@ -308,6 +352,9 @@ export function validateCloudflareSpec(
     spec,
   )
   const instance = selectCloudflareInstance(spec.resources, spec.units)
+  if (fixedInstanceType !== undefined) {
+    assertCloudflareInstanceFits(instance.name, fixedInstanceType)
+  }
   const image = resolveCloudflareImage(spec.image, declaredImages, aliases)
 
   return { policy, instance, image }

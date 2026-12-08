@@ -230,6 +230,8 @@ export class HermitboxControl extends DurableObject<
         const found = await probe.declaredImages()
         return Object.keys(found).length > 0 ? found : { default: 'default' }
       },
+      configuredInstanceType: () =>
+        this.containerStub('__images__').configuredInstanceType(),
       instance: (id) => {
         const stub = this.containerStub(id)
         return {
@@ -257,7 +259,6 @@ export class HermitboxControl extends DurableObject<
           wake: (generation) => stub.wakeInstance(generation),
           destroy: (generation) => stub.destroyInstance(generation),
           exec: (req) => stub.runExec(req),
-          logs: () => stub.readContainerLogs(),
           setInactivityTimeout: (idleSeconds) =>
             stub.setInactivity(idleSeconds),
           snapshot: (sandboxId) => stub.snapshotData(sandboxId),

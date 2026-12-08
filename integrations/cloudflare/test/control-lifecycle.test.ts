@@ -16,10 +16,12 @@ import { SDK_DEFAULTS } from '../../../sdk/typescript/src/generated/defaults.ts'
 import {
   CloudflareContainerBackend,
   type CloudflareContainerHost,
+  type CloudflareInstanceTypeName,
   type ControlStore,
   handleAgentRequest,
   handleControlRequest,
   ProcessRegistry,
+  parseCloudflareInstanceType,
   type StoredSandbox,
   type StoredSnapshot,
 } from '../src/index.ts'
@@ -27,7 +29,10 @@ import {
 const API_KEY = 'hbx-test-key'
 const TOKEN_SECRET = 'hbx-test-secret'
 
-function createMinimalControlHarness() {
+function createMinimalControlHarness(options?: {
+  configuredInstanceType?: () => CloudflareInstanceTypeName | undefined
+  omitLogs?: boolean
+}) {
   const sandboxes = new Map<string, StoredSandbox>()
   const snapshots = new Map<string, StoredSnapshot>()
   const inspections = new Map<string, ContainerInspection>()
@@ -35,6 +40,7 @@ function createMinimalControlHarness() {
     string,
     Awaited<ReturnType<ControlStore['getIdempotent']>>
   >()
+  let bootStarts = 0
 
   const host: CloudflareContainerHost = {
     declaredImages: () => ({
@@ -42,9 +48,11 @@ function createMinimalControlHarness() {
       node: 'registry.cloudflare.com/test/node:24',
       python: 'registry.cloudflare.com/test/python:3.12',
     }),
+    configuredInstanceType: options?.configuredInstanceType,
     instance: (id) => ({
       readRecord: async () => inspections.get(id) ?? null,
       startWithGeneration: async (generation, config) => {
+        bootStarts += 1
         const rec: ContainerInspection = {
           id,
           generation,
@@ -92,7 +100,7 @@ function createMinimalControlHarness() {
         killed: false,
         durationMs: 1,
       }),
-      logs: async () => '',
+      ...(options?.omitLogs ? {} : { logs: async () => '' }),
       setInactivityTimeout: async () => undefined,
       snapshot: async () => ({
         id: 'snap-1',
@@ -133,16 +141,21 @@ function createMinimalControlHarness() {
   }
 
   const backend = new CloudflareContainerBackend(host)
-  const request = (path: string, body: unknown, idempotencyKey?: string) =>
+  const send = (
+    method: 'GET' | 'POST',
+    path: string,
+    body?: unknown,
+    idempotencyKey?: string,
+  ) =>
     handleControlRequest(
       new Request(`https://cf.example${path}`, {
-        method: 'POST',
+        method,
         headers: {
           authorization: `Bearer ${API_KEY}`,
-          'content-type': 'application/json',
+          ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
           ...(idempotencyKey ? { 'idempotency-key': idempotencyKey } : {}),
         },
-        body: JSON.stringify(body),
+        body: body !== undefined ? JSON.stringify(body) : undefined,
       }),
       {
         apiKey: API_KEY,
@@ -152,8 +165,16 @@ function createMinimalControlHarness() {
         edgeDomain: 'cf.example',
       },
     )
+  const request = (path: string, body: unknown, idempotencyKey?: string) =>
+    send('POST', path, body, idempotencyKey)
 
-  return { backend, sandboxes, request }
+  return {
+    backend,
+    sandboxes,
+    request,
+    get: (path: string) => send('GET', path),
+    bootStartCount: () => bootStarts,
+  }
 }
 
 const noopFiles = {
@@ -326,5 +347,63 @@ describe('Cloudflare control and agent edge cases', () => {
       stdoutTruncated: false,
       stderrTruncated: true,
     })
+  })
+
+  test('enforces single-image instance sizing without mutating state', async () => {
+    expect(parseCloudflareInstanceType(undefined)).toBe('lite')
+    expect(() => parseCloudflareInstanceType('unknown-tier')).toThrow(
+      /Unknown Cloudflare instance type/,
+    )
+
+    const liteHarness = createMinimalControlHarness({
+      configuredInstanceType: () => 'lite',
+    })
+    const okLite = await liteHarness.request('/v1/sandboxes', {
+      image: 'node',
+    })
+    expect(okLite.status).toBe(StatusCodes.CREATED)
+    expect(liteHarness.bootStartCount()).toBe(1)
+
+    for (const body of [
+      { image: 'node', resources: { memoryMb: 2048 } },
+      { image: 'node', units: 2 },
+    ]) {
+      const refused = await liteHarness.request('/v1/sandboxes', body)
+      expect(refused.status).toBe(StatusCodes.UNPROCESSABLE_ENTITY)
+      const err = (await refused.json()) as { error: { code: string } }
+      expect(err.error.code).toBe('unsupported_resources')
+    }
+    expect(liteHarness.bootStartCount()).toBe(1)
+
+    const stdHarness = createMinimalControlHarness({
+      configuredInstanceType: () => 'standard-1',
+    })
+    const okStd = await stdHarness.request('/v1/sandboxes', {
+      image: 'node',
+      resources: { memoryMb: 2048 },
+    })
+    expect(okStd.status).toBe(StatusCodes.CREATED)
+
+    const tooLarge = await stdHarness.request('/v1/sandboxes', {
+      image: 'node',
+      resources: { memoryMb: 8192 },
+    })
+    expect(tooLarge.status).toBe(StatusCodes.UNPROCESSABLE_ENTITY)
+    expect(stdHarness.bootStartCount()).toBe(1)
+  })
+
+  test('refuses container logs endpoint with 422 unsupported_capability when omitted', async () => {
+    const harness = createMinimalControlHarness({ omitLogs: true })
+    const created = await harness.request('/v1/sandboxes', { image: 'node' })
+    expect(created.status).toBe(StatusCodes.CREATED)
+    const { id } = (await created.json()) as { id: string }
+
+    const logsRes = await harness.get(`/v1/sandboxes/${id}/logs`)
+    expect(logsRes.status).toBe(StatusCodes.UNPROCESSABLE_ENTITY)
+    const err = (await logsRes.json()) as {
+      error: { code: string; details?: { missing?: string } }
+    }
+    expect(err.error.code).toBe('unsupported_capability')
+    expect(err.error.details?.missing).toBe('logs')
   })
 })

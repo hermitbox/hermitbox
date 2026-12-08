@@ -37,7 +37,12 @@ import {
   type SandboxFileStatInfo,
 } from '../src/agent-http.ts'
 import type { CloudflareContainerBootConfig } from '../src/backend.ts'
-import { cloudflareGuaranteesFor } from '../src/capabilities.ts'
+import {
+  assertCloudflareInstanceFits,
+  type CloudflareInstanceTypeName,
+  cloudflareGuaranteesFor,
+  parseCloudflareInstanceType,
+} from '../src/capabilities.ts'
 import {
   createNoFollowFallbackFiles,
   executeContainerCommand,
@@ -155,6 +160,17 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
     return raw ? { ...raw } : {}
   }
 
+  async configuredInstanceType(): Promise<
+    CloudflareInstanceTypeName | undefined
+  > {
+    const hasMultiImages = Boolean(
+      this.ctx.container &&
+        Object.keys(this.ctx.container.images ?? {}).length > 0,
+    )
+    if (hasMultiImages) return undefined
+    return parseCloudflareInstanceType(this.env.HERMITBOX_INSTANCE_TYPE)
+  }
+
   async readRecord(): Promise<ContainerInspection | null> {
     const meta = this.loadMeta()
     if (!meta) return null
@@ -183,6 +199,17 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
         'generation_fenced',
         `Container ${id} generation ${generation} was fenced by generation ${existing.generation}`,
         String(generation),
+      )
+    }
+
+    const hasMultiImages = Boolean(
+      this.ctx.container &&
+        Object.keys(this.ctx.container.images ?? {}).length > 0,
+    )
+    if (!hasMultiImages) {
+      assertCloudflareInstanceFits(
+        config.instanceType,
+        parseCloudflareInstanceType(this.env.HERMITBOX_INSTANCE_TYPE),
       )
     }
 
@@ -219,10 +246,6 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
     }
     this.saveMeta(meta)
 
-    const hasMultiImages = Boolean(
-      this.ctx.container &&
-        Object.keys(this.ctx.container.images ?? {}).length > 0,
-    )
     if (hasMultiImages && this.ctx.container) {
       this.ctx.container.start({
         image: config.image,
@@ -355,7 +378,12 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
   }
 
   async readContainerLogs(): Promise<string> {
-    return ''
+    throw new ContainerBackendError(
+      'unsupported_capability',
+      'Cloudflare Containers do not expose programmatic container entrypoint log retrieval to Workers',
+      'logs',
+      'Inspect container logs via Cloudflare Workers Logs / wrangler tail, stream process output through box.run()/box.spawn(), or run on a Hermitbox Linux host.',
+    )
   }
 
   private fileBridge(): ContainerFileBridge {

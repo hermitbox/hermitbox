@@ -8,6 +8,7 @@
  */
 
 import type { DirectoryBackup } from '@cloudflare/sandbox'
+import type { CloudflareInstanceTypeName } from '../src/capabilities.ts'
 
 export type DirectoryBackupGatewayBinding = ConstructorParameters<
   typeof DirectoryBackup
@@ -27,6 +28,7 @@ export interface CloudflareWorkerEnv<
   HERMITBOX_EDGE_DOMAIN?: string
   HERMITBOX_PUBLIC_ORIGIN?: string
   HERMITBOX_CONTAINER_IMAGES?: string
+  HERMITBOX_INSTANCE_TYPE?: CloudflareInstanceTypeName
 }
 
 export function tokenSecretFor<

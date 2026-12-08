@@ -65,7 +65,7 @@ export type CloudflareInstanceRuntime = {
   wake(generation?: number): Promise<ContainerInspection>
   destroy(generation?: number): Promise<void>
   exec(request: ContainerExecRequest): Promise<ContainerExecResult>
-  logs(options?: ContainerLogsOptions): Promise<string>
+  logs?(options?: ContainerLogsOptions): Promise<string>
   setInactivityTimeout(idleSeconds: number): Promise<void>
   snapshot?(id: string): Promise<ContainerSnapshotRecord>
   restore?(id: string, snapshotId: string, generation?: number): Promise<void>
@@ -76,6 +76,10 @@ export type CloudflareContainerHost = {
     | Promise<Readonly<Record<string, string>>>
     | Readonly<Record<string, string>>
   imageAliases?: Readonly<Record<string, string>>
+  configuredInstanceType?():
+    | Promise<CloudflareInstanceTypeName | undefined>
+    | CloudflareInstanceTypeName
+    | undefined
   instance(id: string): CloudflareInstanceRuntime
   deleteSnapshot?(snapshotId: string): Promise<boolean>
 }
@@ -89,18 +93,32 @@ export class CloudflareContainerBackend implements ContainerBackend {
 
   validate(spec: ContainerStartSpec): void {
     const declared = this.host.declaredImages()
-    if (declared instanceof Promise) {
+    const fixedInstance = this.host.configuredInstanceType?.()
+    if (declared instanceof Promise || fixedInstance instanceof Promise) {
       throw new ContainerBackendError(
         'backend_failed',
         'Use validateAsync when declaredImages resolves asynchronously',
       )
     }
-    validateCloudflareSpec(spec, declared, this.host.imageAliases)
+    validateCloudflareSpec(
+      spec,
+      declared,
+      this.host.imageAliases,
+      fixedInstance,
+    )
   }
 
   async validateAsync(spec: ContainerStartSpec) {
-    const declared = await this.host.declaredImages()
-    return validateCloudflareSpec(spec, declared, this.host.imageAliases)
+    const [declared, fixedInstance] = await Promise.all([
+      this.host.declaredImages(),
+      this.host.configuredInstanceType?.(),
+    ])
+    return validateCloudflareSpec(
+      spec,
+      declared,
+      this.host.imageAliases,
+      fixedInstance,
+    )
   }
 
   async start(spec: ContainerStartSpec): Promise<ContainerHandle> {
@@ -256,7 +274,16 @@ export class CloudflareContainerBackend implements ContainerBackend {
         id,
       )
     }
-    return this.host.instance(id).logs(options)
+    const runtime = this.host.instance(id)
+    if (!runtime.logs) {
+      throw new ContainerBackendError(
+        'unsupported_capability',
+        'Cloudflare Containers do not expose programmatic container entrypoint log retrieval to Workers',
+        'logs',
+        'Inspect container logs via Cloudflare Workers Logs / wrangler tail, stream process output through box.run()/box.spawn(), or run on a Hermitbox Linux host.',
+      )
+    }
+    return runtime.logs(options)
   }
 
   async setInactivityTimeout(id: string, idleSeconds: number): Promise<void> {
