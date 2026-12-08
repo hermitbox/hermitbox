@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 The Hermitbox Authors
 // SPDX-License-Identifier: AGPL-3.0-only
-// Generated from openapi/node-writes.openapi.json; sha256 e0ce6f98ff962b536db6d8a7be8429ab893f44593bde578569c3b96fe87a8fac.
+// Generated from openapi/node-writes.openapi.json; sha256 c65e87637845f410c41141be9d287fae1cbedd6907c5eaa353dc1bb42ee61ffa.
 export type paths = Record<string, never>;
 export type webhooks = Record<string, never>;
 export interface components {
@@ -312,6 +312,13 @@ export interface components {
              *     hosts with one identity.
              */
             sessionId: string;
+            /**
+             * @description Each tier this node doesn't serve, by name: why, and what would turn it on. A tier it
+             *     serves is in `features` instead.
+             */
+            tiersOff?: {
+                [key: string]: components["schemas"]["TierOff"];
+            };
             /** @description An upgrade this node gave up on, going back to the binary it had (cli/upgrade.rs). */
             upgradeFailed?: components["schemas"]["UpgradeFailure"] | null;
             workloads: components["schemas"]["WorkloadReport"][];
@@ -695,6 +702,11 @@ export interface components {
         /** @description A new random identity for this daemon process, never loaded from local disk or container metadata. */
         StoreLeaseIdentity: {
             session: string;
+        };
+        /** @description Why a node doesn't serve a tier, as it found when it started, and what would turn it on. */
+        TierOff: {
+            action: string;
+            reason: string;
         };
         UpgradeFailure: {
             reason: string;

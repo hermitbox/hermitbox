@@ -154,6 +154,19 @@ pub struct HeartbeatRequest {
     /// trusted fleet CA bundle, matching control's `CaTrustSet.bundleSha256`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) ca_sha256: Option<String>,
+    /// Each tier this node doesn't serve, by name: why, and what would turn it on. A tier it
+    /// serves is in `features` instead.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) tiers_off: BTreeMap<String, TierOff>,
+}
+
+/// Why a node doesn't serve a tier, as it found when it started, and what would turn it on.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct TierOff {
+    pub(crate) reason: String,
+    pub(crate) action: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]

@@ -93,6 +93,28 @@ describe('selectNode', () => {
       selectNode(request({ prefer: 'gone' }), [chosen, holder]).node?.id,
     ).toBe('chosen')
   })
+  test('a tier a node has off is refused with why and what turns it on', () => {
+    const target = node('n1', {
+      features: ['placement-epochs', 'default-tier-process', 'tier-process'],
+      tiersOff: {
+        container: {
+          reason: 'No accessible Docker-compatible engine answered info.',
+          action: 'Start an engine and grant this user access to its socket',
+        },
+      },
+    })
+    const decision = selectNode(request({ isolation: 'container' }), [target])
+    expect(decision.node).toBeNull()
+    expect(decision.considered[0]?.reason).toBe(
+      'offers process, not container. The container tier is off: No ' +
+        'accessible Docker-compatible engine answered info. Start an engine ' +
+        'and grant this user access to its socket',
+    )
+    // A node that gave no reason, such as an older one, still names what it offers.
+    expect(
+      selectNode(request({ isolation: 'vm' }), [target]).considered[0]?.reason,
+    ).toBe('offers process, not vm')
+  })
   test('separate-users is refused on a process node sharing its uid', () => {
     const target = node('process', {
       features: [

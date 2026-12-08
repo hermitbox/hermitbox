@@ -188,6 +188,7 @@ export function toNodeView(node: NodeSummary): NodeView {
     health: node.derivedHealth,
     quarantined: node.duplicate_seen_at !== null,
     features: node.features,
+    tiersOff: node.tiers_off,
     capacity: {
       allocatableMemoryMb: c.allocatableMemoryMb ?? 0,
       cpus: c.cpus ?? 0,

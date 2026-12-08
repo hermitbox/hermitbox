@@ -127,6 +127,13 @@
       "when": 19,
       "tag": "0019_archive_encryption",
       "breakpoints": false
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 20,
+      "tag": "0020_tiers_off",
+      "breakpoints": false
     }
   ]
 }

@@ -71,6 +71,7 @@ test.skipIf(!hasDatabase)(
       health: summary.derivedHealth,
       quarantined: false,
       features: summary.features,
+      tiersOff: {},
       capacity: {
         allocatableMemoryMb: available.allocatableMemoryMb,
         cpus: available.cpus,

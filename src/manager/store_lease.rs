@@ -8,6 +8,21 @@ use crate::protocol::{MIN_STORE_LEASE_SECONDS, STORE_LEASE_MARGIN_SECONDS, Store
 use crate::store_lease::Held;
 
 impl Manager {
+    /// The tiers this node's runtime left out, with why and what would turn each on
+    /// (`runtime::configured::create_offering`), for each heartbeat to carry.
+    pub fn set_tiers_off(
+        &self,
+        off: std::collections::BTreeMap<String, crate::protocol::wire::TierOff>,
+    ) {
+        *self.tiers_off.lock().unwrap() = off;
+    }
+
+    pub(crate) fn tiers_off(
+        &self,
+    ) -> std::collections::BTreeMap<String, crate::protocol::wire::TierOff> {
+        self.tiers_off.lock().unwrap().clone()
+    }
+
     pub fn features(&self) -> Vec<String> {
         let mut features = crate::protocol::features();
         features.push(format!("default-tier-{}", self.runtime.isolation()));

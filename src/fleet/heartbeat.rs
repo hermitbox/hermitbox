@@ -89,6 +89,7 @@ fn make_report(
         addresses: manager.addresses(),
         ca_sha256,
         upgrade_failed,
+        tiers_off: manager.tiers_off(),
     };
     let following_gateway = super::telemetry::attach(&mut request, next_gateway, |name| {
         manager.cached_gateway(&WorkloadId::parse(name).ok()?)
@@ -501,6 +502,42 @@ mod tests {
         assert!(!small.destinations.is_empty());
         assert_eq!(small.destinations.back(), summary.destinations.back());
         assert!(serde_json::to_vec(&core).unwrap().len() <= FLEET_MAX_REQUEST_BYTES);
+    }
+
+    #[tokio::test]
+    async fn a_beat_says_why_each_tier_is_off_and_what_turns_it_on() {
+        let (_dir, _runtime, manager) = daemon().await;
+        let quiet = serde_json::to_value(heartbeat_report(
+            &manager,
+            &"node".into(),
+            "session",
+            None,
+            1,
+        ))
+        .unwrap();
+        assert!(quiet.get("tiersOff").is_none(), "{quiet}");
+        manager.set_tiers_off(BTreeMap::from([(
+            "container".to_owned(),
+            crate::protocol::wire::TierOff {
+                reason: "No accessible Docker-compatible engine answered info".into(),
+                action: "Start an engine and grant this user access to its socket".into(),
+            },
+        )]));
+        let beat = serde_json::to_value(heartbeat_report(
+            &manager,
+            &"node".into(),
+            "session",
+            None,
+            2,
+        ))
+        .unwrap();
+        assert_eq!(
+            beat["tiersOff"]["container"],
+            serde_json::json!({
+                "reason": "No accessible Docker-compatible engine answered info",
+                "action": "Start an engine and grant this user access to its socket",
+            })
+        );
     }
 
     #[tokio::test]
