@@ -205,11 +205,20 @@ export class HermitboxControl extends DurableObject<
     return this.controlStore
   }
 
+  protected async resolveEnvOverrides(): Promise<
+    Partial<CloudflareWorkerEnv<undefined, HermitboxContainer>>
+  > {
+    return {}
+  }
+
   override async alarm(): Promise<void> {
+    const overrides = await this.resolveEnvOverrides()
     const origin = (
-      this.env.HERMITBOX_PUBLIC_ORIGIN ?? 'https://control.internal'
+      overrides.HERMITBOX_PUBLIC_ORIGIN ??
+      this.env.HERMITBOX_PUBLIC_ORIGIN ??
+      'https://control.internal'
     ).replace(/\/$/, '')
-    const backend = new CloudflareContainerBackend(this.host(origin))
+    const backend = new CloudflareContainerBackend(this.host(origin, overrides))
     const nextMs = await reapExpiredSandboxes(this.store(), backend)
     if (nextMs !== null) {
       await this.ctx.storage.setAlarm(Math.max(Date.now(), nextMs))
@@ -235,22 +244,36 @@ export class HermitboxControl extends DurableObject<
     )
   }
 
-  private host(requestOrigin: string): CloudflareContainerHost {
+  private host(
+    requestOrigin: string,
+    overrides: Partial<CloudflareWorkerEnv<undefined, HermitboxContainer>> = {},
+  ): CloudflareContainerHost {
+    const envImages =
+      overrides.HERMITBOX_CONTAINER_IMAGES ??
+      this.env.HERMITBOX_CONTAINER_IMAGES
+    const schedulingPolicy =
+      overrides.HERMITBOX_SCHEDULING_POLICY ??
+      this.env.HERMITBOX_SCHEDULING_POLICY
+    const rawAliases =
+      overrides.HERMITBOX_CONTAINER_IMAGE_ALIASES ??
+      this.env.HERMITBOX_CONTAINER_IMAGE_ALIASES
+    const edgeDomain =
+      overrides.HERMITBOX_EDGE_DOMAIN ?? this.env.HERMITBOX_EDGE_DOMAIN
     return {
       declaredImages: async () => {
-        if (this.env.HERMITBOX_CONTAINER_IMAGES) {
-          return JSON.parse(this.env.HERMITBOX_CONTAINER_IMAGES) as Record<
-            string,
-            string
-          >
+        if (envImages) {
+          return JSON.parse(envImages) as Record<string, string>
         }
         const probe = this.containerStub('__images__')
         const found = await probe.declaredImages()
         if (Object.keys(found).length > 0) return found
-        return this.env.HERMITBOX_SCHEDULING_POLICY === 'durable_object'
+        return schedulingPolicy === 'durable_object'
           ? { default: CLOUDFLARE_MANAGED_IMAGE }
           : { default: 'default' }
       },
+      imageAliases: rawAliases
+        ? (JSON.parse(rawAliases) as Record<string, string>)
+        : undefined,
       configuredInstanceType: () =>
         this.containerStub('__images__').configuredInstanceType(),
       instance: (id) => {
@@ -260,8 +283,8 @@ export class HermitboxControl extends DurableObject<
           startWithGeneration: (generation, config) =>
             stub.startWithGeneration(id, generation, config),
           endpoint: async (port): Promise<ContainerEndpoint> => {
-            if (this.env.HERMITBOX_EDGE_DOMAIN) {
-              const host = `${id}-${port}.${this.env.HERMITBOX_EDGE_DOMAIN}`
+            if (edgeDomain) {
+              const host = `${id}-${port}.${edgeDomain}`
               return { port, host, url: `https://${host}`, protocol: 'https' }
             }
             const parsed = new URL(requestOrigin)
@@ -312,20 +335,29 @@ export class HermitboxControl extends DurableObject<
   }
 
   override async fetch(request: Request): Promise<Response> {
+    const overrides = await this.resolveEnvOverrides()
+    const apiKey = overrides.HERMITBOX_API_KEY ?? this.env.HERMITBOX_API_KEY
+    const publicOrigin =
+      overrides.HERMITBOX_PUBLIC_ORIGIN ?? this.env.HERMITBOX_PUBLIC_ORIGIN
+    const edgeDomain =
+      overrides.HERMITBOX_EDGE_DOMAIN ?? this.env.HERMITBOX_EDGE_DOMAIN
+    const project = overrides.HERMITBOX_PROJECT ?? this.env.HERMITBOX_PROJECT
+    const tokenSecret = tokenSecretFor({
+      HERMITBOX_API_KEY: apiKey,
+      HERMITBOX_TOKEN_SECRET:
+        overrides.HERMITBOX_TOKEN_SECRET ?? this.env.HERMITBOX_TOKEN_SECRET,
+    } as CloudflareWorkerEnv<undefined, HermitboxContainer>)
     const url = new URL(request.url)
-    const origin = (this.env.HERMITBOX_PUBLIC_ORIGIN ?? url.origin).replace(
-      /\/$/,
-      '',
-    )
-    const backend = new CloudflareContainerBackend(this.host(origin))
+    const origin = (publicOrigin ?? url.origin).replace(/\/$/, '')
+    const backend = new CloudflareContainerBackend(this.host(origin, overrides))
     return handleControlRequest(request, {
-      apiKey: this.env.HERMITBOX_API_KEY,
-      tokenSecret: tokenSecretFor(this.env),
-      project: this.env.HERMITBOX_PROJECT,
+      apiKey,
+      tokenSecret,
+      project,
       backend,
       store: this.store(),
-      edgeDomain: this.env.HERMITBOX_EDGE_DOMAIN,
-      publicOrigin: this.env.HERMITBOX_PUBLIC_ORIGIN,
+      edgeDomain,
+      publicOrigin,
       data: async (sandbox, req) => {
         if (sandbox.state !== 'running') {
           return Response.json(

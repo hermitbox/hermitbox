@@ -11,6 +11,7 @@
 import { HermitboxError } from 'hermitbox'
 import { StatusCodes } from 'http-status-codes'
 import { MINUTE_MS, SECOND_MS } from '../../../control/src/durations.ts'
+import { sandboxFetch } from './backend.ts'
 import { client, type RemoteEnv } from './remote.ts'
 
 /** Hop-by-hop and Cloudflare's own headers stay here; the rest go on. */
@@ -44,6 +45,21 @@ const WAKING = new Set<number>([
 const WAKE_MS = MINUTE_MS
 const WAKE_POLL_MS = SECOND_MS / 2
 
+/** Builds the upstream URL while preserving any base path prefix (such as
+ * `/_ports/:id/:port` on internal Cloudflare Container routes). */
+export function upstreamUrl(
+  origin: string,
+  pathname: string,
+  search: string,
+): URL {
+  const base = new URL(origin)
+  const prefix = base.pathname === '/' ? '' : base.pathname.replace(/\/$/, '')
+  const tail = pathname.startsWith('/') ? pathname : `/${pathname}`
+  base.pathname = `${prefix}${tail}` || '/'
+  base.search = search
+  return base
+}
+
 /**
  * Whether Hermitbox says a sandbox no longer exists. At the edge a deleted
  * sandbox and a waking one answer alike (503), so a request asks once
@@ -70,11 +86,12 @@ export async function forward(
   sandbox: string,
 ) {
   const url = new URL(request.url)
-  const upstream = new URL(url.pathname + url.search, origin)
+  const upstream = upstreamUrl(origin, url.pathname, url.search)
   const headers = new Headers(request.headers)
   for (const name of DROPPED) headers.delete(name)
+  const fetcher = sandboxFetch(env)
   const send = () =>
-    fetch(upstream, {
+    fetcher(upstream, {
       method: request.method,
       headers,
       body: request.body,

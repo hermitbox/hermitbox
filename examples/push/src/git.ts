@@ -11,6 +11,7 @@
  */
 import { StatusCodes } from 'http-status-codes'
 import { HOUR_S, MINUTE_S, SECOND_MS } from '../../../control/src/durations.ts'
+import { sandboxFetch } from './backend.ts'
 import { refill } from './copies.ts'
 import type { Env } from './env.ts'
 import { inferPushed, type Plan } from './infer.ts'
@@ -353,6 +354,7 @@ async function pushed(
           // The place now belongs to this sandbox, which Hermitbox lists
           // as running while it installs.
           (sandbox) => gate.placed(token, sandbox),
+          sandboxFetch(push.env),
         )
       : firstPreview(
           hb,
@@ -366,6 +368,7 @@ async function pushed(
           // The place now belongs to this sandbox, which Hermitbox lists
           // as running while it installs.
           (sandbox) => gate.placed(token, sandbox),
+          sandboxFetch(push.env),
         )
     ).catch(async (error) => {
       await gate.placed(token)

@@ -18,6 +18,7 @@ import {
   MINUTE_S,
   SECOND_MS,
 } from '../../../control/src/durations.ts'
+import { INTERNAL_HOST } from './backend.ts'
 import type { Plan } from './infer.ts'
 import type { Limits } from './limits.ts'
 
@@ -102,9 +103,13 @@ function shellWord(word: string) {
  * sandboxes' own addresses end in. */
 export function allowedHosts(env: {
   PUSH_EDGE_DOMAIN?: string
-  HERMITBOX_API_URL: string
+  HERMITBOX_API_URL?: string
 }) {
-  return `.${env.PUSH_EDGE_DOMAIN ?? new URL(env.HERMITBOX_API_URL).hostname}`
+  if (env.PUSH_EDGE_DOMAIN) return `.${env.PUSH_EDGE_DOMAIN}`
+  if (env.HERMITBOX_API_URL) {
+    return `.${new URL(env.HERMITBOX_API_URL).hostname}`
+  }
+  return INTERNAL_HOST
 }
 
 /** What a sandbox of a version needs from its plan to run: the port it
@@ -217,6 +222,7 @@ async function finish(
   plan: Plan,
   say: (line: string) => void,
   ms: Built['ms'],
+  fetcher: typeof fetch = fetch,
 ) {
   const { install, start } = commands(plan)
   let at = Date.now()
@@ -235,17 +241,21 @@ async function finish(
   await box.write(`${STATE_NAME}/built`, build)
   at = Date.now()
   const origin = await originOf(box)
-  await answering(origin, START_MS)
+  await answering(origin, START_MS, fetcher)
   ms.ready = Date.now() - at
   say(`started in ${seconds(ms.ready)}`)
   return origin
 }
 
 /** The sandbox's public address at the edge, for its one port: plain HTTP
- * on 80, TLS on 443, as the edge says it listens. */
+ * on 80, TLS on 443, or a full internal/path URL when present on `host`. */
 export async function originOf(box: Sandbox) {
   const [web] = await box.endpoints()
-  if (!web?.hostname) throw new Error('The sandbox has no public address')
+  if (!web) throw new Error('The sandbox has no public address')
+  if (web.host && /^https?:\/\//i.test(web.host)) {
+    return new URL(web.host).toString().replace(/\/$/, '')
+  }
+  if (!web.hostname) throw new Error('The sandbox has no public address')
   const url = new URL(`http://${web.hostname}`)
   if (web.publicPort === HTTPS_PORT) url.protocol = 'https:'
   else if (web.publicPort) url.port = String(web.publicPort)
@@ -253,10 +263,14 @@ export async function originOf(box: Sandbox) {
 }
 
 /** Until the app answers anything but the edge's own "nothing listening". */
-async function answering(origin: string, withinMs: number) {
+async function answering(
+  origin: string,
+  withinMs: number,
+  fetcher: typeof fetch = fetch,
+) {
   const until = Date.now() + withinMs
   for (;;) {
-    const response = await fetch(origin, { redirect: 'manual' }).catch(
+    const response = await fetcher(origin, { redirect: 'manual' }).catch(
       () => undefined,
     )
     await response?.body?.cancel()
@@ -304,6 +318,7 @@ export async function firstPreview(
   allowedHosts: string,
   say: (line: string) => void,
   onSandbox: (sandbox: string) => Promise<void> = async () => undefined,
+  fetcher: typeof fetch = fetch,
 ): Promise<Built> {
   const ms = { sandbox: 0, files: 0, install: 0, ready: 0 }
   let at = Date.now()
@@ -319,7 +334,7 @@ export async function firstPreview(
     at = Date.now()
     await writeFiles(box, files)
     ms.files = Date.now() - at
-    const origin = await finish(box, build, plan, say, ms)
+    const origin = await finish(box, build, plan, say, ms, fetcher)
     return { sandbox: box.id, origin, ms }
   } catch (error) {
     await box.delete().catch(() => undefined)
@@ -356,6 +371,7 @@ export async function nextPreview(
   allowedHosts: string,
   say: (line: string) => void,
   onSandbox: (sandbox: string) => Promise<void> = async () => undefined,
+  fetcher: typeof fetch = fetch,
 ): Promise<Built> {
   const ms = { sandbox: 0, files: 0, install: 0, ready: 0 }
   let at = Date.now()
@@ -371,7 +387,7 @@ export async function nextPreview(
     at = Date.now()
     await writeFiles(box, files)
     ms.files = Date.now() - at
-    const origin = await finish(box, build, plan, say, ms)
+    const origin = await finish(box, build, plan, say, ms, fetcher)
     return { sandbox: box.id, origin, ms }
   } catch (error) {
     await box.delete().catch(() => undefined)

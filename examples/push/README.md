@@ -66,8 +66,23 @@ Every limit is a Worker variable with a small default in `src/limits.ts`; the sh
 
 ## Run it
 
-You need [Bun](https://bun.sh) and a Hermitbox host the Worker can reach. Put its API URL and a
-project key in `.dev.vars`, then push any repository to the local remote from another terminal:
+You need [Bun](https://bun.sh) and a Cloudflare Workers Paid account (for Artifacts, Workers, and Durable Objects).
+
+### Preset 1: Cloudflare only (`wrangler.cloudflare.jsonc`, no Linux server)
+
+Every preview and visitor copy runs inside a `HermitboxContainer` Durable Object using [Cloudflare Containers](https://developers.cloudflare.com/containers/) and an R2 `SNAPSHOTS` bucket (`wrangler.cloudflare.jsonc` and `Dockerfile`, leaving `wrangler.toml` for the Linux host). `/data` (the app, `node_modules`, `.venv`, and local SQLite state) is archived to R2 when a container stops or sleeps and restored on the next start or wake, while Node, Wrangler, and Python come baked into `Dockerfile` (other languages are refused unless added there).
+
+```sh
+bun install
+bunx wrangler secret put TURNSTILE_SECRET --config wrangler.cloudflare.jsonc
+bun run deploy:cloudflare
+```
+
+Use `bun run dev:cloudflare` for local development with `.dev.vars` (`TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET` test keys only; no `HERMITBOX_API_URL` required).
+
+### Preset 2: Linux host (`wrangler.toml`, used by `push.hermitbox.dev`)
+
+Point the Worker at a Hermitbox host it can reach by setting its API URL and a project key in `.dev.vars` (or Worker secrets for production), then push any repository to the local remote from another terminal:
 
 ```sh
 bun install

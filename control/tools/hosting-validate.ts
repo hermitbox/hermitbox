@@ -35,13 +35,16 @@ const wranglerSchema = JSON.parse(
 const wranglerAjv = new Ajv({ strict: false, allErrors: true })
 addFormats(wranglerAjv)
 const validateWrangler = wranglerAjv.compile(wranglerSchema)
-const wranglerConfig = Bun.JSON5.parse(
-  await Bun.file('deploy/platforms/cloudflare/wrangler.jsonc').text(),
-)
-if (!validateWrangler(wranglerConfig))
-  throw new Error(
-    `Cloudflare Wrangler config invalid: ${JSON.stringify(validateWrangler.errors)}`,
-  )
+for (const wranglerPath of [
+  'deploy/platforms/cloudflare/wrangler.jsonc',
+  'examples/push/wrangler.cloudflare.jsonc',
+]) {
+  const wranglerConfig = Bun.JSON5.parse(await Bun.file(wranglerPath).text())
+  if (!validateWrangler(wranglerConfig))
+    throw new Error(
+      `Cloudflare Wrangler config (${wranglerPath}) invalid: ${JSON.stringify(validateWrangler.errors)}`,
+    )
+}
 console.log('Cloudflare Wrangler schema: pass')
 Bun.TOML.parse(await Bun.file('deploy/platforms/fly/fly.toml').text())
 const compose = Bun.spawnSync(

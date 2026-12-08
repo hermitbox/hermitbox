@@ -433,32 +433,27 @@ describe('Cloudflare control and agent edge cases', () => {
     expect(err.error.details?.missing).toBe('logs')
   })
 
-  test('destroys started containers when waitForPorts fails and allows idempotent retry', async () => {
-    let failWait = true
+  test('does not block create on waitForPorts and runs explicit wait on demand', async () => {
+    let waited = 0
     const harness = createMinimalControlHarness({
       onWaitForPorts: async () => {
-        if (failWait) throw new Error('port timed out')
+        waited += 1
+        throw new Error('port timed out')
       },
     })
 
-    const failedRes = await harness.request(
-      '/v1/sandboxes',
-      { image: 'node', ports: [{ port: 8080, audience: 'public' }] },
-      'retry-after-port-failure',
-    )
-    expect(failedRes.status).toBe(StatusCodes.INTERNAL_SERVER_ERROR)
-    expect(harness.inspections.size).toBe(0)
-    expect(harness.sandboxes.size).toBe(0)
+    const createdRes = await harness.request('/v1/sandboxes', {
+      image: 'node',
+      ports: [{ port: 8080, audience: 'public' }],
+    })
+    expect(createdRes.status).toBe(StatusCodes.CREATED)
+    expect(waited).toBe(0)
 
-    failWait = false
-    const retriedRes = await harness.request(
-      '/v1/sandboxes',
-      { image: 'node', ports: [{ port: 8080, audience: 'public' }] },
-      'retry-after-port-failure',
-    )
-    expect(retriedRes.status).toBe(StatusCodes.CREATED)
-    expect(harness.inspections.size).toBe(1)
-    expect(harness.sandboxes.size).toBe(1)
+    const created = (await createdRes.json()) as { id: string }
+    await expect(
+      harness.backend.wait(created.id, { ports: [8080] }),
+    ).rejects.toThrow('port timed out')
+    expect(waited).toBe(1)
   })
 
   test('destroys started containers when snapshot restore or putIdempotent fails', async () => {
@@ -513,7 +508,7 @@ describe('Cloudflare control and agent edge cases', () => {
     expect(idempHarness.sandboxes.size).toBe(0)
   })
 
-  test('restores snapshot data before checking application port readiness', async () => {
+  test('restores snapshot data on fork without blocking on application port readiness', async () => {
     const order: string[] = []
     const harness = createMinimalControlHarness({
       onStart: () => {
@@ -546,7 +541,7 @@ describe('Cloudflare control and agent edge cases', () => {
       },
     )
     expect(forkedRes.status).toBe(StatusCodes.CREATED)
-    expect(order).toEqual(['start', 'restore', 'waitForPorts'])
+    expect(order).toEqual(['start', 'restore'])
   })
 
   test('explicitly refuses user, processes, and other unsupported MakeRequest options', async () => {
@@ -761,10 +756,10 @@ describe('Cloudflare agent, network, and process retention edge cases', () => {
     expect(harness.bootStartCount()).toBe(1)
     expect(harness.sandboxes.size).toBe(1)
 
-    let failPort = true
+    let failStart = true
     const releaseHarness = createMinimalControlHarness({
-      onWaitForPorts: async () => {
-        if (failPort) throw new Error('port failed')
+      onStart: async () => {
+        if (failStart) throw new Error('start failed')
       },
     })
     const failed = await releaseHarness.request('/v1/sandboxes', {
@@ -774,7 +769,7 @@ describe('Cloudflare agent, network, and process retention edge cases', () => {
     })
     expect(failed.status).toBe(StatusCodes.INTERNAL_SERVER_ERROR)
 
-    failPort = false
+    failStart = false
     const succeeded = await releaseHarness.request('/v1/sandboxes', {
       image: 'node',
       name: 'reusable-name',

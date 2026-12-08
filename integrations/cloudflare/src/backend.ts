@@ -24,7 +24,6 @@ import {
   type ContainerSnapshotRecord,
   type ContainerStartSpec,
 } from 'hermitbox/backend'
-import { SDK_DEFAULTS } from '../../../sdk/typescript/src/generated/defaults.ts'
 import {
   CLOUDFLARE_CAPABILITIES,
   type CloudflareEgressPolicy,
@@ -87,8 +86,6 @@ export type CloudflareContainerHost = {
   instance(id: string): CloudflareInstanceRuntime
   deleteSnapshot?(snapshotId: string): Promise<boolean>
 }
-
-const DEFAULT_WAIT_MS = 30 * SDK_DEFAULTS.secondMs
 
 export class CloudflareContainerBackend implements ContainerBackend {
   readonly capabilities = CLOUDFLARE_CAPABILITIES
@@ -172,9 +169,6 @@ export class CloudflareContainerBackend implements ContainerBackend {
         }
         await runtime.restore(spec.id, spec.snapshotId, spec.generation)
       }
-      if (portNumbers.length > 0) {
-        await runtime.waitForPorts(portNumbers, { timeoutMs: DEFAULT_WAIT_MS })
-      }
 
       const endpoints = await this.endpointsFor(runtime, portNumbers)
       return {
@@ -187,7 +181,7 @@ export class CloudflareContainerBackend implements ContainerBackend {
         if (!existing) {
           await runtime.destroy(spec.generation)
         } else {
-          await runtime.signal('SIGTERM', spec.generation)
+          await runtime.signal('SIGKILL', spec.generation)
         }
       } catch {
         // Preserve the original startup failure when rollback fails.

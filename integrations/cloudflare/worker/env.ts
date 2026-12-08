@@ -28,6 +28,7 @@ export interface CloudflareWorkerEnv<
   HERMITBOX_EDGE_DOMAIN?: string
   HERMITBOX_PUBLIC_ORIGIN?: string
   HERMITBOX_CONTAINER_IMAGES?: string
+  HERMITBOX_CONTAINER_IMAGE_ALIASES?: string
   HERMITBOX_INSTANCE_TYPE?: CloudflareInstanceTypeName
   HERMITBOX_SCHEDULING_POLICY?: 'default' | 'durable_object'
 }

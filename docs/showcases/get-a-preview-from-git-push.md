@@ -78,6 +78,40 @@ sees the app and nothing of either.
 
 ## Build it
 
+You have two deployment presets in [`examples/push`](https://github.com/hermitbox/hermitbox/tree/main/examples/push), both using the same Git remote, Durable Objects, visitor copy loop, and `Turnstile` check:
+
+- **Cloudflare only (`wrangler.cloudflare.jsonc`)**: needs only a Cloudflare Workers Paid account (Workers, Durable Objects, Artifacts, Containers, and R2), with no Linux server of your own.
+- **Linux host (`wrangler.toml`)**: the preset `push.hermitbox.dev` runs, pairing the Cloudflare Worker with Hermitbox on your own Linux server.
+
+### Option A: Cloudflare only (no Linux server)
+
+The Cloudflare preset runs `HermitboxControl` and `HermitboxContainer` inside the same Worker (`src/worker-cloudflare.ts`), keeping `/v1/*` internal to the Worker. [`Dockerfile`](https://github.com/hermitbox/hermitbox/blob/main/examples/push/Dockerfile) ships Node 24 (including Wrangler support), Python 3 (`venv`), and `sandbox-shim`; `/data` is archived to the `SNAPSHOTS` R2 bucket when a preview or copy stops or sleeps, and requests that need a language not baked into the image are refused by name.
+
+1. Get the example on your own machine and install dependencies:
+
+   ```sh
+   git clone https://github.com/hermitbox/hermitbox
+   cd hermitbox/examples/push
+   bun install
+   ```
+
+2. Sign in to Cloudflare (`bunx wrangler login`), create a Turnstile widget (or start with Cloudflare's test keys in `wrangler.cloudflare.jsonc`), create the `hermitbox-push-snapshots` R2 bucket (`bunx wrangler r2 bucket create hermitbox-push-snapshots`), set your `TURNSTILE_SECRET`, and deploy:
+
+   ```sh
+   bunx wrangler secret put TURNSTILE_SECRET --config wrangler.cloudflare.jsonc
+   bun run deploy:cloudflare
+   ```
+
+   To bind your own hostname instead of `workers.dev`, add `routes` (`<host>` and `*.<host>`) and `PUSH_HOST` in `wrangler.cloudflare.jsonc`, plus an advanced edge certificate covering `*.<host>`.
+
+3. Push a repository to it:
+
+   ```sh
+   git push https://<worker-host>/my-app main
+   ```
+
+### Option B: Linux host (`wrangler.toml`)
+
 You need a Cloudflare account on the Workers Paid plan (Artifacts runs there), a domain on it, and
 Hermitbox on a Linux server the Worker can reach.
 
@@ -121,7 +155,7 @@ Hermitbox on a Linux server the Worker can reach.
    git push https://<host>/my-app main
    ```
 
-To try it without deploying, copy `.dev.vars.example` to `.dev.vars`, fill in the API URL and key,
+To try the Linux-host preset locally against a remote Hermitbox server without deploying, copy `.dev.vars.example` to `.dev.vars`, fill in the API URL and key,
 run `bun run dev` and push to `http://localhost:8787/my-app`. Previews then answer at
 `http://my-app-v1.localhost:8787`.
 
@@ -147,22 +181,23 @@ Each limit is a Worker variable or secret, and the default in `src/limits.ts` ho
 | `PUSH_COPY_UNITS` | 1 | Each copy's size, in sandbox units |
 | `PUSH_COPY_IDLE_S` | 300 | Seconds without a request before a copy stops |
 
-The host decides how many of them fit. A unit is 512 MiB unless the host sets
-`HERMITBOX_UNIT_MEMORY_MB`, and the sandboxes placed on it, stopped copies included, may add up to
-four times the memory it can run unless it sets `HERMITBOX_MEMORY_OVERCOMMIT`. A host that serves
-many visitors' copies of small apps runs more of them with a smaller unit, and keeps more of them
-for their day with a larger overcommit, since a stopped copy holds only its files.
+On a Linux host, each unit is 512 MiB unless the host sets `HERMITBOX_UNIT_MEMORY_MB`, and stopped
+copies may add up to four times host memory unless `HERMITBOX_MEMORY_OVERCOMMIT` is set. On the
+Cloudflare Containers preset, unit counts map onto Cloudflare's fixed container instance sizes
+(`standard-1` for 2-unit previews, `basic` for 1-unit copies), and stopped state lives in R2 rather
+than host memory.
 
 A preview is made from at most 1000 files and folders. Pushes that make no branch, such as a tag or
 a delete, are refused, and the remote serves no fetches.
 
 ## What it costs
 
-Cloudflare bills the Worker, the Durable Objects and Artifacts on your account, at
+Cloudflare bills the Worker, the Durable Objects and Artifacts (and, on the Cloudflare preset,
+[Cloudflare Containers](https://developers.cloudflare.com/containers/) and R2) on your account, at
 [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) and
 [Artifacts pricing](https://developers.cloudflare.com/artifacts/platform/pricing/). A push is a few
 Artifacts operations plus one for every hundred files it reads, so `PUSH_MONTHLY` bounds the month.
-The sandboxes run on your own server; one that sleeps holds its disk and no CPU. Hermitbox adds
-nothing.
+On the Linux-host preset, sandboxes run on your own server; one that sleeps holds its disk and no CPU.
+Hermitbox adds nothing.
 
 The code is [examples/push](https://github.com/hermitbox/hermitbox/tree/main/examples/push).

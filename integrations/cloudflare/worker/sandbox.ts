@@ -57,6 +57,12 @@ import {
   type DirectoryBackupGatewayBinding,
   tokenSecretFor,
 } from './env.ts'
+import {
+  captureStateBackup,
+  cloneStateBackupToSnapshot,
+  deleteStateBackup,
+  restoreStateBackup,
+} from './state-backup.ts'
 
 type PersistedContainerMeta = {
   id: string
@@ -64,6 +70,7 @@ type PersistedContainerMeta = {
   state: ContainerState
   config: CloudflareContainerBootConfig
   sealedSecrets?: string
+  stateBackupId?: string
   lastChangeMs: number
 }
 
@@ -260,6 +267,59 @@ async function signalContainerRestoreReady(
   }
 }
 
+async function restoreSnapshotArchive(
+  container: NonNullable<Container['ctx']['container']>,
+  bucket: R2Bucket,
+  gateway: DirectoryBackupGatewayBinding | undefined,
+  snapshotId: string,
+  assertGeneration: () => void,
+): Promise<void> {
+  const metaObj = await bucket.get(
+    `${SNAPSHOT_PREFIX}records/${snapshotId}.json`,
+  )
+  if (metaObj && gateway) {
+    const record = (await metaObj.json()) as DirectoryBackupRecord
+    assertGeneration()
+    const backup = new DirectoryBackup(container, gateway, {
+      binding: 'SNAPSHOTS',
+      prefix: SNAPSHOT_PREFIX,
+    })
+    await backup.restore(record, { dir: SANDBOX_DATA_DIR })
+    assertGeneration()
+    await signalContainerRestoreReady(container)
+    return
+  }
+
+  const tarObj = await bucket.get(`${SNAPSHOT_PREFIX}${snapshotId}.tar.gz`)
+  if (!tarObj?.body) {
+    throw new ContainerBackendError(
+      'not_found',
+      `Snapshot ${snapshotId} not found`,
+      snapshotId,
+    )
+  }
+  assertGeneration()
+  const proc = await container.exec(
+    [
+      'sh',
+      '-c',
+      'mkdir -p "$1" && tar -xzf - -C "$1"',
+      'hermitbox-restore-tar',
+      SANDBOX_DATA_DIR,
+    ],
+    { stdin: tarObj.body, stdout: 'ignore', stderr: 'pipe' },
+  )
+  const out = await proc.output()
+  if (out.exitCode !== 0) {
+    throw new ContainerBackendError(
+      'backend_failed',
+      `Snapshot restore failed: ${new TextDecoder().decode(out.stderr)}`,
+    )
+  }
+  assertGeneration()
+  await signalContainerRestoreReady(container)
+}
+
 function serviceUnavailable(message: string): Response {
   return Response.json(
     {
@@ -280,7 +340,12 @@ async function forwardViaTcpPort(
 ): Promise<Response> {
   const tcpPort = container.getTcpPort(port)
   const targetUrl = request.url.replace(/^https:/i, 'http:')
-  const res = await tcpPort.fetch(targetUrl, request)
+  let res: Response
+  try {
+    res = await tcpPort.fetch(targetUrl, request)
+  } catch {
+    return serviceUnavailable('Sandbox port is not listening yet')
+  }
   if (!res.webSocket) return res
   const containerWs = res.webSocket
   const pair = new WebSocketPair()
@@ -498,6 +563,10 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
     )
   }
 
+  protected async resolveTokenSecret(): Promise<string> {
+    return tokenSecretFor(this.env)
+  }
+
   private async startWithGenerationLocked(
     id: string,
     generation: number,
@@ -531,7 +600,7 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
     }
     const freshlySealed =
       config.secrets && Object.keys(config.secrets).length > 0
-        ? await sealSecrets(tokenSecretFor(this.env), id, config.secrets)
+        ? await sealSecrets(await this.resolveTokenSecret(), id, config.secrets)
         : undefined
 
     const latest = this.loadMeta()
@@ -556,13 +625,15 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
         String(generation),
       )
     }
+    const restoreStateId = !config.snapshotId
+      ? existing?.stateBackupId
+      : undefined
     const sealedSecrets = freshlySealed ?? latest?.sealedSecrets
 
     const bootEntrypoint = buildBootEntrypoint(config.entrypoint, {
       workdir: config.workdir,
-      waitForRestoreMarker: config.snapshotId
-        ? RESTORE_READY_MARKER
-        : undefined,
+      waitForRestoreMarker:
+        config.snapshotId || restoreStateId ? RESTORE_READY_MARKER : undefined,
     })
 
     this.interceptHttps = config.egress.interceptHttps
@@ -580,6 +651,7 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
       state: 'running',
       config: persistedConfig,
       sealedSecrets,
+      stateBackupId: existing?.stateBackupId,
       lastChangeMs: Date.now(),
     }
     this.saveMeta(meta)
@@ -625,6 +697,22 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
             SDK_DEFAULTS.secondMs,
         )
       }
+      if (restoreStateId) {
+        if (!this.env.SNAPSHOTS) {
+          throw new ContainerBackendError(
+            'unsupported_capability',
+            'R2 SNAPSHOTS bucket binding is required to restore saved state',
+            'SNAPSHOTS',
+          )
+        }
+        await restoreStateBackup(
+          this.requireContainer(),
+          this.env.SNAPSHOTS,
+          restoreStateId,
+        )
+        this.assertGeneration(this.loadMeta(), generation)
+        await signalContainerRestoreReady(this.requireContainer())
+      }
     } catch (error) {
       const current = this.loadMeta()
       if (!current || current.generation <= generation) {
@@ -636,12 +724,14 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
             this.ctx.storage.sql.exec('DELETE FROM container_meta')
           }
         } else {
+          if (existing.state !== 'running' && this.ctx.container?.running) {
+            await this.stop('SIGTERM').catch(() => undefined)
+          }
           this.saveMeta(existing)
         }
       }
       throw error
     }
-
     return this.inspectionOf(meta)
   }
 
@@ -659,59 +749,70 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
     }
   }
 
+  private async stopWithStateCapture(
+    meta: PersistedContainerMeta,
+    signal: ContainerSignal,
+    nextState: 'stopped' | 'sleeping',
+    forceStop = true,
+    captureState = true,
+  ): Promise<void> {
+    const previousBackupId = meta.stateBackupId
+    const backupId =
+      captureState && this.ctx.container?.running && this.env.SNAPSHOTS
+        ? await captureStateBackup(this.requireContainer(), this.env.SNAPSHOTS)
+        : undefined
+    if (forceStop || this.ctx.container?.running) {
+      await this.stop(signal)
+    }
+    const after = this.loadMeta()
+    if (after && after.generation === meta.generation) {
+      this.saveMeta({
+        ...after,
+        state: nextState,
+        ...(backupId !== undefined ? { stateBackupId: backupId } : {}),
+        lastChangeMs: Date.now(),
+      })
+      if (
+        backupId !== undefined &&
+        previousBackupId &&
+        previousBackupId !== backupId &&
+        this.env.SNAPSHOTS
+      ) {
+        await deleteStateBackup(this.env.SNAPSHOTS, previousBackupId)
+      }
+    } else if (backupId !== undefined && this.env.SNAPSHOTS) {
+      await deleteStateBackup(this.env.SNAPSHOTS, backupId)
+    }
+  }
+
   async signalInstance(
     signal: ContainerSignal,
     generation?: number,
   ): Promise<void> {
     await this.withLifecycleLock(async () => {
       const meta = this.assertGeneration(this.loadMeta(), generation)
-      await this.stop(signal)
-      const after = this.loadMeta()
-      if (after && after.generation === meta.generation) {
-        this.saveMeta({
-          ...after,
-          state: 'stopped',
-          lastChangeMs: Date.now(),
-        })
-      }
+      await this.stopWithStateCapture(
+        meta,
+        signal,
+        'stopped',
+        true,
+        signal !== 'SIGKILL',
+      )
     })
   }
 
   async sleepInstance(generation?: number): Promise<void> {
     await this.withLifecycleLock(async () => {
       const meta = this.assertGeneration(this.loadMeta(), generation)
-      await this.stop('SIGTERM')
-      const after = this.loadMeta()
-      if (after && after.generation === meta.generation) {
-        this.saveMeta({
-          ...after,
-          state: 'sleeping',
-          lastChangeMs: Date.now(),
-        })
-      }
+      await this.stopWithStateCapture(meta, 'SIGTERM', 'sleeping')
     })
   }
 
   override async onActivityExpired(): Promise<void> {
     await this.withLifecycleLock(async () => {
       const meta = this.loadMeta()
-      if (!meta) return
-      if (meta.state !== 'running') return
-      if (this.ctx.container?.running) {
-        await this.stop('SIGTERM')
-      }
-      const after = this.loadMeta()
-      if (
-        after &&
-        after.generation === meta.generation &&
-        after.state === 'running'
-      ) {
-        this.saveMeta({
-          ...after,
-          state: 'sleeping',
-          lastChangeMs: Date.now(),
-        })
-      }
+      if (meta?.state !== 'running') return
+      await this.stopWithStateCapture(meta, 'SIGTERM', 'sleeping', false)
     })
   }
 
@@ -720,21 +821,17 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
   ): Promise<ContainerInspection> {
     const secrets = meta.sealedSecrets
       ? await unsealSecrets(
-          tokenSecretFor(this.env),
+          await this.resolveTokenSecret(),
           meta.id,
           meta.sealedSecrets,
         )
       : undefined
     this.assertGeneration(this.loadMeta(), meta.generation)
-    const started = await this.startWithGenerationLocked(
+    return this.startWithGenerationLocked(
       meta.id,
       meta.generation,
       secrets ? { ...meta.config, secrets } : meta.config,
     )
-    if (meta.config.ports?.length) {
-      await this.waitPorts(meta.config.ports)
-    }
-    return started
   }
 
   async wakeInstance(generation?: number): Promise<ContainerInspection> {
@@ -753,7 +850,7 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
       if (meta.state !== 'sleeping') return false
       const secrets = meta.sealedSecrets
         ? await unsealSecrets(
-            tokenSecretFor(this.env),
+            await this.resolveTokenSecret(),
             meta.id,
             meta.sealedSecrets,
           )
@@ -771,9 +868,6 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
         latest.generation,
         secrets ? { ...latest.config, secrets } : latest.config,
       )
-      if (latest.config.ports?.length) {
-        await this.waitPorts(latest.config.ports)
-      }
       return true
     })
   }
@@ -794,6 +888,9 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
       if (after && after.generation === meta.generation) {
         this.ensureMetaTable()
         this.ctx.storage.sql.exec('DELETE FROM container_meta')
+      }
+      if (meta.stateBackupId && this.env.SNAPSHOTS) {
+        await deleteStateBackup(this.env.SNAPSHOTS, meta.stateBackupId)
       }
     })
   }
@@ -850,12 +947,47 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
   }
 
   async snapshotData(sandboxId: string): Promise<ContainerSnapshotRecord> {
+    if (!this.ctx.container?.running) {
+      const meta = this.loadMeta()
+      if (meta) {
+        if (meta.stateBackupId && this.env.SNAPSHOTS) {
+          return cloneStateBackupToSnapshot(
+            this.env.SNAPSHOTS,
+            meta.stateBackupId,
+            sandboxId,
+          )
+        }
+        throw new ContainerBackendError(
+          'not_running',
+          'Sandbox is not running and has no saved /data backup to snapshot',
+          sandboxId,
+        )
+      }
+    }
     return captureSnapshotArchive(
       this.requireContainer(),
       this.env,
       sandboxId,
       this.backupGateway(),
     )
+  }
+
+  private async clearSupersededStateBackup(
+    bucket: R2Bucket,
+    generation?: number,
+  ): Promise<void> {
+    await this.withLifecycleLock(async () => {
+      const meta = this.loadMeta()
+      if (!meta?.stateBackupId) return
+      if (generation !== undefined && meta.generation !== generation) return
+      const oldBackupId = meta.stateBackupId
+      this.saveMeta({
+        ...meta,
+        stateBackupId: undefined,
+        lastChangeMs: Date.now(),
+      })
+      await deleteStateBackup(bucket, oldBackupId)
+    })
   }
 
   async restoreData(snapshotId: string, generation?: number): Promise<void> {
@@ -868,52 +1000,14 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
         'SNAPSHOTS',
       )
     }
-    const container = this.requireContainer()
-    const metaObj = await bucket.get(
-      `${SNAPSHOT_PREFIX}records/${snapshotId}.json`,
+    await restoreSnapshotArchive(
+      this.requireContainer(),
+      bucket,
+      this.backupGateway(),
+      snapshotId,
+      () => this.assertGeneration(this.loadMeta(), generation),
     )
-    const gateway = this.backupGateway()
-    if (metaObj && gateway) {
-      const record = (await metaObj.json()) as DirectoryBackupRecord
-      this.assertGeneration(this.loadMeta(), generation)
-      const backup = new DirectoryBackup(container, gateway, {
-        binding: 'SNAPSHOTS',
-        prefix: SNAPSHOT_PREFIX,
-      })
-      await backup.restore(record, { dir: SANDBOX_DATA_DIR })
-      this.assertGeneration(this.loadMeta(), generation)
-      await signalContainerRestoreReady(container)
-      return
-    }
-
-    const tarObj = await bucket.get(`${SNAPSHOT_PREFIX}${snapshotId}.tar.gz`)
-    if (!tarObj?.body) {
-      throw new ContainerBackendError(
-        'not_found',
-        `Snapshot ${snapshotId} not found`,
-        snapshotId,
-      )
-    }
-    this.assertGeneration(this.loadMeta(), generation)
-    const proc = await container.exec(
-      [
-        'sh',
-        '-c',
-        'mkdir -p "$1" && tar -xzf - -C "$1"',
-        'hermitbox-restore-tar',
-        SANDBOX_DATA_DIR,
-      ],
-      { stdin: tarObj.body, stdout: 'ignore', stderr: 'pipe' },
-    )
-    const out = await proc.output()
-    if (out.exitCode !== 0) {
-      throw new ContainerBackendError(
-        'backend_failed',
-        `Snapshot restore failed: ${new TextDecoder().decode(out.stderr)}`,
-      )
-    }
-    this.assertGeneration(this.loadMeta(), generation)
-    await signalContainerRestoreReady(container)
+    await this.clearSupersededStateBackup(bucket, generation)
   }
 
   async forwardPort(port: number, request: Request): Promise<Response> {
@@ -969,7 +1063,11 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
         this.renewActivityTimeout(),
       )
     }
-    return this.containerFetch(request, port)
+    try {
+      return await this.containerFetch(request, port)
+    } catch {
+      return serviceUnavailable('Sandbox port is not listening yet')
+    }
   }
 
   private runAtGeneration<T>(

@@ -60,77 +60,82 @@ function matchPortHostname(
 
 type WorkerEnv = CloudflareWorkerEnv<HermitboxControl, HermitboxContainer>
 
-export default {
-  async fetch(request: Request, env: WorkerEnv): Promise<Response> {
-    const url = new URL(request.url)
+export async function handleCloudflareWorkerRequest(
+  request: Request,
+  env: WorkerEnv,
+): Promise<Response> {
+  const url = new URL(request.url)
 
-    const hostRoute = matchPortHostname(url.hostname, env.HERMITBOX_EDGE_DOMAIN)
-    if (hostRoute) {
-      const stub = env.HERMITBOX_CONTAINER.get(
-        env.HERMITBOX_CONTAINER.idFromName(hostRoute.sandboxId),
-      )
-      return stub.forwardPort(hostRoute.port, request)
-    }
-
-    if (url.pathname === '/healthz' || url.pathname.startsWith('/v1/')) {
-      const control = env.HERMITBOX_CONTROL.get(
-        env.HERMITBOX_CONTROL.idFromName('control'),
-      )
-      return control.fetch(request)
-    }
-
-    const agentMatch = /^\/_sandboxes\/([^/]+)(\/_hermitbox(?:\/.*)?)$/.exec(
-      url.pathname,
+  const hostRoute = matchPortHostname(url.hostname, env.HERMITBOX_EDGE_DOMAIN)
+  if (hostRoute) {
+    const stub = env.HERMITBOX_CONTAINER.get(
+      env.HERMITBOX_CONTAINER.idFromName(hostRoute.sandboxId),
     )
-    if (agentMatch) {
-      const sandboxId = decodeURIComponent(agentMatch[1] ?? '')
-      const agentPath = agentMatch[2] ?? '/_hermitbox'
-      const tok = readAgentToken(request, url)
-      const claims = tok
-        ? await verifySandboxToken(tokenSecretFor(env), tok, sandboxId)
-        : null
-      if (!claims) {
-        return Response.json(
-          {
-            error: {
-              code: 'unauthorized',
-              message: 'A valid scoped sandbox token is required',
-            },
+    return stub.forwardPort(hostRoute.port, request)
+  }
+
+  if (url.pathname === '/healthz' || url.pathname.startsWith('/v1/')) {
+    const control = env.HERMITBOX_CONTROL.get(
+      env.HERMITBOX_CONTROL.idFromName('control'),
+    )
+    return control.fetch(request)
+  }
+
+  const agentMatch = /^\/_sandboxes\/([^/]+)(\/_hermitbox(?:\/.*)?)$/.exec(
+    url.pathname,
+  )
+  if (agentMatch) {
+    const sandboxId = decodeURIComponent(agentMatch[1] ?? '')
+    const agentPath = agentMatch[2] ?? '/_hermitbox'
+    const tok = readAgentToken(request, url)
+    const claims = tok
+      ? await verifySandboxToken(tokenSecretFor(env), tok, sandboxId)
+      : null
+    if (!claims) {
+      return Response.json(
+        {
+          error: {
+            code: 'unauthorized',
+            message: 'A valid scoped sandbox token is required',
           },
-          { status: StatusCodes.UNAUTHORIZED },
-        )
-      }
-      const rewritten = new URL(request.url)
-      rewritten.pathname = agentPath
-      const headers = new Headers(request.headers)
-      headers.set('x-hermitbox-epoch', String(claims.epoch))
-      const stub = env.HERMITBOX_CONTAINER.get(
-        env.HERMITBOX_CONTAINER.idFromName(sandboxId),
-      )
-      return stub.fetch(
-        new Request(rewritten.toString(), {
-          method: request.method,
-          headers,
-          body: request.body,
-        }),
+        },
+        { status: StatusCodes.UNAUTHORIZED },
       )
     }
-
-    const portMatch = /^\/_ports\/([^/]+)\/(\d+)(\/.*)?$/.exec(url.pathname)
-    if (portMatch) {
-      const sandboxId = decodeURIComponent(portMatch[1] ?? '')
-      const port = Number(portMatch[2])
-      const rewritten = new URL(request.url)
-      rewritten.pathname = portMatch[3] || '/'
-      const stub = env.HERMITBOX_CONTAINER.get(
-        env.HERMITBOX_CONTAINER.idFromName(sandboxId),
-      )
-      return stub.forwardPort(port, new Request(rewritten.toString(), request))
-    }
-
-    return Response.json(
-      { error: { code: 'not_found', message: 'No such endpoint' } },
-      { status: StatusCodes.NOT_FOUND },
+    const rewritten = new URL(request.url)
+    rewritten.pathname = agentPath
+    const headers = new Headers(request.headers)
+    headers.set('x-hermitbox-epoch', String(claims.epoch))
+    const stub = env.HERMITBOX_CONTAINER.get(
+      env.HERMITBOX_CONTAINER.idFromName(sandboxId),
     )
-  },
+    return stub.fetch(
+      new Request(rewritten.toString(), {
+        method: request.method,
+        headers,
+        body: request.body,
+      }),
+    )
+  }
+
+  const portMatch = /^\/_ports\/([^/]+)\/(\d+)(\/.*)?$/.exec(url.pathname)
+  if (portMatch) {
+    const sandboxId = decodeURIComponent(portMatch[1] ?? '')
+    const port = Number(portMatch[2])
+    const rewritten = new URL(request.url)
+    rewritten.pathname = portMatch[3] || '/'
+    const stub = env.HERMITBOX_CONTAINER.get(
+      env.HERMITBOX_CONTAINER.idFromName(sandboxId),
+    )
+    return stub.forwardPort(port, new Request(rewritten.toString(), request))
+  }
+
+  return Response.json(
+    { error: { code: 'not_found', message: 'No such endpoint' } },
+    { status: StatusCodes.NOT_FOUND },
+  )
+}
+
+export default {
+  fetch: handleCloudflareWorkerRequest,
 } satisfies ExportedHandler<WorkerEnv>
