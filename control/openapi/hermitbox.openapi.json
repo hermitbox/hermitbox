@@ -5375,6 +5375,13 @@
               "gvisor"
             ]
           },
+          "network": {
+            "type": "string",
+            "enum": [
+              "internet",
+              "none"
+            ]
+          },
           "files": {
             "type": "boolean"
           },
@@ -5476,6 +5483,7 @@
         },
         "required": [
           "isolation",
+          "network",
           "id",
           "project",
           "state",

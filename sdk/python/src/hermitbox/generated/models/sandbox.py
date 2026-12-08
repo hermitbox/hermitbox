@@ -13,6 +13,7 @@ from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
 from ..models.sandbox_isolation import SandboxIsolation
+from ..models.sandbox_network import SandboxNetwork
 from ..models.sandbox_state import SandboxState
 from ..types import UNSET, Unset
 
@@ -35,6 +36,7 @@ class Sandbox:
     """
     Attributes:
         isolation (SandboxIsolation):
+        network (SandboxNetwork):
         id (str):
         project (str):
         state (SandboxState):
@@ -63,6 +65,7 @@ class Sandbox:
     """
 
     isolation: SandboxIsolation
+    network: SandboxNetwork
     id: str
     project: str
     state: SandboxState
@@ -92,6 +95,8 @@ class Sandbox:
 
     def to_dict(self) -> dict[str, Any]:
         isolation = self.isolation.value
+
+        network = self.network.value
 
         id = self.id
 
@@ -168,6 +173,7 @@ class Sandbox:
         field_dict.update(
             {
                 "isolation": isolation,
+                "network": network,
                 "id": id,
                 "project": project,
                 "state": state,
@@ -225,6 +231,8 @@ class Sandbox:
 
         d = dict(src_dict)
         isolation = SandboxIsolation(d.pop("isolation"))
+
+        network = SandboxNetwork(d.pop("network"))
 
         id = d.pop("id")
 
@@ -333,6 +341,7 @@ class Sandbox:
 
         sandbox = cls(
             isolation=isolation,
+            network=network,
             id=id,
             project=project,
             state=state,

@@ -303,6 +303,13 @@ can't be deleted.
 The SDK's `rebuild` uses the same local context. The CLI's `templates` lists versions, and
 `template build -f hermitbox.template.ts` imports the file's default plan.
 
+### Network
+
+`network` is `internet` (the default) or `none`. `POST /v1/sandboxes/{id}/network` changes it
+on a running or stopped sandbox whose node announces `network-policy`. `GET /v1/sandboxes/{id}`
+and `GET /v1/sandboxes` return the `network` each sandbox holds. If its node has not applied a
+change yet, the sandbox shows `failed` until control applies it on its next retry.
+
 ### Egress
 
 Egress rules choose which hosts a sandbox can reach. On the container tier,

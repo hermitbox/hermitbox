@@ -466,6 +466,30 @@ impl std::fmt::Display for Isolation {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum NetworkMode {
+    #[serde(rename = "internet")]
+    Internet,
+    #[serde(rename = "none")]
+    None,
+}
+
+impl NetworkMode {
+    /// Wire string representation as sent in the public API.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Internet => "internet",
+            Self::None => "none",
+        }
+    }
+}
+
+impl std::fmt::Display for NetworkMode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SandboxAgent {
     pub url: String,
@@ -554,6 +578,7 @@ pub struct Sandbox {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exit: Option<SandboxExit>,
     pub isolation: Isolation,
+    pub network: NetworkMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub files: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -770,30 +795,6 @@ pub struct MakeRequestPort {
     pub alias: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls: Option<bool>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub enum NetworkMode {
-    #[serde(rename = "internet")]
-    Internet,
-    #[serde(rename = "none")]
-    None,
-}
-
-impl NetworkMode {
-    /// Wire string representation as sent in the public API.
-    pub const fn as_str(&self) -> &'static str {
-        match self {
-            Self::Internet => "internet",
-            Self::None => "none",
-        }
-    }
-}
-
-impl std::fmt::Display for NetworkMode {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.as_str())
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
