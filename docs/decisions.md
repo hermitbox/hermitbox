@@ -98,6 +98,7 @@ Each line records one choice Hermitbox has made and why. A change that makes a n
 - The agent runs processes with their own identities and process groups, bounded replay and bounded queues, so a disconnected client does not own a process's life.
 - Exec, logs, terminals and files go through the agent and edge; persistent data is still reached through the node's file routes while compute is stopped or sleeping, and so are the logs, from the agent's logbook (`x-hermitbox-agent.logPath`), so reading them never wakes a sandbox. The SDKs read logs through the public API for that.
 - The CLI and MCP wake a sleeping sandbox before a verb that runs in its agent (search, replace, chmod, sync, a directory upload), as `exec` does, and leave it asleep for the record, its files and its logs.
+- The CLI refuses a flag its command's parser doesn't read, naming it, before the command runs (`cli/src/command-flags.ts`, from each parser's own list), since an ignored flag such as `sandbox create --memory` made a sandbox other than the one asked for. Whatever follows a `--`, or the sandbox's ID for `exec`, `spawn` and `ssh`, is the command's own and never checked.
 - File paths are relative to the data directory on every tier; an absolute path or one that leaves it is refused with that reason rather than "permission denied".
 - A process sandbox reports `memoryLimitBytes` and `pidsLimit` only where its cgroup enforces them, as `memory-limit` says.
 - Every exec a Hermitbox client starts has a deadline by default, and the agent refuses one longer than its token allows.

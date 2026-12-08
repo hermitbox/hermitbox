@@ -7,6 +7,7 @@ import { HERMITBOX_VERSION } from '../../control/src/generated/release.ts'
 import { bootstrapInstall } from './bootstrap-install.ts'
 import { logo, paint, styleFor } from './brand.ts'
 import { type CONFIG_VERBS, readClientConfig } from './client-config.ts'
+import { refuseUnknownFlags } from './command-flags.ts'
 import { containerAction, doctor } from './doctor.ts'
 import { down } from './down.ts'
 import { helpFor } from './help.ts'
@@ -40,6 +41,7 @@ if (help !== undefined) {
 }
 const [group, ...args] = process.argv.slice(2)
 try {
+  await refuseUnknownFlags(group ?? '', args)
   const result =
     group === 'bootstrap-install'
       ? bootstrapInstall(args)

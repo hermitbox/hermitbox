@@ -5,35 +5,11 @@
  * what its parser takes: the verbs and flags come from the parsers' own lists. */
 import { expect, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
-import { SANDBOX_AGENT_TEMPLATE } from '../../integrations/rivet/src/template.ts'
-import { BUILTIN_TEMPLATES } from '../src/builtin-template.ts'
-import { CONFIG_VERBS } from '../src/client-config.ts'
-import { CONNECT_FLAGS, CREATE_FLAGS } from '../src/create-agent.ts'
-import { DB_FLAGS, DB_INTERNAL_VERBS, DB_VERBS } from '../src/db-verbs.ts'
-import { DEPLOY_FLAGS, DEPLOY_VERBS } from '../src/deploy-cloudflare.ts'
-import { DOCTOR_FLAGS } from '../src/doctor.ts'
+import { accepted as acceptedFor } from '../src/command-flags.ts'
+import { DB_INTERNAL_VERBS } from '../src/db-verbs.ts'
 import { helpFor, helpPage } from '../src/help.ts'
-import { KEY_FLAGS, KEY_VERBS } from '../src/key.ts'
-import { MCP_FLAGS } from '../src/mcp.ts'
-import { JOIN_FLAGS, NODE_FLAGS, NODE_VERBS } from '../src/node.ts'
-import { PROJECT_FLAGS, PROJECT_VERBS } from '../src/project.ts'
-import {
-  RUN_FLAGS,
-  SANDBOX_FLAGS,
-  SANDBOX_INTERNAL_VERBS,
-  SANDBOX_VERBS,
-} from '../src/sandbox.ts'
-import { FIELD_FLAGS, FIELD_VERBS, GIT_VERBS } from '../src/sandbox-field.ts'
-import { PYTHON_FLAGS } from '../src/sandbox-kernel.ts'
-import { TEMPLATE_FLAGS, TEMPLATE_VERBS } from '../src/template.ts'
-import {
-  DOWN_FLAGS,
-  PRESETS,
-  UP_FLAGS,
-  UP_INTERNAL_FLAGS,
-  UPGRADE_FLAGS,
-} from '../src/up-preset.ts'
-import { WEBHOOK_FLAGS, WEBHOOK_VERBS } from '../src/webhook.ts'
+import { SANDBOX_INTERNAL_VERBS } from '../src/sandbox.ts'
+import { UP_INTERNAL_FLAGS } from '../src/up-preset.ts'
 
 const main = new URL('../src/main.ts', import.meta.url).pathname
 
@@ -111,49 +87,47 @@ test('an unknown command says so on stderr and exits 1', async () => {
   expect(err).toContain("Unknown command: frobnicate. Run 'hermitbox --help'")
 })
 
-const each = (table: Record<string, readonly string[]>) =>
-  Object.values(table).flat()
-
-/** Every verb and flag each command's parser takes, from the parser's own lists. */
-const accepted: Record<string, readonly string[]> = {
-  run: RUN_FLAGS,
-  sandbox: [
-    ...SANDBOX_VERBS,
-    ...each(SANDBOX_FLAGS),
-    ...FIELD_VERBS,
-    ...each(FIELD_FLAGS),
-    ...GIT_VERBS,
-    ...PYTHON_FLAGS,
-  ],
-  create: CREATE_FLAGS,
-  connect: CONNECT_FLAGS,
-  fork: [],
-  template: [
-    ...TEMPLATE_VERBS,
-    ...each(TEMPLATE_FLAGS),
-    ...BUILTIN_TEMPLATES,
-    SANDBOX_AGENT_TEMPLATE,
-  ],
-  example: [],
-  mcp: MCP_FLAGS,
-  webhook: [...WEBHOOK_VERBS, ...WEBHOOK_FLAGS],
-  up: [...UP_FLAGS, ...PRESETS],
-  down: DOWN_FLAGS,
-  deploy: [...DEPLOY_VERBS, ...DEPLOY_FLAGS],
-  upgrade: UPGRADE_FLAGS,
-  doctor: DOCTOR_FLAGS,
-  node: [...NODE_VERBS, ...NODE_FLAGS, ...JOIN_FLAGS],
-  key: [...KEY_VERBS, ...KEY_FLAGS],
-  project: [...PROJECT_VERBS, ...PROJECT_FLAGS],
-  db: [...DB_VERBS, ...DB_FLAGS],
-  config: CONFIG_VERBS,
-}
 /** What the installer and OpenSSH call, which no person types. */
 const internal: Record<string, readonly string[]> = {
   db: DB_INTERNAL_VERBS,
   sandbox: SANDBOX_INTERNAL_VERBS,
   up: UP_INTERNAL_FLAGS,
 }
+/** Every verb and flag each command's parser takes that a person types, from the list `main.ts`
+ * refuses any other flag with. */
+const accepted: Record<string, readonly string[]> = Object.fromEntries(
+  await Promise.all(
+    [
+      'run',
+      'sandbox',
+      'create',
+      'connect',
+      'fork',
+      'template',
+      'example',
+      'mcp',
+      'webhook',
+      'up',
+      'down',
+      'deploy',
+      'upgrade',
+      'doctor',
+      'node',
+      'key',
+      'project',
+      'db',
+      'config',
+    ].map(async (command) => [
+      command,
+      ((await acceptedFor(command)) ?? []).filter(
+        (token) =>
+          !internal[command]?.includes(token) &&
+          // `connect` names `--env` only to send it to `create`.
+          !(command === 'connect' && token === '--env'),
+      ),
+    ]),
+  ),
+)
 const word = (token: string) =>
   new RegExp(
     `(?<![\\w-])${token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`,
@@ -181,6 +155,38 @@ test('internal commands and flags stay out of help', () => {
   for (const [command, tokens] of Object.entries(internal))
     for (const token of tokens)
       expect(word(token).test(helpPage(command)), token).toBe(false)
+})
+
+test('a flag its command does not read is refused before the command runs', async () => {
+  // Without credentials, a command that ran would fail for them instead.
+  const refused = await cli('sandbox', 'create', '--memory', '2048')
+  expect({ code: refused.code, out: refused.out }).toEqual({ code: 1, out: '' })
+  expect(refused.err).toStartWith(
+    "Unknown option for hermitbox sandbox: --memory. Run 'hermitbox sandbox --help' for its options.",
+  )
+  for (const args of [
+    ['up', '--preset', 'user', '--frobnicate'],
+    ['down', '--purge-all'],
+    ['run', '--memory', '1', '--', 'ls'],
+  ]) {
+    const { code, err } = await cli(...args)
+    expect(code, args.join(' ')).toBe(1)
+    expect(err, args.join(' ')).toStartWith('Unknown option for hermitbox')
+  }
+})
+
+test("a command's own arguments are never taken for its flags", async () => {
+  for (const args of [
+    ['run', '--units', '1', '--', 'ls', '--all'],
+    ['sandbox', 'exec', 'sb_1', 'ls', '--all'],
+    ['sandbox', 'exec', 'sb_1', '--timeout', '5', '--', 'ls', '--all'],
+    ['sandbox', 'spawn', 'sb_1', 'sleep', '--help-me'],
+    ['sandbox', 'ssh', 'sb_1', 'ls', '--all'],
+  ]) {
+    const { code, err } = await cli(...args)
+    expect(code, args.join(' ')).toBe(1)
+    expect(err, args.join(' ')).not.toContain('Unknown option')
+  }
 })
 
 test('config alone prints its page; another verb is a usage error', async () => {
