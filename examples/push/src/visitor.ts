@@ -268,7 +268,7 @@ function pendingCheck(bar: Extract<Bar, { kind: 'pending' }>) {
 export function checkPage(siteKey: string, moment?: string) {
   const options = scriptValue({ siteKey, moment, path: COPY_PATH })
   return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Your own copy</title>
-<body style="margin:0;font:13px/1.4 system-ui,sans-serif;color:#eee;background:transparent">
+<body style="margin:0;overflow:hidden;font:13px/1.4 system-ui,sans-serif;color:#eee;background:transparent">
 <div id="check"></div><span id="say"></span>
 <script>
 function hermitboxCopy() {
