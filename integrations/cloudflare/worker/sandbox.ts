@@ -246,41 +246,52 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
     }
     this.saveMeta(meta)
 
-    if (hasMultiImages && this.ctx.container) {
-      this.ctx.container.start({
-        image: config.image,
-        instance: config.instanceType,
-        enableInternet: config.egress.enableInternet,
-        env: bootEnv,
-        entrypoint: config.entrypoint,
-        labels: config.labels,
-      })
-      if (config.egress.allowedHosts !== undefined) {
-        await this.setAllowedHosts(config.egress.allowedHosts)
+    try {
+      if (hasMultiImages && this.ctx.container) {
+        this.ctx.container.start({
+          image: config.image,
+          instance: config.instanceType,
+          enableInternet: config.egress.enableInternet,
+          env: bootEnv,
+          entrypoint: config.entrypoint,
+          labels: config.labels,
+        })
+        if (config.egress.allowedHosts !== undefined) {
+          await this.setAllowedHosts(config.egress.allowedHosts)
+        }
+        if (config.egress.deniedHosts !== undefined) {
+          await this.setDeniedHosts(config.egress.deniedHosts)
+        }
+      } else {
+        if (config.egress.allowedHosts !== undefined) {
+          this.allowedHosts = config.egress.allowedHosts
+          await this.setAllowedHosts(config.egress.allowedHosts)
+        }
+        if (config.egress.deniedHosts !== undefined) {
+          this.deniedHosts = config.egress.deniedHosts
+          await this.setDeniedHosts(config.egress.deniedHosts)
+        }
+        await this.start({
+          enableInternet: config.egress.enableInternet,
+          envVars: bootEnv,
+          entrypoint: config.entrypoint,
+          labels: config.labels,
+        })
       }
-      if (config.egress.deniedHosts !== undefined) {
-        await this.setDeniedHosts(config.egress.deniedHosts)
+      if (config.idleSeconds !== undefined && this.ctx.container?.running) {
+        await this.ctx.container.setInactivityTimeout(
+          config.idleSeconds * SDK_DEFAULTS.secondMs,
+        )
       }
-    } else {
-      if (config.egress.allowedHosts !== undefined) {
-        this.allowedHosts = config.egress.allowedHosts
-        await this.setAllowedHosts(config.egress.allowedHosts)
+    } catch (error) {
+      if (!existing) {
+        await this.destroy().catch(() => undefined)
+        this.ensureMetaTable()
+        this.ctx.storage.sql.exec('DELETE FROM container_meta')
+      } else {
+        this.saveMeta(existing)
       }
-      if (config.egress.deniedHosts !== undefined) {
-        this.deniedHosts = config.egress.deniedHosts
-        await this.setDeniedHosts(config.egress.deniedHosts)
-      }
-      await this.start({
-        enableInternet: config.egress.enableInternet,
-        envVars: bootEnv,
-        entrypoint: config.entrypoint,
-        labels: config.labels,
-      })
-    }
-    if (config.idleSeconds !== undefined && this.ctx.container?.running) {
-      await this.ctx.container.setInactivityTimeout(
-        config.idleSeconds * SDK_DEFAULTS.secondMs,
-      )
+      throw error
     }
 
     return this.inspectionOf(meta)

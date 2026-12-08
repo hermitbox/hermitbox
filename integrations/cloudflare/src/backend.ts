@@ -157,18 +157,31 @@ export class CloudflareContainerBackend implements ContainerBackend {
       spec.generation,
       bootConfig,
     )
-    if (portNumbers.length > 0) {
-      await runtime.waitForPorts(portNumbers, { timeoutMs: DEFAULT_WAIT_MS })
-    }
-    if (spec.snapshotId && runtime.restore) {
-      await runtime.restore(spec.id, spec.snapshotId, spec.generation)
-    }
+    try {
+      if (portNumbers.length > 0) {
+        await runtime.waitForPorts(portNumbers, { timeoutMs: DEFAULT_WAIT_MS })
+      }
+      if (spec.snapshotId && runtime.restore) {
+        await runtime.restore(spec.id, spec.snapshotId, spec.generation)
+      }
 
-    const endpoints = await this.endpointsFor(runtime, portNumbers)
-    return {
-      ...inspection,
-      guarantees: cloudflareGuaranteesFor(policy.hostFirewall),
-      endpoints,
+      const endpoints = await this.endpointsFor(runtime, portNumbers)
+      return {
+        ...inspection,
+        guarantees: cloudflareGuaranteesFor(policy.hostFirewall),
+        endpoints,
+      }
+    } catch (error) {
+      try {
+        if (!existing) {
+          await runtime.destroy(spec.generation)
+        } else {
+          await runtime.signal('SIGTERM', spec.generation)
+        }
+      } catch {
+        // Preserve the original startup failure when rollback fails.
+      }
+      throw error
     }
   }
 

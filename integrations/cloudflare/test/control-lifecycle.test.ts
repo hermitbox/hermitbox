@@ -32,6 +32,9 @@ const TOKEN_SECRET = 'hbx-test-secret'
 function createMinimalControlHarness(options?: {
   configuredInstanceType?: () => CloudflareInstanceTypeName | undefined
   omitLogs?: boolean
+  onWaitForPorts?: () => Promise<void>
+  onRestore?: () => Promise<void>
+  onPutIdempotent?: () => Promise<void>
 }) {
   const sandboxes = new Map<string, StoredSandbox>()
   const snapshots = new Map<string, StoredSnapshot>()
@@ -81,7 +84,9 @@ function createMinimalControlHarness(options?: {
         url: `https://${id}-${port}.cf.test`,
         protocol: 'https',
       }),
-      waitForPorts: async () => undefined,
+      waitForPorts: async () => {
+        await options?.onWaitForPorts?.()
+      },
       signal: async () => undefined,
       sleep: async () => undefined,
       wake: async () => {
@@ -108,7 +113,9 @@ function createMinimalControlHarness(options?: {
         at: new Date().toISOString(),
         dir: '/data',
       }),
-      restore: async () => undefined,
+      restore: async () => {
+        await options?.onRestore?.()
+      },
     }),
     deleteSnapshot: async () => true,
   }
@@ -136,6 +143,7 @@ function createMinimalControlHarness(options?: {
     getIdempotent: async (project, key) =>
       idempotent.get(`${project}:${key}`) ?? null,
     putIdempotent: async (project, key, entry) => {
+      await options?.onPutIdempotent?.()
       idempotent.set(`${project}:${key}`, entry)
     },
   }
@@ -171,6 +179,8 @@ function createMinimalControlHarness(options?: {
   return {
     backend,
     sandboxes,
+    inspections,
+    snapshots,
     request,
     get: (path: string) => send('GET', path),
     bootStartCount: () => bootStarts,
@@ -405,5 +415,84 @@ describe('Cloudflare control and agent edge cases', () => {
     }
     expect(err.error.code).toBe('unsupported_capability')
     expect(err.error.details?.missing).toBe('logs')
+  })
+
+  test('destroys started containers when waitForPorts fails and allows idempotent retry', async () => {
+    let failWait = true
+    const harness = createMinimalControlHarness({
+      onWaitForPorts: async () => {
+        if (failWait) throw new Error('port timed out')
+      },
+    })
+
+    const failedRes = await harness.request(
+      '/v1/sandboxes',
+      { image: 'node', ports: [{ port: 8080, audience: 'public' }] },
+      'retry-after-port-failure',
+    )
+    expect(failedRes.status).toBe(StatusCodes.INTERNAL_SERVER_ERROR)
+    expect(harness.inspections.size).toBe(0)
+    expect(harness.sandboxes.size).toBe(0)
+
+    failWait = false
+    const retriedRes = await harness.request(
+      '/v1/sandboxes',
+      { image: 'node', ports: [{ port: 8080, audience: 'public' }] },
+      'retry-after-port-failure',
+    )
+    expect(retriedRes.status).toBe(StatusCodes.CREATED)
+    expect(harness.inspections.size).toBe(1)
+    expect(harness.sandboxes.size).toBe(1)
+  })
+
+  test('destroys started containers when snapshot restore or putIdempotent fails', async () => {
+    let failRestore = true
+    const restoreHarness = createMinimalControlHarness({
+      onRestore: async () => {
+        if (failRestore) throw new Error('restore failed')
+      },
+    })
+    const donorRes = await restoreHarness.request('/v1/sandboxes', {
+      image: 'node',
+    })
+    const donor = (await donorRes.json()) as { id: string }
+    const snapRes = await restoreHarness.request(
+      `/v1/sandboxes/${donor.id}/snapshots`,
+      {},
+    )
+    const snap = (await snapRes.json()) as { id: string }
+    restoreHarness.sandboxes.delete(donor.id)
+    restoreHarness.inspections.delete(donor.id)
+
+    const failedFork = await restoreHarness.request(
+      `/v1/snapshots/${snap.id}/sandboxes`,
+      { image: 'node' },
+    )
+    expect(failedFork.status).toBe(StatusCodes.INTERNAL_SERVER_ERROR)
+    expect(restoreHarness.inspections.size).toBe(0)
+    expect(restoreHarness.sandboxes.size).toBe(0)
+
+    failRestore = false
+    const okFork = await restoreHarness.request('/v1/sandboxes', {
+      image: 'node',
+      snapshot: snap.id,
+    })
+    expect(okFork.status).toBe(StatusCodes.CREATED)
+    expect(restoreHarness.inspections.size).toBe(1)
+    expect(restoreHarness.sandboxes.size).toBe(1)
+
+    const idempHarness = createMinimalControlHarness({
+      onPutIdempotent: async () => {
+        throw new Error('sqlite write failed')
+      },
+    })
+    const failedCreate = await idempHarness.request(
+      '/v1/sandboxes',
+      { image: 'node' },
+      'cleanup-on-idemp-write-error',
+    )
+    expect(failedCreate.status).toBe(StatusCodes.INTERNAL_SERVER_ERROR)
+    expect(idempHarness.inspections.size).toBe(0)
+    expect(idempHarness.sandboxes.size).toBe(0)
   })
 })

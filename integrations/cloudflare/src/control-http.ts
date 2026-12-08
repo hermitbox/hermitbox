@@ -517,50 +517,73 @@ async function executeCreateSandbox(
   const { policy, image } = await backend.validateAsync(liveSpec)
   const resolvedImageKey = storedSpec.image ?? image.imageKey
   const shouldStart = body.start !== false
-  let state: SandboxView['state'] = shouldStart ? 'running' : 'stopped'
-  let guarantees = cloudflareGuaranteesFor(policy.hostFirewall)
-  if (shouldStart) {
-    const handle = await backend.start(liveSpec)
-    state = handle.state
-    guarantees = { ...handle.guarantees }
-  }
   const sealedSecrets = secretKeys.length
     ? await sealSecrets(options.tokenSecret, id, body.secrets ?? {})
     : undefined
-  const savedSpec: StoredSandbox['spec'] = {
-    ...storedSpec,
-    image: resolvedImageKey,
-    ...(shouldStart ? { snapshotId: undefined } : {}),
-  }
+  let state: SandboxView['state'] = shouldStart ? 'running' : 'stopped'
+  let guarantees = cloudflareGuaranteesFor(policy.hostFirewall)
+  let startedContainer = false
+  let storedSandbox = false
+  try {
+    if (shouldStart) {
+      startedContainer = true
+      const handle = await backend.start(liveSpec)
+      state = handle.state
+      guarantees = { ...handle.guarantees }
+    }
+    const savedSpec: StoredSandbox['spec'] = {
+      ...storedSpec,
+      image: resolvedImageKey,
+      ...(shouldStart ? { snapshotId: undefined } : {}),
+    }
 
-  const record: StoredSandbox = {
-    id,
-    project,
-    generation,
-    name: body.name,
-    labels: body.labels,
-    metadata: body.metadata,
-    autoDelete: body.autoDelete,
-    spec: savedSpec,
-    sealedSecrets,
-    state,
-    guarantees,
-    idle: body.idle ?? snapshot?.spec.idleSeconds,
-    ttl: body.ttl,
-    createdAt: nowIso,
-    updatedAt: nowIso,
-    expiresAt: computeExpiry(nowMs, body.ttl),
+    const record: StoredSandbox = {
+      id,
+      project,
+      generation,
+      name: body.name,
+      labels: body.labels,
+      metadata: body.metadata,
+      autoDelete: body.autoDelete,
+      spec: savedSpec,
+      sealedSecrets,
+      state,
+      guarantees,
+      idle: body.idle ?? snapshot?.spec.idleSeconds,
+      ttl: body.ttl,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      expiresAt: computeExpiry(nowMs, body.ttl),
+    }
+    storedSandbox = true
+    await store.putSandbox(record)
+    await store.syncExpirationAlarm?.()
+    const view = toView(record, origin, edgeDomain)
+    if (idempotency) {
+      await store.putIdempotent(project, idempotency.key, {
+        fingerprint: idempotency.fingerprint,
+        response: view,
+      })
+    }
+    return { status: StatusCodes.CREATED, body: view }
+  } catch (error) {
+    if (startedContainer) {
+      try {
+        await backend.destroy(id, generation)
+      } catch {
+        // Preserve original creation error on best-effort cleanup.
+      }
+    }
+    if (storedSandbox) {
+      try {
+        await store.deleteSandbox(id)
+        await store.syncExpirationAlarm?.()
+      } catch {
+        // Preserve original creation error on best-effort cleanup.
+      }
+    }
+    throw error
   }
-  await store.putSandbox(record)
-  await store.syncExpirationAlarm?.()
-  const view = toView(record, origin, edgeDomain)
-  if (idempotency) {
-    await store.putIdempotent(project, idempotency.key, {
-      fingerprint: idempotency.fingerprint,
-      response: view,
-    })
-  }
-  return { status: StatusCodes.CREATED, body: view }
 }
 
 async function requireOwnedSandbox(
@@ -752,11 +775,25 @@ export async function handleControlRequest(
       const secrets = record.sealedSecrets
         ? await unsealSecrets(options.tokenSecret, id, record.sealedSecrets)
         : undefined
-      const handle = await backend.start({
-        ...record.spec,
-        generation: nextGen,
-        secrets,
-      })
+      let handle: Awaited<ReturnType<typeof backend.start>>
+      try {
+        handle = await backend.start({
+          ...record.spec,
+          generation: nextGen,
+          secrets,
+        })
+      } catch (error) {
+        const live = await backend.inspect(id).catch(() => null)
+        if (live && live.generation > record.generation) {
+          await store.putSandbox({
+            ...record,
+            generation: live.generation,
+            state: live.state,
+            updatedAt: new Date().toISOString(),
+          })
+        }
+        throw error
+      }
       record = {
         ...record,
         generation: nextGen,
@@ -856,7 +893,21 @@ export async function handleControlRequest(
         network: body.network,
         ...(body.network === 'none' ? { egress: undefined } : {}),
       }
-      const handle = await backend.start(startSpec)
+      let handle: Awaited<ReturnType<typeof backend.start>>
+      try {
+        handle = await backend.start(startSpec)
+      } catch (error) {
+        const live = await backend.inspect(id).catch(() => null)
+        if (live && live.generation > record.generation) {
+          await store.putSandbox({
+            ...record,
+            generation: live.generation,
+            state: live.state,
+            updatedAt: new Date().toISOString(),
+          })
+        }
+        throw error
+      }
       const nextSpec: ContainerStartSpec = {
         ...startSpec,
         secrets: undefined,
