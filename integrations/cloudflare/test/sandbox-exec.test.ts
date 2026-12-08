@@ -210,7 +210,7 @@ describe('sandbox-exec fallback files and live execution', () => {
 
     const started = Date.now()
     const timed = await executeContainerCommand(container, {
-      command: ['sh', '-c', 'sleep 30'],
+      command: ['sh', '-c', 'exec sleep 30'],
       cwd: dataDir,
       timeoutSeconds: 0.2,
     })
@@ -220,7 +220,7 @@ describe('sandbox-exec fallback files and live execution', () => {
     expect(Date.now() - started).toBeLessThan(3000)
 
     const live = await spawnContainerCommand(container, {
-      command: ['sh', '-c', 'sleep 30'],
+      command: ['sh', '-c', 'exec sleep 30'],
       cwd: dataDir,
     })
     expect(live.pid).toBeGreaterThan(0)
@@ -293,9 +293,10 @@ describe('sandbox-exec fallback files and live execution', () => {
     expect(buildBootEntrypoint(['echo', 'ok'])).toEqual(['echo', 'ok'])
 
     const { dataDir, outsideDir } = await makeTempSandboxDirs()
+    const freshWorkdir = join(outsideDir, 'new-data-dir')
     const markerPath = join(outsideDir, 'nested', '.hermitbox-restored')
     const direct = buildBootEntrypoint(['sh', '-c', 'pwd'], {
-      workdir: dataDir,
+      workdir: freshWorkdir,
     })
     expect(direct).toBeDefined()
     const directProc = Bun.spawn(direct ?? [], {
@@ -303,7 +304,9 @@ describe('sandbox-exec fallback files and live execution', () => {
       stderr: 'pipe',
     })
     expect(await directProc.exited).toBe(0)
-    expect((await new Response(directProc.stdout).text()).trim()).toBe(dataDir)
+    expect((await new Response(directProc.stdout).text()).trim()).toBe(
+      freshWorkdir,
+    )
 
     const gated = buildBootEntrypoint(
       ['sh', '-c', 'printf "%s|%s" "$(pwd)" "$1"', 'arg0', 'value with spaces'],

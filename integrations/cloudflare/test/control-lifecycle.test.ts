@@ -873,4 +873,43 @@ describe('Cloudflare control and agent edge cases', () => {
     currentGen = 3
     await expect(backend.restore('sb-1', 'snap-9', 2)).rejects.toThrow(/fenced/)
   })
+
+  test('refuses dynamic port expose and unexpose with 422 when callbacks are absent', async () => {
+    const runtime = {
+      exec: async () => ({
+        code: 0,
+        stdout: '',
+        stderr: '',
+        timedOut: false,
+        killed: false,
+        durationMs: 1,
+      }),
+      files: noopFiles,
+    }
+    const postRes = await handleAgentRequest(
+      new Request('https://cf.example/_hermitbox/ports', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ port: 8080 }),
+      }),
+      runtime,
+      new ProcessRegistry(),
+    )
+    expect(postRes.status).toBe(StatusCodes.UNPROCESSABLE_ENTITY)
+    expect(
+      ((await postRes.json()) as { error: { code: string } }).error.code,
+    ).toBe('unsupported_capability')
+
+    const delRes = await handleAgentRequest(
+      new Request('https://cf.example/_hermitbox/ports/8080', {
+        method: 'DELETE',
+      }),
+      runtime,
+      new ProcessRegistry(),
+    )
+    expect(delRes.status).toBe(StatusCodes.UNPROCESSABLE_ENTITY)
+    expect(
+      ((await delRes.json()) as { error: { code: string } }).error.code,
+    ).toBe('unsupported_capability')
+  })
 })

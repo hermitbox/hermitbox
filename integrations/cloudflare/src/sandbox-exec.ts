@@ -318,11 +318,24 @@ export async function spawnContainerCommand(
             if (!timedOut && !killed) throw error
           }
         }
-        const [exitCode] = await Promise.all([
-          proc.exitCode,
-          pump('stdout', outReader),
-          pump('stderr', errReader),
-        ])
+        const outPump = pump('stdout', outReader)
+        const errPump = pump('stderr', errReader)
+        const exitCode = await proc.exitCode
+        if (killed || timedOut) {
+          let drainTimer: ReturnType<typeof setTimeout> | undefined
+          await Promise.race([
+            Promise.all([outPump, errPump]),
+            new Promise<void>((resolve) => {
+              drainTimer = setTimeout(() => {
+                cancelStreams?.()
+                resolve()
+              }, TIMEOUT_GRACE_MS)
+            }),
+          ])
+          if (drainTimer) clearTimeout(drainTimer)
+        } else {
+          await Promise.all([outPump, errPump])
+        }
         settled = true
         const finalCode =
           (killed || timedOut) && exitCode === 0
@@ -404,6 +417,15 @@ export async function spawnContainerCommand(
       if (sigNum === POSIX_SIGNALS.KILL) {
         controller.abort()
         cancelStreams?.()
+        if (!graceTimer) {
+          graceTimer = setTimeout(() => {
+            if (!settled) {
+              settled = true
+              cancelStreams?.()
+              forceResolve?.(finishTimeoutOrKill())
+            }
+          }, TIMEOUT_GRACE_MS)
+        }
       }
     },
   }
@@ -737,7 +759,7 @@ export function buildBootEntrypoint(
     args.push(waitForRestoreMarker)
   }
   if (workdir) {
-    parts.push('workdir="$1"; shift; cd "$workdir"')
+    parts.push('workdir="$1"; shift; mkdir -p "$workdir" && cd "$workdir"')
     args.push(workdir)
   }
   parts.push('exec "$@"')

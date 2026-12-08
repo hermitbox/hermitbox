@@ -524,7 +524,13 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
 
     const snapId = crypto.randomUUID()
     const proc = await container.exec(
-      ['tar', '-czf', '-', '-C', SANDBOX_DATA_DIR, '.'],
+      [
+        'sh',
+        '-c',
+        'mkdir -p "$1" && tar -czf - -C "$1" .',
+        'hermitbox-snapshot-tar',
+        SANDBOX_DATA_DIR,
+      ],
       { stdout: 'pipe', stderr: 'pipe' },
     )
     const out = await proc.output()
@@ -603,7 +609,13 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
     }
     this.assertGeneration(this.loadMeta(), generation)
     const proc = await container.exec(
-      ['tar', '-xzf', '-', '-C', SANDBOX_DATA_DIR],
+      [
+        'sh',
+        '-c',
+        'mkdir -p "$1" && tar -xzf - -C "$1"',
+        'hermitbox-restore-tar',
+        SANDBOX_DATA_DIR,
+      ],
       { stdin: tarObj.body, stdout: 'ignore', stderr: 'pipe' },
     )
     const out = await proc.output()

@@ -664,17 +664,25 @@ export async function handleAgentRequest(
     }
     if (method === 'POST' && path === '/_hermitbox/ports') {
       const body = (await request.json()) as { port: number }
-      if (!runtime.exposePort)
-        return errorJson(
-          'unsupported',
-          'Dynamic port exposure requires declared Worker ports',
-          StatusCodes.NOT_IMPLEMENTED,
+      if (!runtime.exposePort) {
+        throw new ContainerBackendError(
+          'unsupported_capability',
+          'Dynamic port exposure requires declared ports at sandbox creation on Cloudflare Containers',
+          'ports',
         )
+      }
       return Response.json(await runtime.exposePort(body.port))
     }
     const deletePort = /^\/_hermitbox\/ports\/(\d+)$/.exec(path)
     if (method === 'DELETE' && deletePort) {
-      await runtime.unexposePort?.(Number(deletePort[1]))
+      if (!runtime.unexposePort) {
+        throw new ContainerBackendError(
+          'unsupported_capability',
+          'Dynamic port unexposure is unavailable on Cloudflare Containers; declared public ports remain fixed for the sandbox lifetime',
+          'ports',
+        )
+      }
+      await runtime.unexposePort(Number(deletePort[1]))
       return new Response(null, { status: StatusCodes.NO_CONTENT })
     }
 
