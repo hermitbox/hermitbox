@@ -659,6 +659,14 @@ export async function handleControlRequest(
     return jsonError('not_found', 'No such endpoint', StatusCodes.NOT_FOUND)
   }
 
+  if (!options.apiKey) {
+    return jsonError(
+      'unauthorized',
+      'HERMITBOX_API_KEY is not configured on this Worker',
+      StatusCodes.UNAUTHORIZED,
+    )
+  }
+
   const auth = request.headers.get('authorization') ?? ''
   const token = auth.startsWith('Bearer ') ? auth.slice('Bearer '.length) : ''
   if (!token || !(await timingSafeEqualText(token, options.apiKey))) {

@@ -29,6 +29,7 @@ export interface CloudflareWorkerEnv<
   HERMITBOX_PUBLIC_ORIGIN?: string
   HERMITBOX_CONTAINER_IMAGES?: string
   HERMITBOX_INSTANCE_TYPE?: CloudflareInstanceTypeName
+  HERMITBOX_SCHEDULING_POLICY?: 'default' | 'durable_object'
 }
 
 export function tokenSecretFor<

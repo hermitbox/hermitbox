@@ -1,0 +1,50 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "hermitbox",
+  "main": "generated/worker.mjs",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "containers": [
+    {
+      "name": "hermitbox-sandbox",
+      "class_name": "HermitboxContainer",
+      "scheduling_policy": "durable_object"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "HERMITBOX_CONTROL",
+        "class_name": "HermitboxControl"
+      },
+      {
+        "name": "HERMITBOX_CONTAINER",
+        "class_name": "HermitboxContainer"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["HermitboxControl", "HermitboxContainer"]
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "SNAPSHOTS",
+      "bucket_name": "hermitbox-snapshots"
+    }
+  ],
+  "vars": {
+    "HERMITBOX_PROJECT": "default",
+    "HERMITBOX_SCHEDULING_POLICY": "durable_object",
+    "HERMITBOX_CONTAINER_IMAGES": "{\"default\":\"cloudflare/debian-trixie\"}"
+  },
+  "secrets": {
+    "required": ["HERMITBOX_API_KEY"]
+  },
+  "observability": {
+    "enabled": true
+  }
+}

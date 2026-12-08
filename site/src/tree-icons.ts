@@ -157,6 +157,7 @@ export const pageIcons: Record<string, TreeIcon> = {
   'integrations/rivet-harness': 'rivet',
   'integrations/agentos': 'rivet',
   hosting: 'pin',
+  'hosting/cloudflare': 'cloud',
   'hosting/railway': 'railway',
   'hosting/render': 'render',
   'hosting/fly': 'fly',

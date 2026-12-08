@@ -3,8 +3,15 @@
  * have no offline validator; account-required checks are reported separately in hosting.md. */
 import { createHash } from 'node:crypto'
 import { appendFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, join } from 'node:path'
+import Ajv from 'ajv'
 import Ajv2020 from 'ajv/dist/2020.js'
 import addFormats from 'ajv-formats'
+
+const cloudflareRequire = createRequire(
+  new URL('../../integrations/cloudflare/package.json', import.meta.url),
+)
 
 const response = await fetch('https://render.com/schema/render.yaml.json')
 if (!response.ok) throw new Error('Render schema unavailable')
@@ -17,6 +24,25 @@ if (!validate(Bun.YAML.parse(await Bun.file('render.yaml').text())))
     `Render Blueprint invalid: ${JSON.stringify(validate.errors)}`,
   )
 console.log('Render owner schema: pass')
+const wranglerSchema = JSON.parse(
+  await Bun.file(
+    join(
+      dirname(cloudflareRequire.resolve('wrangler/package.json')),
+      'config-schema.json',
+    ),
+  ).text(),
+)
+const wranglerAjv = new Ajv({ strict: false, allErrors: true })
+addFormats(wranglerAjv)
+const validateWrangler = wranglerAjv.compile(wranglerSchema)
+const wranglerConfig = Bun.JSON5.parse(
+  await Bun.file('deploy/platforms/cloudflare/wrangler.jsonc').text(),
+)
+if (!validateWrangler(wranglerConfig))
+  throw new Error(
+    `Cloudflare Wrangler config invalid: ${JSON.stringify(validateWrangler.errors)}`,
+  )
+console.log('Cloudflare Wrangler schema: pass')
 Bun.TOML.parse(await Bun.file('deploy/platforms/fly/fly.toml').text())
 const compose = Bun.spawnSync(
   [
@@ -48,7 +74,7 @@ const cloud = Bun.spawnSync(
   { stdout: 'inherit', stderr: 'inherit' },
 )
 if (cloud.exitCode) throw new Error('cloud-init schema invalid')
-const summary = `Render owner schema SHA-256 ${createHash('sha256').update(schema).digest('hex')}: pass; Fly TOML syntax: pass (remote validator not run); Coolify Docker Compose: pass; cloud-init schema: pass. Dashboard-only Railway/Koyeb and unsupported App Platform: no validator run.\n`
+const summary = `Render owner schema SHA-256 ${createHash('sha256').update(schema).digest('hex')}: pass; Cloudflare Wrangler schema: pass; Fly TOML syntax: pass (remote validator not run); Coolify Docker Compose: pass; cloud-init schema: pass. Dashboard-only Railway/Koyeb and unsupported App Platform: no validator run.\n`
 console.log(summary)
 if (process.env.GITHUB_STEP_SUMMARY)
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary)

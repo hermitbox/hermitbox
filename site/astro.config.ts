@@ -142,6 +142,7 @@ const sidebar = [
     label: 'Hosting',
     items: [
       { label: 'Choose where', link: '/hosting/' },
+      { label: 'Cloudflare', link: '/hosting/cloudflare/' },
       { label: 'Railway', link: '/hosting/railway/' },
       { label: 'Render', link: '/hosting/render/' },
       { label: 'Fly.io', link: '/hosting/fly/' },

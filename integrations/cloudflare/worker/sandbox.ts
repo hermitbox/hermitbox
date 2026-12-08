@@ -52,7 +52,11 @@ import {
   spawnContainerCommand,
 } from '../src/sandbox-exec.ts'
 import { sealSecrets, unsealSecrets } from '../src/tokens.ts'
-import { type CloudflareWorkerEnv, tokenSecretFor } from './env.ts'
+import {
+  type CloudflareWorkerEnv,
+  type DirectoryBackupGatewayBinding,
+  tokenSecretFor,
+} from './env.ts'
 
 type PersistedContainerMeta = {
   id: string
@@ -66,6 +70,11 @@ type PersistedContainerMeta = {
 const DEFAULT_AGENT_PORT = 8080
 const INACTIVITY_BACKSTOP_SECONDS = 30
 const SNAPSHOT_PREFIX = 'snapshots/'
+/** RFC 6455 section 7.4.1 WebSocket close status codes. */
+const WS_NORMAL_CLOSURE = 1000
+const WS_NO_STATUS = 1005
+const WS_ABNORMAL_CLOSURE = 1006
+const WS_INTERNAL_ERROR = 1011
 
 function baseName(path: string): string {
   const parts = path.split('/').filter(Boolean)
@@ -169,6 +178,7 @@ async function captureSnapshotArchive(
   container: NonNullable<Container['ctx']['container']>,
   env: CloudflareWorkerEnv,
   sandboxId: string,
+  gatewayOverride?: DirectoryBackupGatewayBinding,
 ): Promise<ContainerSnapshotRecord> {
   const bucket = env.SNAPSHOTS
   if (!bucket) {
@@ -178,13 +188,13 @@ async function captureSnapshotArchive(
       'SNAPSHOTS',
     )
   }
-  if (env.DIRECTORY_BACKUP_GATEWAY) {
+  const gateway = gatewayOverride ?? env.DIRECTORY_BACKUP_GATEWAY
+  if (gateway) {
     try {
-      const backup = new DirectoryBackup(
-        container,
-        env.DIRECTORY_BACKUP_GATEWAY,
-        { binding: 'SNAPSHOTS', prefix: SNAPSHOT_PREFIX },
-      )
+      const backup = new DirectoryBackup(container, gateway, {
+        binding: 'SNAPSHOTS',
+        prefix: SNAPSHOT_PREFIX,
+      })
       const record = await backup.backup({ dir: SANDBOX_DATA_DIR })
       await bucket.put(
         `${SNAPSHOT_PREFIX}records/${record.id}.json`,
@@ -348,6 +358,27 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
     return meta
   }
 
+  private isDurableObjectPolicy(): boolean {
+    return (
+      this.env.HERMITBOX_SCHEDULING_POLICY === 'durable_object' ||
+      Boolean(
+        this.ctx.container &&
+          Object.keys(this.ctx.container.images ?? {}).length > 0,
+      )
+    )
+  }
+
+  private backupGateway(): DirectoryBackupGatewayBinding | undefined {
+    return (
+      this.env.DIRECTORY_BACKUP_GATEWAY ??
+      (
+        this.ctx as unknown as {
+          exports?: { DirectoryBackupGateway?: DirectoryBackupGatewayBinding }
+        }
+      ).exports?.DirectoryBackupGateway
+    )
+  }
+
   async declaredImages(): Promise<Record<string, string>> {
     const raw = this.ctx.container?.images
     return raw ? { ...raw } : {}
@@ -356,11 +387,7 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
   async configuredInstanceType(): Promise<
     CloudflareInstanceTypeName | undefined
   > {
-    const hasMultiImages = Boolean(
-      this.ctx.container &&
-        Object.keys(this.ctx.container.images ?? {}).length > 0,
-    )
-    if (hasMultiImages) return undefined
+    if (this.isDurableObjectPolicy()) return undefined
     return parseCloudflareInstanceType(this.env.HERMITBOX_INSTANCE_TYPE)
   }
 
@@ -407,11 +434,8 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
       )
     }
 
-    const hasMultiImages = Boolean(
-      this.ctx.container &&
-        Object.keys(this.ctx.container.images ?? {}).length > 0,
-    )
-    if (!hasMultiImages) {
+    const durableObjectPolicy = this.isDurableObjectPolicy()
+    if (!durableObjectPolicy) {
       assertCloudflareInstanceFits(
         config.instanceType,
         parseCloudflareInstanceType(this.env.HERMITBOX_INSTANCE_TYPE),
@@ -483,7 +507,7 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
     this.saveMeta(meta)
 
     try {
-      if (hasMultiImages && this.ctx.container) {
+      if (durableObjectPolicy && this.ctx.container) {
         this.ctx.container.start({
           image: config.image,
           instance: config.instanceType,
@@ -748,7 +772,12 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
   }
 
   async snapshotData(sandboxId: string): Promise<ContainerSnapshotRecord> {
-    return captureSnapshotArchive(this.requireContainer(), this.env, sandboxId)
+    return captureSnapshotArchive(
+      this.requireContainer(),
+      this.env,
+      sandboxId,
+      this.backupGateway(),
+    )
   }
 
   async restoreData(snapshotId: string, generation?: number): Promise<void> {
@@ -765,14 +794,14 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
     const metaObj = await bucket.get(
       `${SNAPSHOT_PREFIX}records/${snapshotId}.json`,
     )
-    if (metaObj && this.env.DIRECTORY_BACKUP_GATEWAY) {
+    const gateway = this.backupGateway()
+    if (metaObj && gateway) {
       const record = (await metaObj.json()) as DirectoryBackupRecord
       this.assertGeneration(this.loadMeta(), generation)
-      const backup = new DirectoryBackup(
-        container,
-        this.env.DIRECTORY_BACKUP_GATEWAY,
-        { binding: 'SNAPSHOTS', prefix: SNAPSHOT_PREFIX },
-      )
+      const backup = new DirectoryBackup(container, gateway, {
+        binding: 'SNAPSHOTS',
+        prefix: SNAPSHOT_PREFIX,
+      })
       await backup.restore(record, { dir: SANDBOX_DATA_DIR })
       this.assertGeneration(this.loadMeta(), generation)
       await signalContainerRestoreReady(container)
@@ -819,6 +848,77 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
       },
       { status: StatusCodes.SERVICE_UNAVAILABLE },
     )
+  }
+
+  private async forwardViaTcpPort(
+    port: number,
+    request: Request,
+  ): Promise<Response> {
+    const tcpPort = this.requireContainer().getTcpPort(port)
+    const targetUrl = request.url.replace(/^https:/i, 'http:')
+    const res = await tcpPort.fetch(targetUrl, request)
+    if (!res.webSocket) return res
+    const containerWs = res.webSocket
+    const pair = new WebSocketPair()
+    const client = pair[0]
+    const server = pair[1]
+    containerWs.accept()
+    server.accept()
+    server.addEventListener('message', async (event) => {
+      this.renewActivityTimeout()
+      try {
+        const data =
+          event.data instanceof Blob
+            ? await event.data.arrayBuffer()
+            : event.data
+        containerWs.send(data)
+      } catch {
+        server.close(
+          WS_INTERNAL_ERROR,
+          'Failed to forward message to container',
+        )
+      }
+    })
+    containerWs.addEventListener('message', async (event) => {
+      this.renewActivityTimeout()
+      try {
+        const data =
+          event.data instanceof Blob
+            ? await event.data.arrayBuffer()
+            : event.data
+        server.send(data)
+      } catch {
+        containerWs.close(
+          WS_INTERNAL_ERROR,
+          'Failed to forward message to client',
+        )
+      }
+    })
+    server.addEventListener('close', (event) => {
+      const code =
+        event.code === WS_NO_STATUS || event.code === WS_ABNORMAL_CLOSURE
+          ? WS_NORMAL_CLOSURE
+          : event.code
+      containerWs.close(code, event.reason)
+    })
+    containerWs.addEventListener('close', (event) => {
+      const code =
+        event.code === WS_NO_STATUS || event.code === WS_ABNORMAL_CLOSURE
+          ? WS_NORMAL_CLOSURE
+          : event.code
+      server.close(code, event.reason)
+    })
+    server.addEventListener('error', () => {
+      containerWs.close(WS_INTERNAL_ERROR, 'Client WebSocket error')
+    })
+    containerWs.addEventListener('error', () => {
+      server.close(WS_INTERNAL_ERROR, 'Container WebSocket error')
+    })
+    return new Response(null, {
+      status: res.status,
+      webSocket: client,
+      headers: res.headers,
+    })
   }
 
   async forwardPort(port: number, request: Request): Promise<Response> {
@@ -869,6 +969,9 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
       return this.serviceUnavailable('Sandbox is not running')
     }
     this.renewActivityTimeout()
+    if (this.isDurableObjectPolicy()) {
+      return this.forwardViaTcpPort(port, request)
+    }
     return this.containerFetch(request, port)
   }
 
