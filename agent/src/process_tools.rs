@@ -290,8 +290,17 @@ impl Tools {
 }
 
 impl Tools {
+    /// The running browser, if any. One whose process has exited is dropped here, so the next
+    /// request launches another instead of reaching a dead socket.
     pub fn active_browser(&self) -> Option<Arc<Browser>> {
-        self.browser.read().unwrap().clone()
+        let mut slot = self.browser.write().unwrap();
+        if slot
+            .as_ref()
+            .is_some_and(|browser| browser.exited().unwrap_or(true))
+        {
+            *slot = None;
+        }
+        slot.clone()
     }
     pub async fn browser(&self, scratch: &std::path::Path) -> Result<Arc<Browser>, Failure> {
         self.supported()?;
@@ -353,8 +362,16 @@ impl Tools {
 }
 
 impl Tools {
+    /// The running desktop, if any, dropped like a browser once its process has exited.
     pub fn active_desktop(&self) -> Option<Arc<Desktop>> {
-        self.desktop.read().unwrap().clone()
+        let mut slot = self.desktop.write().unwrap();
+        if slot
+            .as_ref()
+            .is_some_and(|desktop| desktop.exited().unwrap_or(true))
+        {
+            *slot = None;
+        }
+        slot.clone()
     }
     pub async fn desktop(&self, scratch: &std::path::Path) -> Result<Arc<Desktop>, Failure> {
         self.supported()?;
@@ -562,5 +579,85 @@ mod retirement_tests {
             tools.supported().is_err(),
             "admission stays closed after shutdown"
         );
+    }
+
+    fn idle_tools() -> Tools {
+        let (requests, _receive) = mpsc::channel(1);
+        Tools {
+            policy: Policy {
+                cache: PathBuf::new(),
+                downloads: PathBuf::new(),
+                scratch: PathBuf::new(),
+                artifact: None,
+                unavailable: None,
+                browser_on: false,
+                desktop_on: None,
+                desktop_unavailable: None,
+            },
+            requests,
+            stopping: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            worker: std::sync::Mutex::new(None),
+            browser_transition: Mutex::new(()),
+            browser: RwLock::default(),
+            desktop_transition: Mutex::new(()),
+            desktop: RwLock::default(),
+            ssh: RwLock::default(),
+            transition: Mutex::new(()),
+            root: RwLock::default(),
+        }
+    }
+
+    #[test]
+    fn an_exited_browser_or_desktop_is_dropped_not_handed_out() {
+        let tools = idle_tools();
+        let running = std::process::Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .unwrap();
+        let pid = running.id();
+        *tools.browser.write().unwrap() = Some(Arc::new(Browser::new(
+            browser::Launch {
+                scratch: PathBuf::new(),
+                address: "live".into(),
+                private_token: "token".into(),
+            },
+            running,
+        )));
+        assert!(tools.active_browser().is_some(), "a running browser stays");
+        assert!(
+            std::process::Command::new("kill")
+                .args(["-KILL", &pid.to_string()])
+                .status()
+                .unwrap()
+                .success()
+        );
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while tools.active_browser().is_some() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the killed browser stayed"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(tools.browser.read().unwrap().is_none());
+
+        *tools.desktop.write().unwrap() = Some(Arc::new(Desktop::new(
+            desktop::Launch {
+                scratch: PathBuf::new(),
+                address: "gone".into(),
+                private_token: "token".into(),
+                application_url: None,
+            },
+            std::process::Command::new("true").spawn().unwrap(),
+        )));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while tools.active_desktop().is_some() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the exited desktop stayed"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(tools.desktop.read().unwrap().is_none());
     }
 }
