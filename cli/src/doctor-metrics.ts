@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Read the same direct, current measurements used by the bundled alert rules. */
 import { SDK_DEFAULTS } from '../../control/src/sdk-defaults.ts'
+import { operatorAccess } from './operator-access.ts'
 
 type Signals = {
   reconciliationIssues?: number
@@ -80,18 +81,11 @@ export async function doctorMetrics(args: string[]) {
     throw new Error(
       'Usage: hermitbox doctor [--fleet | --metrics <url>] [--json]',
     )
-  const token = fleet ? process.env.HERMITBOX_OPERATOR_TOKEN : undefined
-  if (fleet && !token)
-    throw new Error(
-      'Set HERMITBOX_OPERATOR_TOKEN to read the private control listener',
-    )
-  const url = fleet
-    ? new URL(
-        '/metrics',
-        process.env.HERMITBOX_OPERATOR_API ?? 'http://127.0.0.1:8081',
-      )
+  const operator = fleet ? operatorAccess() : undefined
+  const url = operator
+    ? new URL('/metrics', operator.base)
     : new URL(options[1]!)
-  const signals = await read(url, token)
+  const signals = await read(url, operator?.token)
   const findings: string[] = []
   if (
     !Object.keys(signals).length ||

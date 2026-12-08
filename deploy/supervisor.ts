@@ -128,7 +128,12 @@ async function serve() {
           bundle: process.env.HERMITBOX_BUNDLE_DIR,
           state: root,
           ready,
-          ...(ready ? { controlPort: layout.ports.control } : {}),
+          ...(ready
+            ? {
+                controlPort: layout.ports.control,
+                operatorPort: layout.ports.operator,
+              }
+            : {}),
           processLimits,
         }),
         true,

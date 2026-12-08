@@ -26,7 +26,9 @@ API behind each command is in the [public API reference](api.md), which also sum
   credentials `hermitbox up` saved in `~/.config/hermitbox/client.json` (under `sudo`, in the
   home of the account that ran it, never root's). See
   [Environment variables](#environment-variables).
-- Operator commands (`node`, `key`, `project` and `doctor --fleet`) need `HERMITBOX_OPERATOR_TOKEN`.
+- Operator commands (`node`, `key`, `project` and `doctor --fleet`) need `HERMITBOX_OPERATOR_TOKEN`,
+  except as the user whose `hermitbox up` (user or container preset) is running, where they find
+  its operator API and token themselves.
 - A `<duration>` is a number of seconds (`90`) or a number followed by `s`, `m`, `h` or `d`
   (`10m`, `2h`).
 - A `<json>` value is one JSON object, quoted for your shell: `--labels '{"team":"web"}'`.
@@ -749,7 +751,8 @@ hermitbox node cancel-acquisition <acquisition-id>
 | `shapes`, `acquire` | List a provider's machine shapes in a region, or acquire one |
 | `acquisition`, `cancel-acquisition` | Read or cancel an acquisition |
 
-Every verb but `join` needs `HERMITBOX_OPERATOR_TOKEN`. See [operate](../guides/operate.md) and
+Every verb but `join` needs `HERMITBOX_OPERATOR_TOKEN`, except as the user whose `hermitbox up` is
+running. See [operate](../guides/operate.md) and
 [machine providers](../guides/add-machines.md).
 
 ```sh
@@ -841,8 +844,8 @@ hermitbox config key
 | `HERMITBOX_API_KEY` | The saved key for that URL | The same commands. It overrides the saved key. |
 | `HERMITBOX_CONFIG` | `$XDG_CONFIG_HOME/hermitbox/client.json`, else `~/.config/hermitbox/client.json` | The one credentials file to read |
 | `HERMITBOX_HTTP_DIAGNOSTICS` | Off | Set to `1` to print each API request's phase and status as JSON on stderr, without URLs, headers or bodies |
-| `HERMITBOX_OPERATOR_API` | `http://127.0.0.1:8081` | `node`, `key`, `project` and `doctor --fleet` |
-| `HERMITBOX_OPERATOR_TOKEN` | None | The same commands |
+| `HERMITBOX_OPERATOR_API` | Your running user or container installation's operator API, else `http://127.0.0.1:8081` | `node`, `key`, `project` and `doctor --fleet` |
+| `HERMITBOX_OPERATOR_TOKEN` | Your running user or container installation's operator token, else none | The same commands |
 | `HERMITBOX_OPERATOR` | `cli` | `node`: the name recorded as the operator |
 | `HERMITBOX_JOIN_TOKEN` | None | `node join` and `up --preset node` |
 | `HERMITBOX_NODE_ALLOW_IMAGES` | None | `up --preset node`: comma-separated image prefixes or digests |
