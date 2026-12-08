@@ -18,6 +18,12 @@ import (
 	"time"
 )
 
+// An allowed request reaches a public host, whose answer can take longer than a local refusal.
+const (
+	publicRequestTimeout  = 5 * time.Second
+	publicRequestAttempts = 3
+)
+
 type productionFixture struct {
 	Unrestricted bool   `json:"unrestricted"`
 	Hostname     string `json:"hostname"`
@@ -53,12 +59,20 @@ func productionPolicy(path string) error {
 	}
 	transport := &http.Transport{Proxy: nil, DisableKeepAlives: true, TLSClientConfig: &tls.Config{RootCAs: roots}}
 	defer transport.CloseIdleConnections()
-	client := &http.Client{Transport: transport, Timeout: requestTimeout,
+	// The allowed name is a real public host, so its requests get a public network's deadline and
+	// a retry when the connection fails. A refusal below is local and keeps requestTimeout.
+	client := &http.Client{Transport: transport, Timeout: publicRequestTimeout,
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
 	for _, scheme := range []string{"http", "https"} {
-		response, err := client.Get(scheme + "://" + fixture.Hostname + "/")
+		var response *http.Response
+		for attempt := 1; ; attempt++ {
+			response, err = client.Get(scheme + "://" + fixture.Hostname + "/")
+			if err == nil || attempt == publicRequestAttempts {
+				break
+			}
+		}
 		if err != nil {
-			return fmt.Errorf("Allowed %s request: %w", scheme, err)
+			return fmt.Errorf("Allowed %s request after %d attempts: %w", scheme, publicRequestAttempts, err)
 		}
 		body, readErr := io.ReadAll(io.LimitReader(response.Body, 64*1024))
 		response.Body.Close()

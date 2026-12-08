@@ -15,6 +15,7 @@
 //! - `logs.rs`: bounded, safe entrypoint log replay and following.
 //! - `termination.rs`: stable tree freezing and orphan retirement.
 //! - `namespaces.rs`: the namespaced mode's helper, its arguments and its probe.
+//! - `unix_sockets.rs`: which Unix-socket isolation the host gives, scoped, masked or none.
 //! - `resources.rs`: each sandbox's kernel-enforced memory, CPU and process limits, sleep's freezer.
 //! - `network.rs`: each sandbox's cgroup, kernel network policy and hostname gateways.
 //! - `network_tests.rs`: runtime-owned network adoption, retirement and launch checkpoint regressions.
@@ -39,6 +40,7 @@ mod observe;
 mod power;
 pub(crate) mod resources;
 mod termination;
+pub mod unix_sockets;
 use super::*;
 use crate::config::ProcessConfig;
 use async_trait::async_trait;

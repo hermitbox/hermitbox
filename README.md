@@ -186,7 +186,8 @@ Git, shells, webhooks and events too. See [native tools](docs/guides/browser-and
 ## Lifecycle
 
 Every sandbox moves through six states. Sleep stops a box's compute and keeps its files, and the
-next command wakes it in [28 ms at p50](docs/reference/tiers.md#paired-budget-checks).
+next command wakes it and has its answer in
+[91 ms at p50](docs/reference/speed.md#waiting-for-a-sandbox).
 
 <p align="center">
   <picture>

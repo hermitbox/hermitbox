@@ -94,3 +94,55 @@ print('protected')
     );
     assert_eq!(output.stdout, b"protected\n");
 }
+
+/// What each socket path said to a guest's connect(2): `connected`, `refused` or `absent`.
+const CONNECT: &str = "import socket,sys\nfor path in sys.argv[1:]:\n  s=socket.socket(socket.AF_UNIX)\n  try: s.connect(path); print('connected')\n  except PermissionError: print('refused')\n  except FileNotFoundError: print('absent')";
+
+#[test]
+fn a_host_unix_socket_is_refused_exactly_where_the_kernel_scopes_connect() {
+    let data = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let own = data.path().join("own.sock");
+    let host = outside.path().join("host.sock");
+    let _own = std::os::unix::net::UnixListener::bind(&own).unwrap();
+    let _host = std::os::unix::net::UnixListener::bind(&host).unwrap();
+    let policy = Policy {
+        tools: None,
+        require_ipc_scope: None,
+        private_tmp: None,
+        data: data.path().to_path_buf(),
+        memory_bytes: 512 * 1024 * 1024,
+        address_space_bytes: 64 * 1024 * 1024 * 1024,
+        open_files: 256,
+        processes: 4096,
+        cpu_seconds: 60,
+        nice: 1,
+        network_off: false,
+    };
+    let output = Command::new(env!("CARGO_BIN_EXE_hermitbox-agent"))
+        .args(["restricted", "/usr/bin/python3", "-c", CONNECT])
+        .args([&own, &host])
+        .current_dir(data.path())
+        .env(POLICY_ENV, serde_json::to_string(&policy).unwrap())
+        .output()
+        .unwrap();
+    if !hermitbox_agent::process_capabilities::probe().filesystem {
+        assert!(!output.status.success());
+        return;
+    }
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    // Below Landlock ABI 9 the plain mode can't refuse it, and the host says so (`none`).
+    let host_answer = if hermitbox_agent::process_capabilities::unix_socket_scope() {
+        "refused"
+    } else {
+        "connected"
+    };
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        format!("connected\n{host_answer}\n")
+    );
+}

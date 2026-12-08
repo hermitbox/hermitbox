@@ -69,15 +69,20 @@ Control places a CPU ceiling only on a tier announcing `cpu-limit`, and a deploy
 | When | The probe could not start the installation's helper in user namespaces | `process-namespaces` is on in `hermitbox doctor` |
 | PIDs | One host PID view; Landlock keeps other sandboxes' `/proc` unreadable | PID 1 of its own PID namespace; other sandboxes' processes don't exist there (`private-pids`) |
 | `/tmp` | Not granted; `TMPDIR` is the data directory's `.tmp` | A private `/tmp` of its own, granted to it alone, holding at most the node's `/tmp` size (`tmp_size_mb`) and never more than the sandbox's memory |
+| The host's tree | All of it, under Landlock | Only what Landlock reads from (`/usr`, `/bin`, `/sbin`, `/lib`, `/lib64`, `/etc`) and `/sys`; every other top-level directory, `/run`, `/var` and `/home` among them, is an empty tmpfs, with the sandbox's own directories bound back ([Unix sockets](#unix-sockets)) |
 | IPC | The host's | Its own IPC namespace |
 | `network: none` | A seccomp and Landlock filter in the shared network | Also an empty network namespace of its own (`private-network`) |
 | Landlock, seccomp, limits | As below | The same, installed inside the namespaces |
 
 The namespaced mode runs the installation's unmodified bubblewrap 0.13.1 (`namespaces/bin/bwrap`
 beside the agent, LGPL-2.1-or-later, never setuid). It runs it as
-`--unshare-user --unshare-pid --unshare-ipc --as-pid-1 --cap-drop ALL`, with the host's view bound
-whole and only `/proc`, `/dev` and `/tmp` new. `network: none` adds `--unshare-net`, and the node
-binds the supervisor's listeners in the host's network and passes them in.
+`--unshare-user --unshare-pid --unshare-ipc --as-pid-1 --cap-drop ALL`. It binds the host's tree,
+makes `/proc`, `/dev` and `/tmp` new, and puts an empty tmpfs over each top-level directory the
+sandbox's policy reads nothing from. It then binds back read-only the directory holding
+`/etc/resolv.conf`'s target where that lies under one, so name lookups follow the host's resolver,
+and binds the sandbox's data, its agent and its tool directory. `network: none` adds
+`--unshare-net`, and the node binds the supervisor's listeners in the host's network and passes
+them in.
 
 The probe is that same launch, run once per agent executable. A namespaced launch whose helper
 fails is refused, never started plain. Each sandbox reports what it started with: `private-pids`
@@ -144,6 +149,35 @@ read access to the rest of `/etc`; private service credentials remain outside th
 
 The memory sampler is a dedicated trusted thread created before filesystem restriction;
 it never executes requests. Untrusted commands inherit the restriction.
+
+### Unix sockets
+
+Landlock before ABI 9 doesn't govern `connect(2)` to a pathname Unix socket. Without more, a
+process sandbox could use any socket its user can open: on an ordinary user's install, that
+user's session bus and service manager under `/run/user/<uid>`, and Docker's socket when the user
+is in the `docker` group. What a host gives, from strongest:
+
+| Isolation | Where | A sandbox can connect to |
+| --- | --- | --- |
+| `scoped` | The kernel has Landlock ABI 9 | Only sockets below its own data, tool and private `/tmp` directories. Landlock refuses every other one, whatever the socket file's owner and mode allow |
+| `masked` | Below ABI 9, in the namespaced mode | Its own sockets, and any below `/usr`, `/etc` and the other directories its policy reads. The host's `/run`, `/var` and home directories aren't in its mount namespace |
+| `none` | Below ABI 9, in the plain mode | Every socket its user can open |
+
+The node announces the one it gives as the feature `process-unix-sockets-scoped`,
+`process-unix-sockets-masked` or `process-unix-sockets-none`. `hermitbox doctor` shows it as
+`process-unix-sockets`, with why and what turns on more. Where it is `none` and `hermitboxd` runs
+as an ordinary user, the doctor names each socket that controls the host this user can open,
+such as Docker's, LXD's, Incus's or libvirt's.
+
+An ordinary user's sandboxes keep that user's supplementary groups. Only root can drop them, and
+the namespaced mode's user namespace hides them without removing them: the kernel still grants
+the groups' access. So on `none`, a member of `docker` or `lxd` gives every sandbox control of the
+host. Take the user out of those groups, use a host where the namespaced mode starts, or run
+`hermitboxd` as root: its sandboxes then run as pool users with no supplementary groups, and reach
+only the sockets every local user can.
+
+A create that must not act as the installing user requires `separate-users`. Placement refuses it
+on a node whose sandboxes share that user, naming the guarantee.
 
 ### System calls and signals
 
@@ -246,7 +280,8 @@ requires booting them again from retained data.
 
 The kernel is the host container's kernel. A kernel escape from one process is an escape
 from that container. Separate UIDs improve access control. Shared UID mode also shares
-per-UID resource limits, and permits signaling other sandboxes or same-user services.
+per-UID resource limits and the user's groups, permits signaling other sandboxes or same-user
+services, and reaches that user's Unix sockets as [Unix sockets](#unix-sockets) says.
 
 Use shared UID mode only for mutually trusted workloads. Its supervisor guard protects its own
 agent but does not create a separate user identity. The network trust requirement above also

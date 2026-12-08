@@ -144,6 +144,40 @@ fn namespace(pid: u32, kind: &str) -> PathBuf {
     std::fs::read_link(format!("/proc/{pid}/ns/{kind}")).unwrap()
 }
 
+/// A socket the host keeps under /var, as its services do under /run and its users under /home:
+/// a namespaced sandbox's mount namespace doesn't hold it, a plain one's does, and the node
+/// announces which.
+async fn host_socket(m: &Arc<Manager>, namespaced: bool) {
+    let features = m.features();
+    let sockets = hermitboxd::runtime::process::unix_sockets::UnixSockets::here(namespaced);
+    assert!(
+        features.iter().any(|f| f == sockets.feature()),
+        "{features:?}"
+    );
+    let host = tempfile::Builder::new()
+        .prefix("hermitbox-socket-")
+        .tempdir_in("/var/tmp")
+        .unwrap();
+    {
+        // Visible to a root node's pool users too, so only the mount namespace decides.
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(host.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let socket = host.path().join("host.sock");
+    let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    assert_eq!(
+        run(
+            m,
+            "a",
+            &format!("test -S {} && echo there || echo absent", socket.display())
+        )
+        .await
+        .trim(),
+        if namespaced { "absent" } else { "there" },
+        "a host socket from a"
+    );
+}
+
 #[tokio::test]
 #[ignore = "needs Landlock, the built agent and the staged helper; CI runs it in both modes"]
 async fn process_sandboxes_get_namespaces_exactly_where_the_host_proves_them() {
@@ -224,6 +258,7 @@ async fn process_sandboxes_get_namespaces_exactly_where_the_host_proves_them() {
     .unwrap();
     start(&m, &config.state_dir, "a").await;
     start(&m, &config.state_dir, "b").await;
+    host_socket(&m, namespaced).await;
     let (a, b) = (m.view(&id("a")).unwrap(), m.view(&id("b")).unwrap());
     assert_eq!(a.guarantees[&Guarantee::PrivatePids], namespaced);
     assert!(

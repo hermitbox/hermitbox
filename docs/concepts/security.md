@@ -86,8 +86,12 @@ Control or its certificate authority can pass a signature on, but can't make one
 
 - **Process sandboxes share the host's kernel.** A kernel escape from one escapes its host or
   enclosing container. In the plain mode it has no PID, mount or network namespace.
-- **An ordinary user's process sandboxes share that user.** They share per-user limits and can
-  signal each other. Use them for work you trust, or require `separate-users`.
+- **An ordinary user's process sandboxes share that user.** They share per-user limits and its
+  groups, and can signal each other. Below Landlock ABI 9, a sandbox outside the namespaced mode
+  can use any Unix socket that user can, Docker's included for a member of `docker`;
+  `hermitbox doctor` says which isolation the host gives
+  ([Unix sockets](../reference/process-tier.md#unix-sockets)). Use them for work you trust, or
+  require `separate-users`.
 - **Without delegated cgroups,** process memory is a sampled budget, not a hard cap.
 - **Wasm sandboxes share one sidecar,** with no per-sandbox CPU rate.
 - **Containers share the host's kernel,** and Podman has no host firewall.

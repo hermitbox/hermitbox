@@ -257,6 +257,7 @@ impl ProcessRuntime {
         let tmp = super::namespaces::tmp_bytes(spec.tmp_size_mb, spec.memory_bytes);
         command
             .args(super::namespaces::arguments(
+                &hermitbox_agent::process_namespaces::HostView::here(),
                 &spec.data_dir,
                 mode.private_network,
                 tmp,

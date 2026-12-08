@@ -22,6 +22,7 @@ import { type NodeClient, NodeRefused } from './node-client.ts'
 import { ensureProject, type ProjectAdmission } from './project-admission.ts'
 import { type ProjectSpec, unitsFor } from './project-model.ts'
 import { getNode } from './registry.ts'
+import { RouteChanges } from './route-changes.ts'
 import type { FleetRuntime } from './runtime-engine.ts'
 import {
   type ProgressSink,
@@ -285,6 +286,8 @@ interface MakeOptions {
 }
 
 export class Sandboxes {
+  /** Wakes the edge asks this instance holds when a state or handle changes. */
+  readonly routeChanges = new RouteChanges()
   afterRunning?: (id: string, project: string) => Promise<unknown>
   projects?: ProjectAdmission
   placement?: {
@@ -430,6 +433,7 @@ export class Sandboxes {
         await this.db.execute(
           sql`UPDATE sandboxes SET route_listed_version = CASE WHEN handle IS DISTINCT FROM ${handle} THEN NULL ELSE route_listed_version END, handle = ${handle}, updated_at = now() WHERE id = ${id}`,
         )
+        this.routeChanges.changed()
       },
     }
   }
@@ -442,6 +446,7 @@ export class Sandboxes {
       this.db,
       sql`UPDATE sandboxes SET route_listed_version = CASE WHEN state <> ${state} THEN NULL ELSE route_listed_version END, state = ${state}, updated_at = now(), activity_at = CASE WHEN ${activity} THEN now() ELSE activity_at END WHERE id = ${id} RETURNING project,COALESCE((spec->>'fuseMounts')::boolean,false) AS mounted`,
     )
+    this.routeChanges.changed()
     if (state === 'running' && changed?.mounted)
       await this.afterRunning?.(id, changed.project)
     await event(this.db, `sandbox.${state}`, { workload: id })

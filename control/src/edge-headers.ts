@@ -21,6 +21,12 @@ export const HTTP_ONLY_FEATURE = 'http-only'
 export const AGENT_ROUTE_PORT = '_hermitbox'
 export const ROUTES_VERSION_HEADER = 'x-routes-version'
 export const ROUTES_HELD_HEADER = 'x-routes-held'
+/**
+ * Milliseconds the control plane may hold an ask whose list the edge already has, answering at
+ * once when the list changes. The control plane says back the wait it kept, and an edge that sees
+ * it asks again at once; one that doesn't keeps asking once a second.
+ */
+export const ROUTES_WAIT_HEADER = 'x-routes-wait'
 /** When the edge's agent started, in milliseconds: a restarted edge is given time to catch up. */
 export const EDGE_STARTED_HEADER = 'x-edge-started'
 
