@@ -83,17 +83,30 @@ export function auditRequests(
       sql`INSERT INTO audit_events(actor,key_id,project,sandbox,target_key_id,method,route,source)
         VALUES(${principal.actor},${principal.keyId ?? null},${project},${resource(route, path, 'sandboxes')},
         ${resource(route, path, 'keys')},${method},${route},${typeof source === 'string' && isIP(source) ? source : null}::inet) RETURNING id::text`,
-    ).catch(() => null)
+    ).catch((error) => {
+      console.error(
+        'Could not open audit record',
+        error instanceof Error ? error.name : 'error',
+      )
+      return null
+    })
     if (!origin) throw new Error('Could not record request')
     await next()
     const target: Target = c.get('auditTarget') ?? {}
+    let completionError: string | undefined
     const completed = await exec(
       db,
       sql`UPDATE audit_events SET status=${c.res.status},project=COALESCE(${target.project ?? null},project),
       sandbox=COALESCE(${target.sandbox ?? null},sandbox),target_key_id=COALESCE(${target.keyId ?? null},target_key_id) WHERE id=${origin.id}::bigint`,
-    ).catch(() => 0)
+    ).catch((error) => {
+      completionError = error instanceof Error ? error.name : 'error'
+      return 0
+    })
     if (!completed)
-      console.error('Could not complete audit record', { auditId: origin.id })
+      console.error('Could not complete audit record', {
+        auditId: origin.id,
+        ...(completionError ? { error: completionError } : {}),
+      })
   }
 }
 

@@ -522,7 +522,9 @@ impl Manager {
             Err(e) => {
                 // Nothing ran: give everything back, including a data directory made just now
                 // (only if still empty, so nothing can be lost).
-                let _ = self.runtime.remove(&record.container_name).await;
+                if let Err(remove_error) = self.runtime.remove(&record.container_name).await {
+                    tracing::warn!(workload = %id, error = %remove_error, "rollback container cleanup failed");
+                }
                 undo(self);
                 Err(e)
             }

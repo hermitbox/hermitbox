@@ -328,7 +328,16 @@ if (import.meta.main) {
   const control = await startControl()
   for (const signal of ['SIGINT', 'SIGTERM'] as const)
     process.once(signal, () => {
-      void control.stop().then(() => process.exit(0))
+      void control.stop().then(
+        () => process.exit(0),
+        (error) => {
+          console.error(
+            'Control stop failed',
+            error instanceof Error ? error.name : 'error',
+          )
+          process.exit(1)
+        },
+      )
     })
   console.log('hermitbox control listening')
 }

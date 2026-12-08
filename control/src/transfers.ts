@@ -473,7 +473,12 @@ export class Transfers {
           )
         return sent
       } catch (error) {
-        await parts?.abort().catch(() => undefined)
+        await parts?.abort().catch((abortError: unknown) =>
+          this.#log('aborted multipart upload cleanup failed', {
+            path,
+            error: (abortError as Error).message,
+          }),
+        )
         parts = null
         // Packed again, a data that changed meanwhile can come out larger: asked a third time at most.
         const large = tooLarge(error)
@@ -539,7 +544,14 @@ export class Transfers {
         await this.#db.execute(sql`
           UPDATE fleet_archives SET status = 'deleted', deleted_at = now(), error = ${(error as Error).message}
           WHERE id = ${id}`)
-        await this.#archives.deleteStored(id, objectKey).catch(() => undefined)
+        await this.#archives
+          .deleteStored(id, objectKey)
+          .catch((deleteError: unknown) =>
+            this.#log('discarded archive stayed in store for upkeep', {
+              id,
+              error: (deleteError as Error).message,
+            }),
+          )
         throw error
       }
       // Refused before anything was sent; kept as failed, since the next move of its data reads why.
@@ -584,7 +596,14 @@ export class Transfers {
       return still
     })
     if (!current) {
-      await this.#archives.deleteStored(id, objectKey).catch(() => undefined)
+      await this.#archives
+        .deleteStored(id, objectKey)
+        .catch((deleteError: unknown) =>
+          this.#log('discarded archive stayed in store for upkeep', {
+            id,
+            error: (deleteError as Error).message,
+          }),
+        )
       throw new StaleHandle(
         'The server moved while it was copied; the copy was discarded',
       )

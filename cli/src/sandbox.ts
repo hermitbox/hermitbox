@@ -191,9 +191,18 @@ async function made(
       throw new Error(
         `${problem} Left sandbox ${box.id} as it is, since a create with --idempotency-key may have answered with one made earlier; hermitbox sandbox rm ${box.id} deletes it.`,
       )
-    await box.delete().catch(() => undefined)
+    let deleted = true
+    await box.delete().catch((error) => {
+      deleted = false
+      console.error(
+        'Rollback delete failed:',
+        error instanceof Error ? error.message : 'error',
+      )
+    })
     throw new Error(
-      `${problem} Deleted sandbox ${box.id}, which could not have its database.`,
+      deleted
+        ? `${problem} Deleted sandbox ${box.id}, which could not have its database.`
+        : `${problem} Could not delete sandbox ${box.id}, which failed database setup; hermitbox sandbox rm ${box.id} deletes it.`,
     )
   }
   return box

@@ -44,8 +44,10 @@ pub(super) async fn remove(runtime: &DockerRuntime, name: &str) -> Result<(), Ru
     {
         Err(RuntimeError::NotFound(_)) | Ok(()) => {
             runtime.oom.forget(name);
-            if let (Some(journal), Some(id)) = (runtime.journal_context(), journal_id) {
-                journal.retire(&id).await.ok();
+            if let (Some(journal), Some(id)) = (runtime.journal_context(), journal_id)
+                && let Err(error) = journal.retire(&id).await
+            {
+                tracing::warn!(container = %name, journal_id = %id, %error, "failed to retire workload journal");
             }
             runtime.egress.stop(runtime, name).await?;
             if let Some(network) = network {

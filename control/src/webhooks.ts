@@ -110,6 +110,7 @@ export class Webhooks {
           .update(`${timestamp}.${delivery.payload}`)
           .digest('hex')
         let error = 'network_failed'
+        let delivered = false
         try {
           const status = await this.send(
             delivery.url,
@@ -121,17 +122,22 @@ export class Webhooks {
             },
             this.operatorHosts,
           )
-          if (
-            status >= StatusCodes.OK &&
-            status < StatusCodes.MULTIPLE_CHOICES
-          ) {
-            await this.db.execute(
-              sql`UPDATE webhook_deliveries SET delivered_at=now(),lease_until=NULL,last_error=NULL WHERE id=${delivery.id}`,
-            )
-            return
-          }
-          error = `http_${status}`
-        } catch {}
+          if (status >= StatusCodes.OK && status < StatusCodes.MULTIPLE_CHOICES)
+            delivered = true
+          else error = `http_${status}`
+        } catch (caught) {
+          console.error(
+            'Webhook delivery failed',
+            delivery.id,
+            caught instanceof Error ? caught.name : 'error',
+          )
+        }
+        if (delivered) {
+          await this.db.execute(
+            sql`UPDATE webhook_deliveries SET delivered_at=now(),lease_until=NULL,last_error=NULL WHERE id=${delivery.id}`,
+          )
+          return
+        }
         const delay = Math.min(
           60 * MINUTE_MS,
           2 ** (delivery.attempts - 1) * MINUTE_MS,

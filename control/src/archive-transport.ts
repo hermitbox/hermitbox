@@ -118,7 +118,14 @@ export class FleetStore {
       }
       await parts.complete(put)
     } catch (error) {
-      await parts.abort().catch(() => undefined)
+      await parts
+        .abort()
+        .catch((error) =>
+          console.error(
+            'Archive multipart abort failed',
+            error instanceof Error ? error.name : 'error',
+          ),
+        )
       throw error
     }
     return { sizeBytes: size, sha256: hash.digest('hex') }

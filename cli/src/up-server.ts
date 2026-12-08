@@ -136,13 +136,25 @@ export function upPlan(domain: string) {
 }
 async function until(work: () => Promise<boolean>, what: string) {
   const deadline = performance.now() + 2 * MINUTE_MS
+  let lastError: string | undefined
   while (performance.now() < deadline) {
     try {
       if (await work()) return
-    } catch {}
+    } catch (error) {
+      const code = (error as { code?: unknown }).code
+      lastError =
+        typeof code === 'string' && /^[A-Z0-9_]+$/.test(code)
+          ? code
+          : error instanceof Error
+            ? error.name
+            : 'error'
+    }
     await Bun.sleep(SECOND_MS)
   }
-  throw new Error(`Timed out waiting for ${what}; inspect its service journal`)
+  const detail = lastError ? ` (last ${lastError})` : ''
+  throw new Error(
+    `Timed out waiting for ${what}${detail}; inspect its service journal`,
+  )
 }
 function prepareDirectory(path: string, mode: number) {
   const entry = lstatSync(path, { throwIfNoEntry: false })

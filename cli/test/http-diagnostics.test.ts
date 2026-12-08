@@ -91,4 +91,16 @@ test('unknown method and error-code values cannot disclose arbitrary input', asy
     },
   ])
   expect(JSON.stringify(events)).not.toContain('PRIVATE')
+  events.length = 0
+  await expect(traced('/v1/sandboxes')).rejects.toBe(failure)
+  expect(events).toEqual([
+    { request: 2, scope: 'unknown', method: 'GET', phase: 'start' },
+    {
+      request: 2,
+      scope: 'unknown',
+      method: 'GET',
+      phase: 'failed',
+      code: 'transport_error',
+    },
+  ])
 })

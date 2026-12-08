@@ -210,8 +210,11 @@ export class Archives {
     await this.#db.execute(
       sql`UPDATE fleet_archives SET status = 'deleted', deleted_at = now() WHERE id = ${archive.id}`,
     )
-    await this.deleteStored(archive.id, archive.objectKey).catch(
-      () => undefined,
+    await this.deleteStored(archive.id, archive.objectKey).catch((error) =>
+      this.#log('discarded snapshot stayed in store for upkeep', {
+        id: archive.id,
+        error: error instanceof Error ? error.message : 'error',
+      }),
     )
   }
 
@@ -350,7 +353,12 @@ export class Archives {
           ORDER BY a.deleted_at LIMIT ${limit}`,
     )
     for (const row of deleted)
-      await this.#dropCopies(row).catch(() => undefined)
+      await this.#dropCopies(row).catch((error) =>
+        this.#log('snapshot copy cleanup left for upkeep', {
+          id: row.id,
+          error: error instanceof Error ? error.message : 'error',
+        }),
+      )
   }
 
   /**

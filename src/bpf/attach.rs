@@ -148,8 +148,10 @@ impl Programs {
         remove_pins(pins)?;
         fs::create_dir(pins).map_err(|problem| error("making the pin directory", problem))?;
         let attached = Self::attach_pinned(elf, pins, cgroup, rules, config);
-        if attached.is_err() {
-            let _ = remove_pins(pins);
+        if attached.is_err()
+            && let Err(remove_error) = remove_pins(pins)
+        {
+            tracing::warn!(pins = %pins.display(), error = %remove_error, "rollback bpf pin cleanup failed");
         }
         attached
     }

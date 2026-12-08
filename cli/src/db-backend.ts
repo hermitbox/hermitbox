@@ -15,6 +15,8 @@ import { openDatabase } from './db-pglite.ts'
 
 /** Connections one database takes at once; they share its one backend in turn. */
 const MAX_CONNECTIONS = 64
+/** PostgreSQL Appendix A error code `invalid_sql_statement_name` (26000): missing prepared statement on DEALLOCATE. */
+const INVALID_SQL_STATEMENT_NAME = '26000'
 
 /** What the supervisor sends a serving backend, and what it answers. */
 export type BackendMessage =
@@ -49,15 +51,40 @@ export async function backend(args: string[]) {
     process.exit(0)
   }
   // The supervisor gone: nobody can reach this database any more, so it closes cleanly.
-  process.on('disconnect', stop)
-  process.on('message', async (message: BackendMessage) => {
-    if ('stop' in message) await stop()
-    else if ('deallocate' in message)
-      await db.exec(deallocate(message.deallocate)).catch(() => undefined)
-    else if ('dump' in message) {
-      await Bun.write(message.dump, await db.dumpDataDir('none'))
-      send({ dumped: message.id } satisfies BackendAnswer)
-    }
+  process.on('disconnect', () => {
+    void stop().catch((error) => {
+      console.error(
+        'db backend stop failed:',
+        error instanceof Error ? error.message : 'error',
+      )
+      process.exit(1)
+    })
+  })
+  process.on('message', (message: BackendMessage) => {
+    void (async () => {
+      if ('stop' in message) await stop()
+      else if ('deallocate' in message)
+        await db
+          .exec(deallocate(message.deallocate))
+          .catch((error: unknown) => {
+            const code = (error as { code?: unknown }).code
+            if (code !== INVALID_SQL_STATEMENT_NAME)
+              console.error(
+                'db backend deallocate failed:',
+                error instanceof Error ? error.message : 'error',
+              )
+          })
+      else if ('dump' in message) {
+        await Bun.write(message.dump, await db.dumpDataDir('none'))
+        send({ dumped: message.id } satisfies BackendAnswer)
+      }
+    })().catch((error) => {
+      console.error(
+        'db backend message failed:',
+        error instanceof Error ? error.message : 'error',
+      )
+      process.exitCode = 1
+    })
   })
   send({ ready: true } satisfies BackendAnswer)
 }

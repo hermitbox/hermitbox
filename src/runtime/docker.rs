@@ -637,8 +637,11 @@ impl ContainerRuntime for DockerRuntime {
     }
     async fn info(&self) -> Result<RuntimeInfo, RuntimeError> {
         let info = self.metadata().await?;
-        if gvisor::host_policy(self.oci_runtime, Some(&info)) && egress::ready() {
-            let _ = super::egress::require_routes().await;
+        if gvisor::host_policy(self.oci_runtime, Some(&info))
+            && egress::ready()
+            && let Err(error) = super::egress::require_routes().await
+        {
+            tracing::debug!(%error, "hostname egress TCP route lookup unavailable; address policy remains active");
         }
         Ok(info)
     }

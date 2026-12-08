@@ -63,20 +63,27 @@ distribution = ${JSON.stringify(join(bundle, 'agentos'))}
   )
   if (result.code) {
     let detail = 'runtime doctor did not complete'
-    try {
-      const report = JSON.parse(result.stdout) as {
-        checks: Array<{
-          status: string
-          name: string
-          detail: string
-          fix?: string
-        }>
+    if (result.stdout.trim()) {
+      try {
+        const report = JSON.parse(result.stdout) as {
+          checks: Array<{
+            status: string
+            name: string
+            detail: string
+            fix?: string
+          }>
+        }
+        detail = report.checks
+          .filter((check) => check.status === 'fail')
+          .map((check) => `${check.name}: ${check.detail}; ${check.fix ?? ''}`)
+          .join('; ')
+      } catch (error) {
+        detail =
+          error instanceof SyntaxError
+            ? 'runtime doctor output was invalid JSON'
+            : `runtime doctor output failed (${error instanceof Error ? error.name : 'error'})`
       }
-      detail = report.checks
-        .filter((check) => check.status === 'fail')
-        .map((check) => `${check.name}: ${check.detail}; ${check.fix ?? ''}`)
-        .join('; ')
-    } catch {}
+    }
     throw new Error(`The wasm distribution failed preflight: ${detail}`)
   }
 }

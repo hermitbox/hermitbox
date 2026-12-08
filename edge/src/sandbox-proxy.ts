@@ -70,7 +70,7 @@ export class SandboxProxy {
     readonly table: RouteTable,
     readonly hold: Hold,
     readonly holdMs: number,
-    readonly activity: (route: EdgeRoute) => void = () => {},
+    readonly activity: (route: EdgeRoute) => void = () => undefined,
     tracing?: ServiceTracing,
   ) {
     this.tracing = tracing ?? new ServiceTracing('hermitbox-edge')
@@ -159,7 +159,15 @@ export class SandboxProxy {
     this.server.stop(true)
     this.tlsServer?.stop(true)
     this.managedServer?.stop(true)
-    if (this.#ownsTracing) void this.tracing.close()
+    if (this.#ownsTracing)
+      void this.tracing
+        .close()
+        .catch((error) =>
+          console.error(
+            'Tracing close failed',
+            error instanceof Error ? error.name : 'error',
+          ),
+        )
   }
 
   match(host: string, path: string): EdgeRoute | undefined {
@@ -684,11 +692,11 @@ export class SandboxProxy {
     upstream.binaryType = 'arraybuffer'
     const data: SocketState = {
       upstream,
-      close: () => {},
+      close: () => undefined,
       pending: [],
       pendingBytes: 0,
     }
-    let release = () => {}
+    let release: () => void = () => undefined
     upstream.addEventListener('message', (event) => {
       const message = event.data as string | ArrayBuffer
       if (data.peer) {

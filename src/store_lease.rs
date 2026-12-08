@@ -96,7 +96,9 @@ impl Held {
     }
     pub(crate) fn expire(&self) {
         self.terminal.store(true, Ordering::Release);
-        let _ = self.guard.lock().unwrap().fence();
+        if let Err(problem) = self.guard.lock().unwrap().fence() {
+            tracing::error!(error = %problem, "failed to fence store lease on expiry");
+        }
     }
 }
 

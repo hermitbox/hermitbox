@@ -44,5 +44,6 @@ describe('served machine', () => {
       ),
     ).toBeNull()
     expect(await servedMachine(x86, agentArm)).toBeNull()
+    await expect(servedMachine(join(x86, 'nested'))).rejects.toThrow()
   })
 })

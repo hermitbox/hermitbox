@@ -283,7 +283,12 @@ export class Autoscale {
       this.db,
       sql`SELECT * FROM provider_acquisitions WHERE state='releasing' AND node_id IS NOT NULL`,
     ))
-      await this.release(a.node_id as string, 'retry').catch(() => {})
+      await this.release(a.node_id as string, 'retry').catch((error) =>
+        console.error(
+          'Autoscale retry release failed',
+          error instanceof Error ? error.name : 'error',
+        ),
+      )
     const summaries = await nodeSummaries(this.db, this.thresholds)
     for (const n of summaries) {
       const a = await one<Acquisition>(
@@ -316,7 +321,12 @@ export class Autoscale {
           state?.idle &&
           this.hosts.provider(a.provider).managed)
       )
-        await this.release(n.id, 'idle').catch(() => {})
+        await this.release(n.id, 'idle').catch((error) =>
+          console.error(
+            'Autoscale idle release failed',
+            error instanceof Error ? error.name : 'error',
+          ),
+        )
     }
     if (!this.config.enabled) return
     for (const [region, providerName] of Object.entries(this.config.regions))

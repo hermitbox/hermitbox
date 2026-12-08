@@ -43,7 +43,13 @@ export class SandboxUpkeep {
             onlyNode: row.only_node ?? undefined,
           }),
         )
-        .catch(() => undefined)
+        .catch((error) =>
+          console.error(
+            'Pending sandbox retry failed',
+            row.id,
+            error instanceof Error ? error.name : 'error',
+          ),
+        )
     const placed = await rows<SandboxRow>(
       this.boxes.db,
       sql`SELECT * FROM sandboxes WHERE deleted_at IS NULL AND handle IS NOT NULL AND state NOT IN ('resting', 'creating')`,
@@ -60,7 +66,12 @@ export class SandboxUpkeep {
         node?.lifecycle === 'draining' ||
         storeFence
       ) {
-        await this.boxes.relocate(row.id).catch(async () => {
+        await this.boxes.relocate(row.id).catch(async (error) => {
+          console.error(
+            'Sandbox relocation failed',
+            row.id,
+            error instanceof Error ? error.name : 'error',
+          )
           await event(this.boxes.db, 'sandbox.relocation_failed', {
             workload: row.id,
           })

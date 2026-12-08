@@ -113,7 +113,9 @@ impl Manager {
         let copied = match copied {
             Ok(copied) => copied,
             Err(e) => {
-                let _ = self.remove_snapshot(id, &request.id).await;
+                if let Err(remove_error) = self.remove_snapshot(id, &request.id).await {
+                    tracing::warn!(workload = %id, snapshot = %request.id, error = %remove_error, "rollback snapshot cleanup failed");
+                }
                 return Err(e);
             }
         };
@@ -135,7 +137,9 @@ impl Manager {
             blocking(move || store.finish_snapshot(&view)).await?
         };
         if let Err(e) = finished {
-            let _ = self.remove_snapshot(id, &request.id).await;
+            if let Err(remove_error) = self.remove_snapshot(id, &request.id).await {
+                tracing::warn!(workload = %id, snapshot = %request.id, error = %remove_error, "rollback snapshot cleanup failed");
+            }
             return Err(e.into());
         }
         tracing::info!(

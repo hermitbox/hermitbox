@@ -36,7 +36,9 @@ export class FakeProvider implements Provider {
     }
     return host
   }
-  async bootstrap(_host: Host, _bootstrap: Bootstrap, _key: string) {}
+  async bootstrap(_host: Host, _bootstrap: Bootstrap, _key: string) {
+    return
+  }
   async release(host: Host, _key: string) {
     this.released.add(host.id)
     if (this.loseNextReleaseReply) {
