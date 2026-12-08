@@ -387,6 +387,34 @@ test('Wrangler inference supports toml, json, jsonc, bare repos, Vite precedence
       start: './node_modules/.bin/wrangler dev --ip 0.0.0.0 --port 8787',
     })
 
+    await writeFile(
+      join(path, 'package.json'),
+      JSON.stringify({
+        name: 'counter',
+        scripts: {
+          dev: 'node generate.js && FOO=bar npx wrangler dev --remote --ip 127.0.0.1 --port 8799',
+        },
+        devDependencies: { wrangler: '4.169.0' },
+      }),
+    )
+    expect(await templates.inferRepository(path)).toMatchObject({
+      port: 8799,
+      start:
+        'sh -c \'export PATH="./node_modules/.bin:$PATH" && node generate.js && exec env FOO=bar ./node_modules/.bin/wrangler dev --remote --ip 0.0.0.0 --port 8799\'',
+    })
+
+    await writeFile(
+      join(path, 'package.json'),
+      JSON.stringify({
+        name: 'counter',
+        scripts: { dev: 'wrangler dev --var "A:b" --ip 127.0.0.1' },
+        devDependencies: { wrangler: '4.169.0' },
+      }),
+    )
+    await expect(templates.inferRepository(path)).rejects.toThrow(
+      'Set --start to the repository command that serves its preview',
+    )
+
     await rm(join(path, 'wrangler.toml'))
     await writeFile(
       join(path, 'wrangler.jsonc'),

@@ -36,6 +36,14 @@ type PackageStart = {
   wranglerIp?: string
   hasPort?: boolean
   hasIp?: boolean
+  wranglerSetup?: string[]
+  wranglerEnv?: string[]
+  wranglerArgs?: string[]
+  wranglerRewritable?: boolean
+}
+
+function shellWord(word: string) {
+  return `'${word.replaceAll("'", "'\\''")}'`
 }
 
 function wranglerFlags(args: string[]) {
@@ -43,6 +51,7 @@ function wranglerFlags(args: string[]) {
   let wranglerIp: string | undefined
   let hasPort = false
   let hasIp = false
+  const keptArgs: string[] = []
   for (let i = 0; i < args.length; i++) {
     const arg = args[i] ?? ''
     if (arg === '--port' || arg === '-p') {
@@ -63,9 +72,11 @@ function wranglerFlags(args: string[]) {
     } else if (arg.startsWith('--ip=')) {
       hasIp = true
       wranglerIp = arg.slice('--ip='.length)
+    } else {
+      keptArgs.push(arg)
     }
   }
-  return { wranglerPort, wranglerIp, hasPort, hasIp }
+  return { wranglerPort, wranglerIp, hasPort, hasIp, wranglerArgs: keptArgs }
 }
 
 function packageStart(scripts: Package['scripts']): PackageStart | undefined {
@@ -79,13 +90,15 @@ function packageStart(scripts: Package['scripts']): PackageStart | undefined {
       (chain.length > 1 && /['"\\`$()#]/.test(command))
     )
       return { name }
-    const invocation = chain[chain.length - 1]
-      .trim()
-      .replace(/^(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)+/, '')
-      .replace(
-        /^(?:npx(?:\s+--no-install)?|npm\s+exec\s+--|(?:pnpm|yarn)\s+exec|bunx)\s+/,
-        '',
-      )
+    const last = chain[chain.length - 1].trim()
+    const envMatch = /^((?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)+)/.exec(last)
+    const wranglerEnv = envMatch ? envMatch[1].trim().split(/\s+/) : []
+    const invocation = (
+      envMatch ? last.slice(envMatch[0].length) : last
+    ).replace(
+      /^(?:npx(?:\s+--no-install)?|npm\s+exec\s+--|(?:pnpm|yarn)\s+exec|bunx)\s+/,
+      '',
+    )
     const [program, ...args] = invocation.split(/\s+/)
     if (/^(?:(?:\.\/)?node_modules\/\.bin\/)?vite$/.test(program)) {
       if (
@@ -101,9 +114,13 @@ function packageStart(scripts: Package['scripts']): PackageStart | undefined {
       args[0] === 'dev' &&
       !args.some((arg) => ['--help', '-h', '--version', '-v'].includes(arg))
     ) {
+      const rewritable = !/['"\\`$()#]/.test(command)
       return {
         name,
         wrangler: true,
+        wranglerSetup: chain.slice(0, -1).map((part) => part.trim()),
+        wranglerEnv,
+        wranglerRewritable: rewritable,
         ...wranglerFlags(args.slice(1)),
       }
     }
@@ -334,9 +351,38 @@ export async function inferRepository(root: string, overrides: Overrides = {}) {
           ? `npm run ${script.name} -- ${extra.join(' ')}`
           : `npm run ${script.name}`
       } else {
+        if (!script.wranglerRewritable)
+          throw new Error(
+            'Set --start to the repository command that serves its preview',
+          )
         const wranglerBin =
           'wrangler' in deps ? './node_modules/.bin/wrangler' : WRANGLER_BIN
-        start = `${wranglerBin} dev --ip 0.0.0.0 --port ${port}`
+        const wranglerCmd = [
+          wranglerBin,
+          'dev',
+          ...(script.wranglerArgs ?? []),
+          '--ip',
+          '0.0.0.0',
+          '--port',
+          String(port),
+        ].join(' ')
+        const setup = script.wranglerSetup ?? []
+        const envVars = script.wranglerEnv ?? []
+        if (setup.length || envVars.length) {
+          const envPrefix = envVars.length ? `env ${envVars.join(' ')} ` : ''
+          const pathPrefix =
+            setup.length && 'wrangler' in deps
+              ? ['export PATH="./node_modules/.bin:$PATH"']
+              : []
+          const chain = [
+            ...pathPrefix,
+            ...setup,
+            `exec ${envPrefix}${wranglerCmd}`,
+          ].join(' && ')
+          start = `sh -c ${shellWord(chain)}`
+        } else {
+          start = wranglerCmd
+        }
       }
     } else {
       start = `npm run ${script.name}`
