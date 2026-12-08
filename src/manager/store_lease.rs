@@ -226,7 +226,7 @@ impl Manager {
                 crate::runtime::process::NAMESPACES.into(),
                 namespace_capability(binary.as_deref(), namespaces),
             );
-            crate::runtime::process::unix_sockets::insert(&mut report);
+            crate::probe::insert_unix_sockets(&mut report);
             let desktop = match &binary {
                 Some(binary) => runtime
                     .native_desktop(binary)

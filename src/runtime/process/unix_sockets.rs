@@ -151,12 +151,14 @@ fn capability(
     }
 }
 
-/// Adds this host's entry to a probe report that already holds the namespaced mode's and the
-/// uid pool's.
-pub(crate) fn insert(report: &mut crate::probe::Report) {
-    let namespaced = report.on(super::NAMESPACES);
-    let isolation = UnixSockets::here(namespaced);
-    let separate_users = report.on("separate-users");
+/// This host's entry, given whether the namespaced mode and the uid pool are on, the kernel's
+/// Landlock ABI, and what turns the namespaced mode on where it is off.
+pub(crate) fn here(
+    namespaced: bool,
+    separate_users: bool,
+    abi: Option<u32>,
+    namespaces: Option<&str>,
+) -> Capability {
     // A root daemon's sandboxes run as pool users with no supplementary groups: what its own
     // user reaches is not theirs.
     let reachable = if separate_users || rustix::process::geteuid().is_root() {
@@ -164,21 +166,13 @@ pub(crate) fn insert(report: &mut crate::probe::Report) {
     } else {
         reachable(Path::new("/"), HOST_CONTROL)
     };
-    let namespaces = report
-        .capabilities
-        .get(super::NAMESPACES)
-        .filter(|capability| capability.state != State::On)
-        .map(|capability| capability.action.clone());
-    report.capabilities.insert(
-        CAPABILITY.into(),
-        capability(
-            isolation,
-            separate_users,
-            report.landlock_abi,
-            namespaces.as_deref(),
-            &reachable,
-        ),
-    );
+    capability(
+        UnixSockets::here(namespaced),
+        separate_users,
+        abi,
+        namespaces,
+        &reachable,
+    )
 }
 
 #[cfg(test)]
