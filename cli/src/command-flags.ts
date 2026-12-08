@@ -11,6 +11,26 @@
 /** The verbs of `sandbox` whose arguments after the sandbox's ID are a command for it, which only
  * a `--` separates from their own flags. */
 const COMMAND_VERBS: readonly string[] = ['exec', 'spawn', 'ssh']
+/** How many arguments, the sandbox's ID or a copy's source first, each `sandbox` verb reads by
+ * position before its flags (`sandbox-field.ts` and `sandbox.ts`), which may be any text: a
+ * pattern, a replacement, a path or a commit message. */
+const POSITIONAL: Readonly<Record<string, number>> = {
+  cp: 2,
+  'wait-port': 3,
+  'wait-log': 3,
+  'wait-exit': 2,
+  wait: 2,
+  exists: 2,
+  find: 2,
+  grep: 2,
+  replace: 3,
+  chmod: 3,
+  sync: 3,
+  git: 3,
+  'keep-alive': 2,
+  ttl: 2,
+  idle: 2,
+}
 
 const each = (table: Record<string, readonly string[]>) =>
   Object.values(table).flat()
@@ -108,20 +128,24 @@ export async function accepted(
 }
 
 /** Refuses a flag `command`'s parser doesn't read, which it would otherwise ignore. What follows a
- * `--`, or a sandbox's ID for a verb that runs a command, is that command's and never looked at. */
+ * `--`, or a sandbox's ID for a verb that runs a command, is that command's and never looked at,
+ * and neither is what a `sandbox` verb reads by position. */
 export async function refuseUnknownFlags(command: string, args: string[]) {
   const known = await accepted(command)
   if (!known) return
+  const verb = command === 'sandbox' ? (args[0] ?? '') : ''
   const split = args.indexOf('--')
   const end =
-    split >= 0
-      ? split
-      : command === 'sandbox' && COMMAND_VERBS.includes(args[0] ?? '')
-        ? 2
-        : args.length
+    split >= 0 ? split : COMMAND_VERBS.includes(verb) ? 2 : args.length
+  const positional = POSITIONAL[verb] ?? 0
   const unknown = args
     .slice(0, end)
-    .find((arg) => arg.startsWith('--') && !known.includes(arg))
+    .find(
+      (arg, at) =>
+        !(at >= 1 && at <= positional) &&
+        arg.startsWith('--') &&
+        !known.includes(arg),
+    )
   if (unknown)
     throw new Error(
       `Unknown option for hermitbox ${command}: ${unknown}. Run 'hermitbox ${command} --help' for its options.`,
