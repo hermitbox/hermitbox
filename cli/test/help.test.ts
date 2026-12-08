@@ -168,6 +168,7 @@ test('a flag its command does not read is refused before the command runs', asyn
     ['up', '--preset', 'user', '--frobnicate'],
     ['down', '--purge-all'],
     ['run', '--memory', '1', '--', 'ls'],
+    ['sandbox', 'grep', 'sb_1', 'pattern', '--memory'],
   ]) {
     const { code, err } = await cli(...args)
     expect(code, args.join(' ')).toBe(1)
@@ -182,6 +183,11 @@ test("a command's own arguments are never taken for its flags", async () => {
     ['sandbox', 'exec', 'sb_1', '--timeout', '5', '--', 'ls', '--all'],
     ['sandbox', 'spawn', 'sb_1', 'sleep', '--help-me'],
     ['sandbox', 'ssh', 'sb_1', 'ls', '--all'],
+    ['sandbox', 'grep', 'sb_1', '--memory'],
+    ['sandbox', 'replace', 'sb_1', '--old', '--new', '--paths', 'a'],
+    ['sandbox', 'wait-log', 'sb_1', 'proc_1', '--ready'],
+    ['sandbox', 'cp', '--a', 'sb_1:/b'],
+    ['sandbox', 'git', 'sb_1', 'commit', '--fix: a message'],
   ]) {
     const { code, err } = await cli(...args)
     expect(code, args.join(' ')).toBe(1)
