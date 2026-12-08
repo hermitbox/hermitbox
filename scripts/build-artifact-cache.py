@@ -6,8 +6,10 @@
 Stores and retrieves multi-hundred-MB build artifacts (process-tools, process-tools-sources,
 vm-artifacts, vm-upstream, debug-daemon, template-images, host-bundle) keyed by a deterministic
 SHA-256 of their exact repository inputs, splitting large files into 64 MiB SHA-256-verified
-chunks under `/builds/chunks/<sha256>` and publishing a manifest under
-`/builds/manifests/<kind>/<input-hash>.json`.
+chunks under `/builds/chunks/<sha256>` and publishing a write-once manifest under
+`/builds/manifests/<kind>/<input-hash>.json`. Once published, a manifest for `(kind, input-hash)` is
+immutable: `publish` keeps the existing manifest rather than overwriting it so refresh rebuilds
+cannot race concurrent readers.
 
 Version fields in workspace manifests and lockfiles are normalized for artifacts whose bytes do not
 embed the release version (`process-tools`, `process-tools-sources`, `vm-artifacts`, `vm-upstream`,
@@ -622,7 +624,17 @@ def download_chunk(base: str, digest: str, expected_bytes: int, dest: Path) -> N
     retry_io(_get)
 
 
-def publish_files(base: str, kind: str, input_hash: str, files: list[Path], token: str) -> dict:
+def publish_if_absent(
+    base: str,
+    kind: str,
+    input_hash: str,
+    files: list[Path],
+    token: str,
+) -> tuple[dict, bool]:
+    existing = fetch_manifest(base, kind, input_hash)
+    if existing is not None:
+        return existing, False
+
     manifest_files = []
     uploaded: set[str] = set()
     # Keep at most PARALLEL_TRANSFERS chunks in memory at once so multi-GB archives stay bounded.
@@ -655,6 +667,10 @@ def publish_files(base: str, kind: str, input_hash: str, files: list[Path], toke
         for future in in_flight:
             future.result()
 
+    existing = fetch_manifest(base, kind, input_hash)
+    if existing is not None:
+        return existing, False
+
     manifest = {
         'version': 1,
         'kind': kind,
@@ -663,7 +679,7 @@ def publish_files(base: str, kind: str, input_hash: str, files: list[Path], toke
     }
     encoded = (json.dumps(manifest, indent=2) + '\n').encode('utf-8')
 
-    def _put_manifest():
+    def _put_manifest() -> bool:
         req = urllib.request.Request(
             f'{base}/builds/manifests/{kind}/{input_hash}.json',
             data=encoded,
@@ -672,13 +688,30 @@ def publish_files(base: str, kind: str, input_hash: str, files: list[Path], toke
                 'Authorization': f'Bearer {token}',
                 'Content-Length': str(len(encoded)),
                 'Content-Type': 'application/json',
+                'If-None-Match': '*',
             }),
         )
-        with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT):
-            pass
+        try:
+            with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT):
+                return True
+        except urllib.error.HTTPError as error:
+            error.close()
+            if error.code in (HTTPStatus.CONFLICT, HTTPStatus.PRECONDITION_FAILED):
+                return False
+            raise
 
-    retry_io(_put_manifest)
-    return manifest
+    if retry_io(_put_manifest):
+        return manifest, True
+    existing = fetch_manifest(base, kind, input_hash)
+    if existing is None:
+        raise RuntimeError(
+            f'Build cache refused manifest write for {kind} ({input_hash[:12]}) without an existing manifest'
+        )
+    return existing, existing == manifest
+
+
+def publish_files(base: str, kind: str, input_hash: str, files: list[Path], token: str) -> dict:
+    return publish_if_absent(base, kind, input_hash, files, token)[0]
 
 
 def fetch_manifest(base: str, kind: str, input_hash: str) -> dict | None:
@@ -700,7 +733,14 @@ def fetch_manifest(base: str, kind: str, input_hash: str) -> dict | None:
     doc = retry_io(_get)
     if doc is None:
         return None
-    if doc.get('version') != 1 or doc.get('kind') != kind or doc.get('inputHash') != input_hash:
+    if (
+        not isinstance(doc, dict)
+        or doc.get('version') != 1
+        or doc.get('kind') != kind
+        or doc.get('inputHash') != input_hash
+        or not isinstance(doc.get('files'), list)
+        or not doc['files']
+    ):
         raise ValueError('Manifest header does not match requested key')
     return doc
 
@@ -1157,12 +1197,17 @@ def main(argv: list[str] | None = None, environ=os.environ) -> int:
 
     if args.command == 'publish':
         try:
+            if fetch_manifest(base, args.kind, input_hash) is not None:
+                print(f'Keeping existing {args.kind} ({input_hash[:12]}) in build cache', flush=True)
+                return 0
             token = exchange_session_token(base, environ)
             if not token:
                 print('No OIDC token available; skipping build cache publish', flush=True)
                 return 0
-            publish_files(base, args.kind, input_hash, args.files, token)
-            print(f'Published {args.kind} ({input_hash[:12]}) to build cache', flush=True)
+            _, created = publish_if_absent(base, args.kind, input_hash, args.files, token)
+            verb = 'Published' if created else 'Keeping existing'
+            tail = 'to build cache' if created else 'in build cache'
+            print(f'{verb} {args.kind} ({input_hash[:12]}) {tail}', flush=True)
         except Exception as error:
             warn(f'Publish failed for {args.kind} ({input_hash[:12]}): {error}')
         return 0

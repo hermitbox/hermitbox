@@ -40,7 +40,11 @@ export interface Bucket {
   put(
     key: string,
     value: ReadableStream<Uint8Array> | Uint8Array | string,
-    options?: { sha256?: string; httpMetadata?: { contentType: string } },
+    options?: {
+      sha256?: string
+      httpMetadata?: { contentType: string }
+      onlyIf?: Headers
+    },
   ): Promise<unknown>
   delete(key: string): Promise<void>
 }
@@ -441,9 +445,16 @@ async function handleManifest(
     }
     if (!validManifest(parsed, kind, inputHash))
       return answer(StatusCodes.BAD_REQUEST)
-    await env.BUILDS.put(key, bytes, {
+    const existsStatus =
+      request.headers.get('If-None-Match')?.trim() === '*'
+        ? StatusCodes.PRECONDITION_FAILED
+        : StatusCodes.CONFLICT
+    if (await env.BUILDS.head(key)) return answer(existsStatus)
+    const stored = await env.BUILDS.put(key, bytes, {
       httpMetadata: { contentType: 'application/json' },
+      onlyIf: new Headers({ 'If-None-Match': '*' }),
     })
+    if (stored === null) return answer(existsStatus)
     return answer(StatusCodes.OK)
   }
   return answer(StatusCodes.METHOD_NOT_ALLOWED, { Allow: 'GET, HEAD, PUT' })
