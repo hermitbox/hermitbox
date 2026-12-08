@@ -510,7 +510,7 @@ async fn serve(path: &Path) -> anyhow::Result<()> {
     if !config.store_lease.enabled {
         hermitboxd::store_lease::check_policy(&config.state_dir, false)?;
     }
-    let runtime = hermitboxd::runtime::configured::create(&config).await?;
+    let (runtime, tiers_off) = hermitboxd::runtime::configured::create_offering(&config).await?;
     let publish = publish_addresses(&config);
     let manager = Manager::new(
         config.clone(),
@@ -519,6 +519,7 @@ async fn serve(path: &Path) -> anyhow::Result<()> {
         Arc::new(Metrics::new()),
         ports::bind_probe(publish),
     );
+    manager.set_tiers_off(tiers_off);
     manager.refresh_host_probe().await;
     if let (Some(identity), Some(fleet)) = (&identity, &config.fleet) {
         manager.set_fleet(identity.node_id(), &fleet.url);

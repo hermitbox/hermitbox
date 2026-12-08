@@ -116,6 +116,11 @@ export const fleetNodes = pgTable(
       .default({}),
     daemonVersion: text('daemon_version'),
     features: jsonb('features').$type<string[]>().notNull().default([]),
+    /** Each tier the node doesn't serve, as it last reported: why, and what would turn it on. */
+    tiersOff: jsonb('tiers_off')
+      .$type<Record<string, { reason: string; action: string }>>()
+      .notNull()
+      .default({}),
     /** Problems the node reported about itself (a full disk, a runtime that won't answer). */
     issues: jsonb('issues').$type<unknown[]>().notNull().default([]),
     labels: jsonb('labels')

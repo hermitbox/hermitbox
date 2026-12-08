@@ -55,7 +55,7 @@ impl Isolation {
         }
     }
 
-    pub fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::Container => "container",
             Self::Process => "process",

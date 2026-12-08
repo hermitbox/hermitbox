@@ -11,7 +11,7 @@ use std::sync::Arc;
 /// construction observations, not a new probe or a claim about a backend's later availability.
 pub(crate) struct Construction {
     pub(crate) runtime: Arc<dyn ContainerRuntime>,
-    pub(crate) unavailable: BTreeMap<&'static str, String>,
+    pub(crate) unavailable: BTreeMap<&'static str, Capability>,
 }
 
 pub async fn create(config: &Config) -> anyhow::Result<Arc<dyn ContainerRuntime>> {
@@ -78,11 +78,62 @@ pub(crate) async fn create_with_reasons(config: &Config) -> anyhow::Result<Const
     if config.runtime == RuntimeKind::Auto {
         auto(config).await
     } else {
+        let runtime = create(config).await?;
+        let unavailable = TIERS
+            .into_iter()
+            .filter(|tier| !runtime.tiers().contains(tier))
+            .map(|tier| (tier, selected_elsewhere()))
+            .collect();
         Ok(Construction {
-            runtime: create(config).await?,
-            unavailable: BTreeMap::new(),
+            runtime,
+            unavailable,
         })
     }
+}
+
+/// The backend `create` would build, with each tier it left out, why and what would turn it on:
+/// what the node announces, so a refusal for a missing tier can name both.
+pub async fn create_offering(
+    config: &Config,
+) -> anyhow::Result<(
+    Arc<dyn ContainerRuntime>,
+    BTreeMap<String, crate::protocol::wire::TierOff>,
+)> {
+    let Construction {
+        runtime,
+        unavailable,
+    } = create_with_reasons(config).await?;
+    let off = unavailable
+        .into_iter()
+        .map(|(tier, off)| {
+            (
+                tier.to_owned(),
+                crate::protocol::wire::TierOff {
+                    reason: off.evidence,
+                    action: off.action,
+                },
+            )
+        })
+        .collect();
+    Ok((runtime, off))
+}
+
+/// Every tier a node can serve, in the order `auto` tries them.
+const TIERS: [&str; 5] = [
+    "container",
+    crate::protocol::Isolation::Gvisor.as_str(),
+    "process",
+    "wasm",
+    "vm",
+];
+
+/// What a construction error leaves for a person to do: the doctor names the tier's prerequisites.
+fn construction_failed(tier: &str, error: impl ToString) -> Capability {
+    Capability::new(
+        State::Off,
+        error.to_string(),
+        format!("Run hermitbox doctor to see what the {tier} tier needs"),
+    )
 }
 
 /// Read configured prerequisites without attaching kernel programs or starting compute.
@@ -289,27 +340,17 @@ async fn auto(config: &Config) -> anyhow::Result<Construction> {
     let config = &selected;
     // Keep process journals available for existing lifecycle operations when the installed
     // supervisor cannot start new compute. Its runtime reports that admission failure in info().
-    let mut available: BTreeMap<_, _> = host_availability(config)
-        .await
-        .into_iter()
-        .map(|(tier, off)| (tier, off.map(|off| off.evidence)))
-        .collect();
+    let mut available = host_availability(config).await;
     if let Some(reason) = engine_error {
-        available.insert("container", Some(reason));
+        available.insert("container", Some(engine_off(Some(reason))));
     }
     let mut backends = Vec::new();
     let mut reasons = Vec::new();
     let mut unavailable = BTreeMap::new();
-    for tier in [
-        "container",
-        crate::protocol::Isolation::Gvisor.as_str(),
-        "process",
-        "wasm",
-        "vm",
-    ] {
-        if let Some(reason) = &available[tier] {
-            unavailable.insert(tier, reason.clone());
-            reasons.push(format!("{tier}: {reason}"));
+    for tier in TIERS {
+        if let Some(off) = &available[tier] {
+            reasons.push(format!("{tier}: {}", off.evidence));
+            unavailable.insert(tier, off.clone());
             continue;
         }
         if tier == crate::protocol::Isolation::Gvisor.as_str() {
@@ -317,8 +358,8 @@ async fn auto(config: &Config) -> anyhow::Result<Construction> {
             match container(config, &config.docker.socket) {
                 Ok(docker) => backends.push(Arc::new(docker.gvisor()) as Arc<dyn ContainerRuntime>),
                 Err(error) => {
-                    unavailable.insert(tier, error.to_string());
                     reasons.push(format!("{tier}: {error}"));
+                    unavailable.insert(tier, construction_failed(tier, error));
                 }
             }
             continue;
@@ -334,8 +375,8 @@ async fn auto(config: &Config) -> anyhow::Result<Construction> {
         match Box::pin(create(&single)).await {
             Ok(runtime) => backends.push(runtime),
             Err(error) => {
-                unavailable.insert(tier, error.to_string());
                 reasons.push(format!("{tier}: {error}"));
+                unavailable.insert(tier, construction_failed(tier, error));
             }
         }
     }

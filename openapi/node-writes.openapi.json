@@ -1033,6 +1033,13 @@
             "description": "New each time hermitboxd starts. Two sessions beating for one node id at once are two\nhosts with one identity.",
             "type": "string"
           },
+          "tiersOff": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TierOff"
+            },
+            "description": "Each tier this node doesn't serve, by name: why, and what would turn it on. A tier it\nserves is in `features` instead.",
+            "type": "object"
+          },
           "upgradeFailed": {
             "anyOf": [
               {
@@ -2206,6 +2213,22 @@
         },
         "required": [
           "session"
+        ],
+        "type": "object"
+      },
+      "TierOff": {
+        "description": "Why a node doesn't serve a tier, as it found when it started, and what would turn it on.",
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "action"
         ],
         "type": "object"
       },

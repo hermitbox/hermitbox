@@ -12,9 +12,10 @@ import { expect, test } from 'bun:test'
 import { sql } from 'drizzle-orm'
 import { StatusCodes } from 'http-status-codes'
 import { lastingRefusal } from '../src/node-choice.ts'
+import { heartbeat } from '../src/registry.ts'
 import { SandboxUpkeep } from '../src/sandbox-upkeep.ts'
 import { jsonb, one } from '../src/sql.ts'
-import { capacity } from './nodes.ts'
+import { beat, capacity, registryOptions } from './nodes.ts'
 import { publicContext } from './public-context.ts'
 
 type Context = Awaited<ReturnType<typeof publicContext>>
@@ -70,6 +71,75 @@ test('a tier no node offers is refused by name, with each node’s reason, and n
     await new SandboxUpkeep(c.boxes).upkeep()
     await new SandboxUpkeep(c.boxes).upkeep()
     expect(await refusals(c)).toBe(refused)
+  } finally {
+    await c.close()
+  }
+})
+
+test('a tier a node reports off is refused with why and what turns it on', async () => {
+  const c = await publicContext()
+  try {
+    await heartbeat(
+      c.db,
+      registryOptions(),
+      c.node.id,
+      c.node.sha,
+      beat(c.node, 'public', 1000, c.nodes.reports(c.node.id), {
+        tiersOff: {
+          vm: {
+            reason: 'VM requires working /dev/kvm: absent',
+            action: 'Run Hermitbox on a host with KVM',
+          },
+        },
+      }),
+    )
+    const response = await c.request('/sandboxes', 'POST', {
+      isolation: 'vm',
+      image: 'alpine:3.22',
+    })
+    expect(response.status).toBe(StatusCodes.SERVICE_UNAVAILABLE)
+    expect((await response.json()).error.message).toBe(
+      'No node can serve the vm tier for this request (public-node: offers ' +
+        'container, not vm. The vm tier is off: VM requires working ' +
+        '/dev/kvm: absent. Run Hermitbox on a host with KVM)',
+    )
+    expect(await sandboxes(c)).toBe(0)
+  } finally {
+    await c.close()
+  }
+})
+
+test('a template whose tier no node serves is refused naming that tier', async () => {
+  const c = await publicContext()
+  try {
+    await heartbeat(
+      c.db,
+      registryOptions(),
+      c.node.id,
+      c.node.sha,
+      beat(c.node, 'public', 1000, c.nodes.reports(c.node.id), {
+        tiersOff: {
+          vm: {
+            reason: 'VM requires working /dev/kvm: absent',
+            action: 'Run Hermitbox on a host with KVM',
+          },
+        },
+      }),
+    )
+    const made = await c.request('/templates', 'POST', {
+      name: 'needs-a-vm',
+      spec: { isolation: 'vm', image: 'alpine:3.22' },
+    })
+    const template = (await made.json()) as { id: string }
+    const response = await c.request('/sandboxes', 'POST', {
+      template: template.id,
+    })
+    expect(response.status).toBe(StatusCodes.SERVICE_UNAVAILABLE)
+    expect((await response.json()).error.message).toBe(
+      'No node can serve the vm tier this template needs (public-node: ' +
+        'offers container, not vm. The vm tier is off: VM requires working ' +
+        '/dev/kvm: absent. Run Hermitbox on a host with KVM)',
+    )
   } finally {
     await c.close()
   }

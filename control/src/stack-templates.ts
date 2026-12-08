@@ -8,18 +8,20 @@ import { makeSchema } from './api-schemas.ts'
 import type { Db } from './database.ts'
 import { SECOND_MS } from './durations.ts'
 import { decodeHandle } from './handle.ts'
+import { type Isolation, nodeIsolations } from './isolation.ts'
 import type { NodeClient } from './node-client.ts'
+import { tierRefusal } from './placement.ts'
 import { ProjectAdmission } from './project-admission.ts'
 import { checkLimit } from './project-model.ts'
 import { SandboxError, type Sandboxes } from './sandboxes.ts'
 import { SDK_DEFAULTS } from './sdk-defaults.ts'
-import { jsonb, one } from './sql.ts'
+import { jsonb, one, rows } from './sql.ts'
 import {
   claimServiceDirectory,
   composeImported,
   importedVersion,
 } from './stack-import-services.ts'
-import type { ExecResponse } from './wire.ts'
+import type { ExecResponse, TierOff } from './wire.ts'
 
 /** The longest piece of a failed step's output its refusal quotes. */
 const QUOTED_OUTPUT_CHARS = 300
@@ -190,6 +192,49 @@ export function readyTemplateCopy(
       ${local ? sql`AND n.region_key=${region} AND n.lifecycle='active' AND n.duplicate_seen_at IS NULL` : sql``}
       ${node ? sql`AND c.node=${node}` : sql``}
       ORDER BY (n.region_key=${region}) DESC NULLS LAST, c.node LIMIT 1`,
+  )
+}
+
+/**
+ * Why a template has no ready copy: the tier it needs and, when no node serves that tier, what each
+ * node offers and why the tier is off there. `local` reads the region alone, as `readyTemplateCopy`.
+ */
+export async function noReadyCopy(
+  db: Db,
+  id: string,
+  region: string,
+  local: boolean,
+): Promise<SandboxError> {
+  const template = await one<{ isolation: Isolation | null }>(
+    db,
+    sql`SELECT spec->>'isolation' AS isolation FROM templates WHERE id=${id}`,
+  )
+  const tier = template?.isolation
+  if (!tier) return new SandboxError('no_room', 'Template has no ready copy')
+  const nodes = await rows<{
+    name: string
+    features: string[]
+    tiers_off: Record<string, TierOff>
+  }>(
+    db,
+    sql`SELECT name,features,tiers_off FROM fleet_nodes
+      WHERE lifecycle='active' AND duplicate_seen_at IS NULL
+      ${local ? sql`AND region_key=${region}` : sql``} ORDER BY name`,
+  )
+  if (nodes.some((n) => nodeIsolations(n.features).includes(tier)))
+    return new SandboxError(
+      'no_room',
+      `Template has no ready copy on the ${tier} tier yet`,
+    )
+  const why = nodes
+    .map(
+      (n) =>
+        `${n.name}: ${tierRefusal(tier, nodeIsolations(n.features), n.tiers_off)}`,
+    )
+    .join('; ')
+  return new SandboxError(
+    'no_room',
+    `No node can serve the ${tier} tier this template needs${why ? ` (${why})` : ''}`,
   )
 }
 

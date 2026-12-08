@@ -15,7 +15,7 @@ import type { Queryable } from '../database.ts'
 import { deriveHealth, type Health, type Thresholds } from '../health.ts'
 import type { Lifecycle } from '../placement.ts'
 import { lock, one } from '../sql.ts'
-import type { NodeCapacity, NodeIssue, UpgradeOffer } from '../wire.ts'
+import type { NodeCapacity, NodeIssue, TierOff, UpgradeOffer } from '../wire.ts'
 
 /** A request the registry turns down, with the status and code the node endpoint answers. */
 export class Refused extends Error {
@@ -77,6 +77,8 @@ export interface NodeRow {
   capacity: Partial<NodeCapacity>
   daemon_version: string | null
   features: string[]
+  /** Each tier the node doesn't serve, as it last reported: why, and what would turn it on. */
+  tiers_off: Record<string, TierOff>
   issues: NodeIssue[]
   labels: Record<string, string>
   last_probe: Record<string, unknown> | null

@@ -43,6 +43,7 @@ import { SDK_DEFAULTS } from './sdk-defaults.ts'
 import { jsonb, one, rows } from './sql.ts'
 import {
   enrollStack,
+  noReadyCopy,
   readyTemplateCopy,
   type StackPreparation,
 } from './stack-templates.ts'
@@ -414,7 +415,12 @@ export class PublicModel {
           copy = await readyTemplateCopy(this.db, template.id, region, true)
         }
         if (!copy)
-          throw new SandboxError('no_room', 'Template has no ready copy')
+          throw await noReadyCopy(
+            this.db,
+            template.id,
+            region,
+            !!template.stack,
+          )
         if (template.stack) {
           if (body.sparePorts === undefined && template.spare_ports != null)
             body = { ...body, sparePorts: template.spare_ports }

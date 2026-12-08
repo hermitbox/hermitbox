@@ -8,7 +8,7 @@ description: Choose how strongly each sandbox is kept from your host, from confi
 You choose how strongly each sandbox is kept from your host and from other sandboxes, through the
 same API. There are five strengths, called tiers, from confined processes on the host's kernel to a
 virtual machine with its own kernel. A request that names a tier gets it, or a refusal that names
-the tiers the host offers, and `hermitbox doctor` says what would turn the others on.
+the tiers the host offers, why the one you asked for is off and what would turn it on.
 
 The `process` and `wasm` tiers need no root. The others need Docker, Podman or KVM on the host, as
 the table shows.
@@ -129,11 +129,16 @@ The chosen tier is stored before compute starts and never changes for the life o
 
 When you name a tier, you get that tier or a refusal. A `container` request never runs on `runsc`,
 and a `gvisor` request never runs without it. When no healthy node serves the tier, creation
-answers 503 `no_room`, naming each node and what it offers, and leaves no sandbox behind:
+answers 503 `no_room`, naming each node, what it offers, and why the tier is off there, and
+leaves no sandbox behind:
 
 ```txt
-No node can serve the vm tier for this request (node-1: offers container, process, not vm)
+No node can serve the vm tier for this request (node-1: offers process, wasm, not vm. The vm tier
+is off: VM requires working /dev/kvm: No such file or directory (os error 2). Run on a host with
+KVM, and give this user read and write access to /dev/kvm (usually its kvm group))
 ```
+
+A template whose tier no node serves is refused the same way, naming the tier it needs.
 
 The same holds for guarantees. Each sandbox reports `guarantees`, such as `own-kernel`,
 `memory-limit`, `private-network` and `host-firewall`, and a guarantee its node doesn't announce

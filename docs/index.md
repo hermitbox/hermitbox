@@ -54,7 +54,7 @@ URL, or a desktop in your browser. You can also run the agent itself inside one:
   builds a template from a Git repository.
 - **The isolation you asked for, or a clear refusal.** Five tiers, from a confined process to a
   virtual machine with its own kernel, run side by side wherever the host allows
-  them. A request that names a tier gets it, or a refusal that names the tiers the host offers.
+  them. A request that names a tier gets it, or a refusal that says why it is off.
 - **Every caller.** Agents connect over MCP. Code calls the TypeScript, Python and Rust SDKs, the
   CLI or the HTTP API.
 - **Open source.** Hermitbox is AGPL-3.0-only; the SDKs and integrations your code links are

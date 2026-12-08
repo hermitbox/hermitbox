@@ -73,6 +73,7 @@ export type WorkloadMetrics = Writes['WorkloadMetrics']
 export type EnrollRequest = Writes['EnrollRequest']
 export type EnrollResponse = Reads['EnrollResponse']
 export type HeartbeatRequest = Writes['HeartbeatRequest']
+export type TierOff = Writes['TierOff']
 export type UpgradeOffer = Reads['UpgradeOffer']
 export type Fence = Reads['Fence']
 /**

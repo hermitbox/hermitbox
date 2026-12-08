@@ -261,6 +261,8 @@ pub struct Manager {
     restart_wake: tokio::sync::Notify,
     runtime_info: Mutex<Option<RuntimeInfo>>,
     host_probe: Mutex<crate::probe::Report>,
+    /// The tiers this node doesn't serve, why and what turns each on, as its construction found.
+    tiers_off: Mutex<std::collections::BTreeMap<String, crate::protocol::wire::TierOff>>,
     memory_total_mb: u64,
     cpus: u32,
     fleet: Mutex<FleetState>,
@@ -434,6 +436,7 @@ impl Manager {
             restart_wake: tokio::sync::Notify::new(),
             runtime_info: Mutex::new(None),
             host_probe: Mutex::new(crate::probe::Report::default()),
+            tiers_off: Mutex::default(),
             memory_total_mb: facts.memory_total_bytes.map_or(0, |b| b / (1024 * 1024)),
             cpus: facts.cpus,
             fleet: Mutex::new(FleetState::default()),
