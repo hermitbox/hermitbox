@@ -341,6 +341,13 @@ body {
     display: none;
   }
 }
+/* A phone: the docs home's title and lede take more lines, so its beach is taller and the horizon
+ * stays below them. */
+@media (max-width: 560px) {
+  .hb-dhome {
+    height: 520px;
+  }
+}
 /* Below a 360px phone the search keeps its prompt mark alone (the button's label still names it),
  * so the header fits. */
 @media (max-width: 359px) {

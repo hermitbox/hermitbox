@@ -34,7 +34,8 @@ Linux (x86_64 or aarch64), as your own user, with no root and no Docker. It inst
 starts it, and saves credentials for the CLI, `hermitbox mcp` and the SDKs. Try it:
 
 ```sh
-~/.local/bin/hermitbox run -- echo hello
+export PATH="$HOME/.local/bin:$PATH"
+hermitbox run -- echo hello
 ```
 
 ### Connect your agent

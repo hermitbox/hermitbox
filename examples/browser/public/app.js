@@ -182,7 +182,10 @@ function turnstileToken() {
         appearance: 'interaction-only',
         callback: resolve,
         'error-callback': () => reject(new Error('the check that you are a person failed')),
-        'before-interactive-callback': () => box.classList.add('shown'),
+        'before-interactive-callback': () => {
+          box.classList.add('shown')
+          note('One check that you are a person: bottom right')
+        },
         'after-interactive-callback': () => box.classList.remove('shown'),
       })
     }
@@ -201,6 +204,7 @@ async function create() {
     note(`${error.message}. Try again.`, true)
     return false
   }
+  note('making your browser')
   const t = performance.now()
   let answer
   let body

@@ -115,6 +115,8 @@ function loadCheck(siteKey) {
         },
         'before-interactive-callback': () => {
           $('check').hidden = false
+          note('One check that you are a person: bottom right')
+          event('one check that you are a person: bottom right')
         },
         'after-interactive-callback': () => {
           $('check').hidden = true
@@ -668,6 +670,8 @@ async function boot() {
     await clicked
     $('go').disabled = true
     enter()
+    note('Making your sandbox and its database')
+    event('making your sandbox…')
     await waits
     const made = await make()
     banner()
