@@ -400,7 +400,7 @@ test('Wrangler inference supports toml, json, jsonc, bare repos, Vite precedence
     expect(await templates.inferRepository(path)).toMatchObject({
       port: 8799,
       start:
-        'sh -c \'export PATH="./node_modules/.bin:$PATH" && node generate.js && exec env FOO=bar ./node_modules/.bin/wrangler dev --remote --ip 0.0.0.0 --port 8799\'',
+        'sh -c \'export PATH="$PWD/node_modules/.bin:$PATH" && node generate.js && exec env FOO=bar wrangler dev --remote --ip 0.0.0.0 --port 8799\'',
     })
 
     await writeFile(
@@ -459,6 +459,41 @@ test('Wrangler inference supports toml, json, jsonc, bare repos, Vite precedence
       port: 5173,
       start: 'npm run dev -- --host 0.0.0.0 --port 5173 --strictPort',
     })
+  } finally {
+    await rm(path, { recursive: true, force: true })
+  }
+})
+
+test('a wrangler script that changes directory still finds the package binary', async () => {
+  const path = await mkdtemp(join(tmpdir(), 'hermitbox-repo-cd-'))
+  try {
+    await mkdir(join(path, 'worker'))
+    await mkdir(join(path, 'node_modules/.bin'), { recursive: true })
+    await writeFile(
+      join(path, 'node_modules/.bin/wrangler'),
+      '#!/bin/sh\necho "$PWD $*"\n',
+      { mode: 0o755 },
+    )
+    await writeFile(join(path, 'worker/wrangler.toml'), 'name = "worker"\n')
+    await writeFile(
+      join(path, 'package.json'),
+      JSON.stringify({
+        name: 'counter',
+        scripts: { dev: 'cd worker && wrangler dev --ip 127.0.0.1' },
+        devDependencies: { wrangler: '4.169.0' },
+      }),
+    )
+    const { start } = await templates.inferRepository(path)
+    expect(start).toBe(
+      'sh -c \'export PATH="$PWD/node_modules/.bin:$PATH" && cd worker && exec wrangler dev --ip 0.0.0.0 --port 8787\'',
+    )
+    const ran = execFileSync('sh', ['-c', start ?? ''], {
+      cwd: path,
+      encoding: 'utf8',
+    })
+    expect(ran.trim()).toBe(
+      `${join(path, 'worker')} dev --ip 0.0.0.0 --port 8787`,
+    )
   } finally {
     await rm(path, { recursive: true, force: true })
   }
