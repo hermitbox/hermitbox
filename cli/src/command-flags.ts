@@ -26,10 +26,26 @@ const POSITIONAL: Readonly<Record<string, number>> = {
   replace: 3,
   chmod: 3,
   sync: 3,
-  git: 3,
   'keep-alive': 2,
   ttl: 2,
   idle: 2,
+}
+
+/** How many arguments, the subcommand first, each `sandbox git` subcommand reads by position
+ * (`sandbox-field.ts`): a URL, a branch or a message, and for `add` every path that follows. */
+const GIT_POSITIONAL: Readonly<Record<string, number>> = {
+  clone: 2,
+  branch: 2,
+  checkout: 2,
+  commit: 2,
+  add: Number.POSITIVE_INFINITY,
+}
+
+/** What `verb` reads by position after `sandbox`: the sandbox's ID and, for `git`, its subcommand
+ * and that subcommand's own. */
+function positionalOf(verb: string, args: readonly string[]): number {
+  if (verb !== 'git') return POSITIONAL[verb] ?? 0
+  return 1 + (GIT_POSITIONAL[args[2] ?? ''] ?? 1)
 }
 
 const each = (table: Record<string, readonly string[]>) =>
@@ -137,7 +153,7 @@ export async function refuseUnknownFlags(command: string, args: string[]) {
   const split = args.indexOf('--')
   const end =
     split >= 0 ? split : COMMAND_VERBS.includes(verb) ? 2 : args.length
-  const positional = POSITIONAL[verb] ?? 0
+  const positional = positionalOf(verb, args)
   const unknown = args
     .slice(0, end)
     .find(
