@@ -208,9 +208,10 @@ Nice is a best-effort process priority, not a per-sandbox CPU weight. `resources
 refused with 422 before compute starts, and so is `resources.cpuMillis` where the sandbox's cgroup
 can't hold it ([Limits](#limits)). Units reserve `cpuReservationMillis` for admission.
 
-Without a cgroup's `memory.max`, the agent samples the entire descendant tree's RSS every 100 ms
-and kills it when its memory budget is exceeded. That is not a hard memory cap: allocations can
-overshoot between samples, and shared pages might be counted more than once.
+Without a cgroup's `memory.max`, the agent samples the entire descendant tree's RSS every 100 ms.
+When that sum passes the memory budget, it reads each process's proportional share (PSS), which
+counts a page several processes share once, and kills the tree only if that passes the budget too.
+That is not a hard memory cap: allocations can overshoot between samples.
 
 Admission uses the enclosing container's readable memory allowance, not unrestricted host RAM. The
 enclosing platform's own memory limit still applies.
