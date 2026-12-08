@@ -30,6 +30,18 @@ type AgentResult = components['schemas']['AgentResult']
 
 export const SANDBOX_DATA_DIR = '/data'
 
+const DEFAULT_MAX_COMPLETED_PROCESSES = 64
+const DEFAULT_MAX_COMPLETED_BYTES = 8 * SDK_DEFAULTS.captureBytes
+const DEFAULT_RETAIN_COMPLETED_MS =
+  5 * SDK_DEFAULTS.units.m * SDK_DEFAULTS.secondMs
+
+export type ProcessRegistryOptions = {
+  maxCompletedProcesses?: number
+  maxCompletedBytes?: number
+  retainCompletedMs?: number
+  now?: () => number
+}
+
 export type SandboxFileStatInfo = {
   name: string
   kind: 'file' | 'directory' | 'symlink' | 'other'
@@ -55,12 +67,12 @@ export type ContainerFileBridge = {
 
 export type TrackedProcess = {
   view: AgentProcess
-  output: { stdout: string; stderr: string }
   chunks: OutputChunk[]
   capturedBytes: number
   stdoutTruncated: boolean
   stderrTruncated: boolean
   done: boolean
+  completedAt?: number
   subscribers: Set<(chunk: OutputChunk) => void>
   promise: Promise<AgentResult>
   signal?(sig: string): Promise<void>
@@ -78,31 +90,77 @@ export type AgentRuntime = {
 }
 
 export class ProcessRegistry {
+  private readonly maxCompletedProcesses: number
+  private readonly maxCompletedBytes: number
+  private readonly retainCompletedMs: number
+  private readonly now: () => number
   private readonly processes = new Map<string, TrackedProcess>()
+  private readonly completedOrder = new Set<string>()
   private readonly idempotent = new Map<
     string,
     { fingerprint: string; procId: string }
   >()
+  private readonly idempotentByProc = new Map<string, Set<string>>()
   private readonly pendingIdempotent = new Map<
     string,
     { fingerprint: string; promise: Promise<TrackedProcess> }
   >()
+  private completedBytes = 0
   private nextPid = 100
 
+  constructor(options: ProcessRegistryOptions = {}) {
+    this.maxCompletedProcesses = Math.max(
+      0,
+      options.maxCompletedProcesses ?? DEFAULT_MAX_COMPLETED_PROCESSES,
+    )
+    this.maxCompletedBytes = Math.max(
+      0,
+      options.maxCompletedBytes ?? DEFAULT_MAX_COMPLETED_BYTES,
+    )
+    this.retainCompletedMs = Math.max(
+      0,
+      options.retainCompletedMs ?? DEFAULT_RETAIN_COMPLETED_MS,
+    )
+    this.now = options.now ?? (() => Date.now())
+  }
+
   list(): AgentProcess[] {
+    this.pruneCompleted()
     return [...this.processes.values()].map((item) => item.view)
   }
 
+  retainedCompletedBytes(): number {
+    this.pruneCompleted()
+    return this.completedBytes
+  }
+
   get(id: string): TrackedProcess | undefined {
+    this.pruneCompleted()
     return this.processes.get(id)
   }
 
   getIdempotent(key: string) {
+    this.pruneCompleted()
     return this.idempotent.get(key)
   }
 
   setIdempotent(key: string, fingerprint: string, procId: string) {
+    if (!this.processes.has(procId)) return
+    const prev = this.idempotent.get(key)
+    if (prev && prev.procId !== procId) {
+      const prevKeys = this.idempotentByProc.get(prev.procId)
+      prevKeys?.delete(key)
+      if (prevKeys && prevKeys.size === 0) {
+        this.idempotentByProc.delete(prev.procId)
+      }
+    }
     this.idempotent.set(key, { fingerprint, procId })
+    let keys = this.idempotentByProc.get(procId)
+    if (!keys) {
+      keys = new Set()
+      this.idempotentByProc.set(procId, keys)
+    }
+    keys.add(key)
   }
 
   getPendingIdempotent(key: string) {
@@ -122,7 +180,7 @@ export class ProcessRegistry {
   }
 
   pushChunk(entry: TrackedProcess, chunk: OutputChunk) {
-    if (chunk.bytes.byteLength === 0) return
+    if (entry.done || chunk.bytes.byteLength === 0) return
     const copy = new Uint8Array(chunk.bytes)
     const remaining = SDK_DEFAULTS.captureBytes - entry.capturedBytes
     if (remaining > 0) {
@@ -141,6 +199,70 @@ export class ProcessRegistry {
     }
   }
 
+  private retire(procId: string): void {
+    this.completedOrder.delete(procId)
+    const entry = this.processes.get(procId)
+    if (entry) {
+      this.processes.delete(procId)
+      if (entry.done) {
+        this.completedBytes = Math.max(
+          0,
+          this.completedBytes - entry.capturedBytes,
+        )
+      }
+    }
+    const keys = this.idempotentByProc.get(procId)
+    if (keys) {
+      for (const key of keys) {
+        this.idempotent.delete(key)
+      }
+      this.idempotentByProc.delete(procId)
+    }
+  }
+
+  pruneCompleted(): void {
+    const now = this.now()
+    for (const procId of [...this.completedOrder]) {
+      const entry = this.processes.get(procId)
+      if (!entry) {
+        this.retire(procId)
+        continue
+      }
+      if (
+        entry.subscribers.size === 0 &&
+        entry.completedAt !== undefined &&
+        now - entry.completedAt >= this.retainCompletedMs
+      ) {
+        this.retire(procId)
+      }
+    }
+    for (const procId of [...this.completedOrder]) {
+      if (
+        this.completedOrder.size <= this.maxCompletedProcesses &&
+        this.completedBytes <= this.maxCompletedBytes
+      ) {
+        break
+      }
+      if (this.maxCompletedProcesses >= 1 && this.completedOrder.size <= 1) {
+        break
+      }
+      const entry = this.processes.get(procId)
+      if (entry && entry.subscribers.size > 0) {
+        continue
+      }
+      this.retire(procId)
+    }
+  }
+
+  private markCompleted(entry: TrackedProcess): void {
+    if (entry.done) return
+    entry.done = true
+    entry.completedAt = this.now()
+    this.completedOrder.add(entry.view.id)
+    this.completedBytes += entry.capturedBytes
+    this.pruneCompleted()
+  }
+
   private createEntry(
     runPromise: Promise<ContainerExecResult>,
     pidOverride?: number,
@@ -151,11 +273,11 @@ export class ProcessRegistry {
       initialChunks?: OutputChunk[]
     },
   ): TrackedProcess {
+    this.pruneCompleted()
     const id = crypto.randomUUID()
     const pid = pidOverride ?? this.nextPid++
     const entry: TrackedProcess = {
       view: { id, pid, running: true, result: null },
-      output: { stdout: '', stderr: '' },
       chunks: [],
       capturedBytes: 0,
       stdoutTruncated: false,
@@ -204,9 +326,8 @@ export class ProcessRegistry {
           stderrTruncated:
             entry.stderrTruncated || Boolean(res.stderrTruncated),
         }
-        entry.output = { stdout: res.stdout, stderr: res.stderr }
         entry.view = { id, pid, running: false, result }
-        entry.done = true
+        this.markCompleted(entry)
         return result
       })
       .catch((error) => {
@@ -225,9 +346,8 @@ export class ProcessRegistry {
           stdoutTruncated: entry.stdoutTruncated,
           stderrTruncated: entry.stderrTruncated,
         }
-        entry.output = { stdout: '', stderr: msg }
         entry.view = { id, pid, running: false, result }
-        entry.done = true
+        this.markCompleted(entry)
         return result
       })
     this.processes.set(id, entry)

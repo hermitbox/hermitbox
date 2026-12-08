@@ -277,7 +277,7 @@ export function assertBackendSupports(
   }
 
   const hasEgressRules = Boolean(
-    spec.egress?.allow?.length || spec.egress?.deny?.length,
+    spec.egress?.allow !== undefined || spec.egress?.deny?.length,
   )
   if (hasEgressRules && capabilities.egress === 'none') {
     throw new ContainerBackendError(

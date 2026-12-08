@@ -191,6 +191,32 @@ describe('CloudflareContainerBackend', () => {
       interceptHttps: true,
       hostFirewall: true,
     })
+    expect(cloudflareEgressPolicy('internet', { allow: [] })).toEqual({
+      enableInternet: false,
+      allowedHosts: [],
+      deniedHosts: [],
+      interceptHttps: false,
+      hostFirewall: true,
+    })
+    expect(
+      cloudflareEgressPolicy('internet', {
+        allow: [],
+        deny: ['blocked.example'],
+      }),
+    ).toEqual({
+      enableInternet: false,
+      allowedHosts: [],
+      deniedHosts: ['blocked.example'],
+      interceptHttps: false,
+      hostFirewall: true,
+    })
+    expect(cloudflareEgressPolicy('none', { allow: [] })).toEqual({
+      enableInternet: false,
+      allowedHosts: [],
+      deniedHosts: [],
+      interceptHttps: false,
+      hostFirewall: true,
+    })
     expect(cloudflareEgressPolicy('internet')).toEqual({
       enableInternet: true,
       allowedHosts: undefined,

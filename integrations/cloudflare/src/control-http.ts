@@ -644,6 +644,9 @@ async function performCreateSandbox(
   }
   const liveSpec: ContainerStartSpec = {
     ...storedSpec,
+    ...(storedSpec.network === 'none' && !body.egress
+      ? { egress: undefined }
+      : {}),
     secrets: secretKeys.length ? { ...body.secrets } : undefined,
   }
 
@@ -941,6 +944,7 @@ export async function handleControlRequest(
           ...record.spec,
           generation: nextGen,
           secrets,
+          ...(record.spec.network === 'none' ? { egress: undefined } : {}),
         })
       } catch (error) {
         const live = await backend.inspect(id).catch(() => null)
@@ -1069,7 +1073,9 @@ export async function handleControlRequest(
         throw error
       }
       const nextSpec: ContainerStartSpec = {
-        ...startSpec,
+        ...record.spec,
+        generation: nextGen,
+        network: body.network,
         secrets: undefined,
         snapshotId: undefined,
       }

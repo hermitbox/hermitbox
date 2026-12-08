@@ -308,12 +308,12 @@ export function cloudflareEgressPolicy(
     }
   }
 
-  if (allow.length > 0) {
+  if (egress?.allow !== undefined) {
     return {
       enableInternet: false,
       allowedHosts: allow,
       deniedHosts: deny,
-      interceptHttps: true,
+      interceptHttps: allow.length > 0,
       hostFirewall: true,
     }
   }

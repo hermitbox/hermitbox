@@ -46,6 +46,17 @@ function createMinimalControlHarness(options?: {
     Awaited<ReturnType<ControlStore['getIdempotent']>>
   >()
   let bootStarts = 0
+  const bootConfigs: Array<{
+    id: string
+    generation: number
+    egress: {
+      enableInternet: boolean
+      allowedHosts?: string[]
+      deniedHosts?: string[]
+      interceptHttps: boolean
+      hostFirewall: boolean
+    }
+  }> = []
 
   const host: CloudflareContainerHost = {
     declaredImages: () => ({
@@ -58,6 +69,7 @@ function createMinimalControlHarness(options?: {
       readRecord: async () => inspections.get(id) ?? null,
       startWithGeneration: async (generation, config) => {
         bootStarts += 1
+        bootConfigs.push({ id, generation, egress: config.egress })
         await options?.onStart?.()
         const rec: ContainerInspection = {
           id,
@@ -187,6 +199,7 @@ function createMinimalControlHarness(options?: {
     request,
     get: (path: string) => send('GET', path),
     bootStartCount: () => bootStarts,
+    bootConfigs,
   }
 }
 
@@ -626,7 +639,9 @@ describe('Cloudflare control and agent edge cases', () => {
     }
     expect(harness.bootStartCount()).toBe(0)
   })
+})
 
+describe('Cloudflare agent, network, and process retention edge cases', () => {
   test('refuses PTY requests and advertises pty: false', async () => {
     expect(CLOUDFLARE_CAPABILITIES.pty).toBe(false)
 
@@ -911,5 +926,299 @@ describe('Cloudflare control and agent edge cases', () => {
     expect(
       ((await delRes.json()) as { error: { code: string } }).error.code,
     ).toBe('unsupported_capability')
+  })
+
+  test('retains saved egress rules across network toggle to none, stop/start, snapshot/fork, and restore to internet', async () => {
+    const restrictedPolicy = {
+      enableInternet: false,
+      allowedHosts: ['registry.npmjs.org'],
+      deniedHosts: ['blocked.example'],
+      interceptHttps: true,
+      hostFirewall: true,
+    }
+    const offlinePolicy = {
+      enableInternet: false,
+      allowedHosts: [],
+      deniedHosts: [],
+      interceptHttps: false,
+      hostFirewall: true,
+    }
+    const harness = createMinimalControlHarness()
+    const createRes = await harness.request('/v1/sandboxes', {
+      image: 'node',
+      egress: {
+        allow: ['registry.npmjs.org'],
+        deny: ['blocked.example'],
+      },
+    })
+    expect(createRes.status).toBe(StatusCodes.CREATED)
+    const created = (await createRes.json()) as { id: string }
+    expect(harness.bootConfigs.at(-1)?.egress).toEqual(restrictedPolicy)
+
+    const offRes = await harness.request(
+      `/v1/sandboxes/${created.id}/network`,
+      { network: 'none' },
+    )
+    expect(offRes.status).toBe(StatusCodes.OK)
+    expect(harness.bootConfigs.at(-1)?.egress).toEqual(offlinePolicy)
+    expect(harness.sandboxes.get(created.id)?.spec.egress).toEqual({
+      allow: ['registry.npmjs.org'],
+      deny: ['blocked.example'],
+    })
+
+    expect(
+      (await harness.request(`/v1/sandboxes/${created.id}/stop`, {})).status,
+    ).toBe(StatusCodes.OK)
+    expect(
+      (await harness.request(`/v1/sandboxes/${created.id}/start`, {})).status,
+    ).toBe(StatusCodes.OK)
+    expect(harness.bootConfigs.at(-1)?.egress).toEqual(offlinePolicy)
+
+    const snapRes = await harness.request(
+      `/v1/sandboxes/${created.id}/snapshots`,
+      {},
+    )
+    expect(snapRes.status).toBe(StatusCodes.CREATED)
+    const snap = (await snapRes.json()) as { id: string }
+
+    const forkRes = await harness.request('/v1/sandboxes', {
+      snapshot: snap.id,
+    })
+    expect(forkRes.status).toBe(StatusCodes.CREATED)
+    const forked = (await forkRes.json()) as { id: string }
+    expect(harness.bootConfigs.at(-1)?.egress).toEqual(offlinePolicy)
+
+    const forkOnRes = await harness.request(
+      `/v1/sandboxes/${forked.id}/network`,
+      { network: 'internet' },
+    )
+    expect(forkOnRes.status).toBe(StatusCodes.OK)
+    expect(harness.bootConfigs.at(-1)?.egress).toEqual(restrictedPolicy)
+
+    const origOnRes = await harness.request(
+      `/v1/sandboxes/${created.id}/network`,
+      { network: 'internet' },
+    )
+    expect(origOnRes.status).toBe(StatusCodes.OK)
+    expect(harness.bootConfigs.at(-1)?.egress).toEqual(restrictedPolicy)
+  })
+
+  test('bounds completed processes by count and retires matching idempotency keys while keeping running entries', async () => {
+    const registry = new ProcessRegistry({
+      maxCompletedProcesses: 2,
+      maxCompletedBytes: 10 * SDK_DEFAULTS.captureBytes,
+    })
+    let releaseRunning: () => void = () => undefined
+    const runningGate = new Promise<void>((resolve) => {
+      releaseRunning = resolve
+    })
+    const runtime = {
+      exec: async (req: { command: string | string[] }) => {
+        const label = Array.isArray(req.command)
+          ? req.command.join(' ')
+          : req.command
+        if (label === 'hold') {
+          await runningGate
+        }
+        return {
+          code: 0,
+          stdout: label,
+          stderr: '',
+          timedOut: false,
+          killed: false,
+          durationMs: 1,
+        }
+      },
+      files: noopFiles,
+    }
+
+    const startProc = async (command: string[], idempotencyKey: string) => {
+      const res = await handleAgentRequest(
+        new Request('https://cf.example/_hermitbox/processes', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'idempotency-key': idempotencyKey,
+          },
+          body: JSON.stringify({ command }),
+        }),
+        runtime,
+        registry,
+      )
+      expect(res.status).toBe(StatusCodes.OK)
+      return (await res.json()) as { id: string }
+    }
+
+    const active = await startProc(['hold'], 'keep-running')
+    const completed: Array<{ id: string }> = []
+    for (let i = 0; i < 4; i += 1) {
+      const started = await startProc(['echo', `item-${i}`], `done-${i}`)
+      const waitRes = await handleAgentRequest(
+        new Request(
+          `https://cf.example/_hermitbox/processes/${started.id}/wait`,
+        ),
+        runtime,
+        registry,
+      )
+      expect(waitRes.status).toBe(StatusCodes.OK)
+      completed.push(started)
+    }
+
+    const listRes = await handleAgentRequest(
+      new Request('https://cf.example/_hermitbox/processes'),
+      runtime,
+      registry,
+    )
+    const listedIds = (
+      (await listRes.json()) as { processes: Array<{ id: string }> }
+    ).processes.map((item) => item.id)
+    expect(listedIds).toEqual([
+      active.id,
+      completed[2]?.id ?? '',
+      completed[3]?.id ?? '',
+    ])
+
+    const evictedRes = await handleAgentRequest(
+      new Request(
+        `https://cf.example/_hermitbox/processes/${completed[0]?.id}`,
+      ),
+      runtime,
+      registry,
+    )
+    expect(evictedRes.status).toBe(StatusCodes.NOT_FOUND)
+    expect(registry.getIdempotent('done-0')).toBeUndefined()
+    expect(registry.getIdempotent('done-1')).toBeUndefined()
+
+    const activeReplay = await startProc(['hold'], 'keep-running')
+    expect(activeReplay.id).toBe(active.id)
+    const retainedReplay = await startProc(['echo', 'item-2'], 'done-2')
+    expect(retainedReplay.id).toBe(completed[2]?.id)
+    const retiredReuse = await startProc(
+      ['echo', 'fresh-after-evict'],
+      'done-0',
+    )
+    expect(retiredReuse.id).not.toBe(completed[0]?.id)
+
+    releaseRunning()
+    await registry.get(active.id)?.promise
+    await registry.get(retiredReuse.id)?.promise
+  })
+
+  test('bounds completed processes to the default 8 MiB capture budget', async () => {
+    const registry = new ProcessRegistry()
+    const oneMib = new Uint8Array(SDK_DEFAULTS.captureBytes).fill(65)
+    let nextPid = 500
+    const runtime = {
+      exec: async () => ({
+        code: 0,
+        stdout: '',
+        stderr: '',
+        timedOut: false,
+        killed: false,
+        durationMs: 1,
+      }),
+      spawn: async (req: {
+        onOutput?: (chunk: { stream: 'stdout'; bytes: Uint8Array }) => void
+      }) => {
+        req.onOutput?.({ stream: 'stdout', bytes: oneMib })
+        return {
+          pid: nextPid++,
+          signal: async () => undefined,
+          promise: Promise.resolve({
+            code: 0,
+            stdout: '',
+            stderr: '',
+            timedOut: false,
+            killed: false,
+            durationMs: 1,
+          }),
+        }
+      },
+      files: noopFiles,
+    }
+
+    const ids: string[] = []
+    for (let i = 0; i < 12; i += 1) {
+      const startRes = await handleAgentRequest(
+        new Request('https://cf.example/_hermitbox/processes', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'idempotency-key': `mib-${i}`,
+          },
+          body: JSON.stringify({ command: ['emit', String(i)] }),
+        }),
+        runtime,
+        registry,
+      )
+      expect(startRes.status).toBe(StatusCodes.OK)
+      const started = (await startRes.json()) as { id: string }
+      ids.push(started.id)
+      const waitRes = await handleAgentRequest(
+        new Request(
+          `https://cf.example/_hermitbox/processes/${started.id}/wait`,
+        ),
+        runtime,
+        registry,
+      )
+      expect(waitRes.status).toBe(StatusCodes.OK)
+    }
+
+    expect(registry.retainedCompletedBytes()).toBe(
+      8 * SDK_DEFAULTS.captureBytes,
+    )
+    expect(registry.list().map((item) => item.id)).toEqual(ids.slice(4))
+    for (let i = 0; i < 4; i += 1) {
+      expect(registry.get(ids[i] ?? '')).toBeUndefined()
+      expect(registry.getIdempotent(`mib-${i}`)).toBeUndefined()
+    }
+    expect(registry.getIdempotent('mib-4')?.procId).toBe(ids[4])
+  })
+
+  test('retires completed processes after retainCompletedMs expires', async () => {
+    let clockMs = 1_000_000
+    const registry = new ProcessRegistry({
+      retainCompletedMs: 5 * SDK_DEFAULTS.secondMs,
+      now: () => clockMs,
+    })
+    const runtime = {
+      exec: async () => ({
+        code: 0,
+        stdout: 'cached-output',
+        stderr: '',
+        timedOut: false,
+        killed: false,
+        durationMs: 1,
+      }),
+      files: noopFiles,
+    }
+
+    const startRes = await handleAgentRequest(
+      new Request('https://cf.example/_hermitbox/processes', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'idempotency-key': 'ttl-key',
+        },
+        body: JSON.stringify({ command: ['echo', 'hi'] }),
+      }),
+      runtime,
+      registry,
+    )
+    const started = (await startRes.json()) as { id: string }
+    await handleAgentRequest(
+      new Request(`https://cf.example/_hermitbox/processes/${started.id}/wait`),
+      runtime,
+      registry,
+    )
+
+    clockMs += 4 * SDK_DEFAULTS.secondMs
+    expect(registry.get(started.id)).toBeDefined()
+    expect(registry.getIdempotent('ttl-key')?.procId).toBe(started.id)
+
+    clockMs += SDK_DEFAULTS.secondMs
+    expect(registry.get(started.id)).toBeUndefined()
+    expect(registry.getIdempotent('ttl-key')).toBeUndefined()
+    expect(registry.retainedCompletedBytes()).toBe(0)
   })
 })
