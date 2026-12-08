@@ -2,8 +2,9 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
+/** What a running edge says of its routes, as the control plane answers its polls or doesn't. Not for route application (`routes.ts`). */
+
 import { expect, test } from 'bun:test'
-/** What a running edge says of its routes, as the control plane answers its polls or doesn't. */
 import { StatusCodes } from 'http-status-codes'
 import { SECOND_MS } from '../../control/src/durations.ts'
 import {
