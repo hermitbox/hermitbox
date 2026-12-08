@@ -37,6 +37,15 @@ export async function startEdge(config: EdgeConfig = edgeConfig()) {
   const abort = new AbortController(),
     listeners = new Map<string, Awaited<ReturnType<typeof front>>>()
   const sessions = new Map<string, EdgeRoute>()
+  const reportChains = new Map<string, Promise<void>>()
+  const enqueueReport = (sandbox: string, task: () => Promise<void>) => {
+    const previous = reportChains.get(sandbox) ?? Promise.resolve()
+    const next = previous.then(task, task)
+    const tracked = next.finally(() => {
+      if (reportChains.get(sandbox) === tracked) reportChains.delete(sandbox)
+    })
+    reportChains.set(sandbox, tracked)
+  }
   const tracing = new ServiceTracing('hermitbox-edge', config.tracesEndpoint)
   const send = async (
     path: string,
@@ -69,25 +78,32 @@ export async function startEdge(config: EdgeConfig = edgeConfig()) {
     event: 'connect' | 'disconnect',
     bytes?: { bytesUp: number; bytesDown: number },
   ) => {
-    if (event === 'disconnect' || !sessions.has(id))
-      void send('/visits', {
-        reports: [{ sandbox: route.sandbox, event, ...bytes }],
-      }).catch(() => metrics.count('report_failures_total'))
+    const firstConnect = event === 'connect' && !sessions.has(id)
     if (event === 'connect') sessions.set(id, route)
     else sessions.delete(id)
-    void send('/sessions', {
-      id,
-      sandbox: route.sandbox,
-      epoch: route.epoch,
-      event,
-    }).catch(() => metrics.count('report_failures_total'))
-    if (
+    const becameIdle =
       event === 'disconnect' &&
       ![...sessions.values()].some((r) => r.sandbox === route.sandbox)
-    )
-      void send('/idle', { sandbox: route.sandbox }).catch(() =>
-        metrics.count('report_failures_total'),
+    enqueueReport(route.sandbox, async () => {
+      if (event === 'connect' && !firstConnect && !sessions.has(id)) return
+      if (event === 'disconnect' || firstConnect)
+        await send('/visits', {
+          reports: [{ sandbox: route.sandbox, event, ...bytes }],
+        }).catch(() => metrics.count('report_failures_total'))
+      await send('/sessions', {
+        id,
+        sandbox: route.sandbox,
+        epoch: route.epoch,
+        event,
+      }).catch(() => metrics.count('report_failures_total'))
+      if (
+        becameIdle &&
+        ![...sessions.values()].some((r) => r.sandbox === route.sandbox)
       )
+        await send('/idle', { sandbox: route.sandbox }).catch(() =>
+          metrics.count('report_failures_total'),
+        )
+    })
   }
   const hold = new Hold(async (route, signal) => {
     const r = await send('/wake', { route }, signal)
