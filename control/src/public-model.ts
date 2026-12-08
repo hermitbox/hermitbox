@@ -358,7 +358,11 @@ export class PublicModel {
         body.template,
         body.services,
       )
-      if (!template) throw new SandboxError('not_found', 'No such template')
+      if (!template)
+        throw new SandboxError(
+          'not_found',
+          `No template named ${body.template} in this project: hermitbox template ls lists them, and hermitbox template create ${body.template} makes a built-in one`,
+        )
       const version = await one<{
         snapshot: string
         start: string | null
