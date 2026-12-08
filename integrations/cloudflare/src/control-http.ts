@@ -1,0 +1,804 @@
+// SPDX-FileCopyrightText: 2026 The Hermitbox Authors
+// SPDX-License-Identifier: Apache-2.0
+
+/**
+ * Pure HTTP router for Hermitbox's `/healthz` and `/v1/*` control API over
+ * `CloudflareContainerBackend`. Handles bearer authentication, idempotency,
+ * sandbox creation/forks, lifecycle transitions, scoped HMAC capability tokens,
+ * endpoints, logs, snapshots, and explicit refusal error envelopes.
+ *
+ * This module owns no Durable Object SQLite storage or Worker bindings directly;
+ * persistence is supplied through `ControlStore`.
+ */
+
+import {
+  ContainerBackendError,
+  type ContainerStartSpec,
+  type Guarantee,
+} from 'hermitbox/backend'
+import { StatusCodes } from 'http-status-codes'
+import type { components } from '../../../sdk/typescript/src/generated/api.ts'
+import { SDK_DEFAULTS } from '../../../sdk/typescript/src/generated/defaults.ts'
+import type { CloudflareContainerBackend } from './backend.ts'
+
+type MakeRequest = components['schemas']['MakeRequest']
+type SandboxView = components['schemas']['Sandbox']
+
+import { cloudflareGuaranteesFor } from './capabilities.ts'
+import {
+  encodeBase64,
+  signSandboxToken,
+  timingSafeEqualText,
+} from './tokens.ts'
+
+const TOKEN_TTL_SECONDS = 300
+const HTTP_PORT = 80
+const HTTPS_PORT = 443
+
+export type ExtendedMakeRequest = MakeRequest & {
+  name?: string
+  metadata?: Record<string, unknown>
+  autoDelete?: boolean
+  localBinds?: ContainerStartSpec['localBinds']
+}
+
+export type StoredSandbox = {
+  id: string
+  project: string
+  generation: number
+  name?: string
+  labels?: Record<string, string>
+  metadata?: Record<string, unknown>
+  autoDelete?: boolean
+  spec: Omit<ContainerStartSpec, 'env'> & { env?: Record<string, string> }
+  state: SandboxView['state']
+  guarantees: Record<Guarantee, boolean>
+  idle?: number
+  ttl?: number
+  createdAt: string
+  updatedAt: string
+  expiresAt: string | null
+}
+
+export type StoredSnapshot = {
+  id: string
+  sandbox: string
+  project: string
+  sizeBytes: number
+  at: string
+  spec: StoredSandbox['spec']
+}
+
+export type IdempotentEntry = {
+  fingerprint: string
+  response: SandboxView
+}
+
+export interface ControlStore {
+  getSandbox(id: string): Promise<StoredSandbox | null>
+  findSandboxByName(
+    project: string,
+    name: string,
+  ): Promise<StoredSandbox | null>
+  listSandboxes(project: string): Promise<StoredSandbox[]>
+  putSandbox(record: StoredSandbox): Promise<void>
+  deleteSandbox(id: string): Promise<boolean>
+  getSnapshot(id: string): Promise<StoredSnapshot | null>
+  listSnapshots(sandboxId: string): Promise<StoredSnapshot[]>
+  putSnapshot(record: StoredSnapshot): Promise<void>
+  deleteSnapshot(sandboxId: string, snapshotId: string): Promise<boolean>
+  getIdempotent(project: string, key: string): Promise<IdempotentEntry | null>
+  putIdempotent(
+    project: string,
+    key: string,
+    entry: IdempotentEntry,
+  ): Promise<void>
+}
+
+export type ControlHttpOptions = {
+  apiKey: string
+  tokenSecret: string
+  project?: string
+  backend: CloudflareContainerBackend
+  store: ControlStore
+  edgeDomain?: string
+  publicOrigin?: string
+  data?: (sandbox: StoredSandbox, request: Request) => Promise<Response>
+}
+
+function jsonError(
+  code: string,
+  message: string,
+  status: number,
+  details?: unknown,
+): Response {
+  return Response.json(
+    {
+      error: {
+        code,
+        message,
+        ...(details !== undefined ? { details } : {}),
+      },
+    },
+    { status },
+  )
+}
+
+function mapError(error: unknown): Response {
+  if (error instanceof ContainerBackendError) {
+    const status =
+      error.code === 'not_found'
+        ? StatusCodes.NOT_FOUND
+        : error.code === 'not_running' || error.code === 'generation_fenced'
+          ? StatusCodes.CONFLICT
+          : error.code === 'backend_failed'
+            ? StatusCodes.BAD_GATEWAY
+            : StatusCodes.UNPROCESSABLE_ENTITY
+    return jsonError(
+      error.code,
+      error.message,
+      status,
+      error.missing || error.remediation
+        ? { missing: error.missing, remediation: error.remediation }
+        : undefined,
+    )
+  }
+  if (error instanceof SyntaxError) {
+    return jsonError(
+      'invalid_request',
+      'Invalid JSON body',
+      StatusCodes.UNPROCESSABLE_ENTITY,
+    )
+  }
+  const message = error instanceof Error ? error.message : 'Request failed'
+  return jsonError('internal_error', message, StatusCodes.INTERNAL_SERVER_ERROR)
+}
+
+function originFrom(request: Request, options: ControlHttpOptions): string {
+  return (options.publicOrigin ?? new URL(request.url).origin).replace(
+    /\/$/,
+    '',
+  )
+}
+
+function buildEndpoints(
+  record: StoredSandbox,
+  origin: string,
+  edgeDomain?: string,
+): SandboxView['endpoints'] {
+  const originUrl = new URL(origin)
+  const fallbackPublicPort = Number(
+    originUrl.port ||
+      (originUrl.protocol === 'https:' ? HTTPS_PORT : HTTP_PORT),
+  )
+  return (record.spec.ports ?? [])
+    .filter((port) => port.audience === 'public')
+    .map((port) => {
+      if (edgeDomain) {
+        const hostname = `${record.id}-${port.port}.${edgeDomain}`
+        return {
+          name: port.name,
+          host: hostname,
+          hostname,
+          port: port.port,
+          publicPort: HTTPS_PORT,
+          protocol: port.protocol ?? 'tcp',
+        }
+      }
+      return {
+        name: port.name,
+        host: `${origin}/_ports/${encodeURIComponent(record.id)}/${port.port}`,
+        hostname: originUrl.hostname,
+        port: port.port,
+        publicPort: fallbackPublicPort,
+        protocol: port.protocol ?? 'tcp',
+      }
+    })
+}
+
+function toView(
+  record: StoredSandbox,
+  origin: string,
+  edgeDomain?: string,
+): SandboxView {
+  return {
+    id: record.id,
+    project: record.project,
+    name: record.name,
+    labels: record.labels,
+    metadata: record.metadata,
+    workdir: record.spec.workdir ?? '/data',
+    idle: record.idle,
+    autoDelete: record.autoDelete,
+    isolation: 'container',
+    backend: { engine: 'cloudflare', rootless: true },
+    guarantees: record.guarantees,
+    files: true,
+    agent: {
+      url: `${origin}/_sandboxes/${encodeURIComponent(record.id)}`,
+    },
+    state: record.state,
+    node: 'cloudflare',
+    epoch: record.generation,
+    endpoints: buildEndpoints(record, origin, edgeDomain),
+    usage: null,
+    issues: [],
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    expiresAt: record.expiresAt,
+  }
+}
+
+function labelsMatch(
+  candidate: Record<string, string> | undefined,
+  required: Record<string, string>,
+): boolean {
+  for (const [key, value] of Object.entries(required)) {
+    if (candidate?.[key] !== value) return false
+  }
+  return true
+}
+
+function computeExpiry(nowMs: number, ttlSeconds?: number): string | null {
+  return ttlSeconds !== undefined
+    ? new Date(nowMs + ttlSeconds * SDK_DEFAULTS.secondMs).toISOString()
+    : null
+}
+
+async function requestFingerprint(body: ExtendedMakeRequest): Promise<string> {
+  const secretEntries = Object.entries(body.secrets ?? {}).sort(([a], [b]) =>
+    a.localeCompare(b),
+  )
+  const sanitized = {
+    ...body,
+    secrets: secretEntries.map(([name]) => name),
+    secretDigestSource: secretEntries,
+  }
+  const digest = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(JSON.stringify(sanitized)),
+  )
+  return Array.from(new Uint8Array(digest), (b) =>
+    b.toString(16).padStart(2, '0'),
+  ).join('')
+}
+
+async function createSandbox(
+  project: string,
+  body: ExtendedMakeRequest,
+  idempotencyKey: string | undefined,
+  origin: string,
+  options: ControlHttpOptions,
+): Promise<Response> {
+  const { store, backend, edgeDomain } = options
+  const fingerprint = idempotencyKey
+    ? await requestFingerprint(body)
+    : undefined
+  if (idempotencyKey && fingerprint) {
+    const cached = await store.getIdempotent(project, idempotencyKey)
+    if (cached) {
+      if (cached.fingerprint !== fingerprint) {
+        return jsonError(
+          'idempotency_key_reused',
+          'Idempotency-Key reused with different request parameters',
+          StatusCodes.UNPROCESSABLE_ENTITY,
+        )
+      }
+      return Response.json(cached.response, { status: StatusCodes.CREATED })
+    }
+  }
+
+  if (body.mounts?.length) {
+    throw new ContainerBackendError(
+      'unsupported_capability',
+      'Public S3 mounts require Cloudflare S3Gateway Worker configuration and are unavailable in plain create requests',
+      'mounts',
+    )
+  }
+  if (body.services?.length) {
+    throw new ContainerBackendError(
+      'unsupported_capability',
+      `Services (${body.services.join(', ')}) require stack templates and are unavailable on the Cloudflare container backend`,
+      'services',
+    )
+  }
+  if ((body as { egressAddresses?: unknown }).egressAddresses) {
+    throw new ContainerBackendError(
+      'unsupported_egress',
+      'Cloudflare Containers filter egress by hostname proxy only and cannot enforce egressAddresses IP/CIDR rules',
+      'egressAddresses',
+    )
+  }
+  if (body.packages?.length) {
+    throw new ContainerBackendError(
+      'unsupported_capability',
+      'packages apply only to agentOS wasm sandboxes, not Cloudflare containers',
+      'packages',
+    )
+  }
+
+  const secretKeys = Object.keys(body.secrets ?? {})
+  if (secretKeys.length > 0 && body.start === false) {
+    throw new ContainerBackendError(
+      'unsupported_capability',
+      'Secrets cannot be stored unsealed when start is false on Cloudflare',
+      'secrets',
+    )
+  }
+
+  if (body.name) {
+    const existing = await store.findSandboxByName(project, body.name)
+    if (existing) {
+      return jsonError(
+        'name_conflict',
+        `Sandbox name "${body.name}" is already in use`,
+        StatusCodes.CONFLICT,
+      )
+    }
+  }
+
+  const snapshot = body.snapshot ? await store.getSnapshot(body.snapshot) : null
+  if (body.snapshot && (!snapshot || snapshot.project !== project)) {
+    throw new ContainerBackendError(
+      'not_found',
+      `Snapshot ${body.snapshot} not found`,
+      body.snapshot,
+    )
+  }
+
+  const id = crypto.randomUUID()
+  const nowMs = Date.now()
+  const nowIso = new Date(nowMs).toISOString()
+  const generation = 1
+  const storedEnv = {
+    ...(snapshot?.spec.env ?? {}),
+    ...(body.env ?? {}),
+  }
+
+  const storedSpec: StoredSandbox['spec'] = {
+    id,
+    generation,
+    isolation: body.isolation ?? snapshot?.spec.isolation ?? 'container',
+    image: body.image ?? snapshot?.spec.image,
+    snapshotId: body.snapshot,
+    entrypoint: body.entrypoint ?? snapshot?.spec.entrypoint,
+    env: Object.keys(storedEnv).length ? storedEnv : undefined,
+    workdir: body.workdir ?? snapshot?.spec.workdir ?? '/data',
+    ports: body.ports ?? snapshot?.spec.ports,
+    network: body.network ?? snapshot?.spec.network,
+    egress: body.egress ?? snapshot?.spec.egress,
+    resources: body.resources ?? snapshot?.spec.resources,
+    units: body.units ?? snapshot?.spec.units,
+    idleSeconds: body.idle ?? snapshot?.spec.idleSeconds,
+    localBinds: body.localBinds,
+    requiredGuarantees: body.require,
+    requiredTools: body.requiredTools,
+    labels: body.labels,
+  }
+  const liveSpec: ContainerStartSpec = {
+    ...storedSpec,
+    secrets: secretKeys.length ? { ...body.secrets } : undefined,
+  }
+
+  const { policy } = await backend.validateAsync(liveSpec)
+  const shouldStart = body.start !== false
+  let state: SandboxView['state'] = shouldStart ? 'running' : 'stopped'
+  let guarantees = cloudflareGuaranteesFor(policy.hostFirewall)
+  if (shouldStart) {
+    const handle = await backend.start(liveSpec)
+    state = handle.state
+    guarantees = { ...handle.guarantees }
+  }
+
+  const record: StoredSandbox = {
+    id,
+    project,
+    generation,
+    name: body.name,
+    labels: body.labels,
+    metadata: body.metadata,
+    autoDelete: body.autoDelete,
+    spec: storedSpec,
+    state,
+    guarantees,
+    idle: body.idle ?? snapshot?.spec.idleSeconds,
+    ttl: body.ttl,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    expiresAt: computeExpiry(nowMs, body.ttl),
+  }
+  await store.putSandbox(record)
+  const view = toView(record, origin, edgeDomain)
+  if (idempotencyKey && fingerprint) {
+    await store.putIdempotent(project, idempotencyKey, {
+      fingerprint,
+      response: view,
+    })
+  }
+  return Response.json(view, { status: StatusCodes.CREATED })
+}
+
+async function requireOwnedSandbox(
+  store: ControlStore,
+  id: string,
+  project: string,
+): Promise<StoredSandbox> {
+  const record = await store.getSandbox(id)
+  if (!record || record.project !== project) {
+    throw new ContainerBackendError('not_found', `No such sandbox ${id}`, id)
+  }
+  return record
+}
+
+export async function handleControlRequest(
+  request: Request,
+  options: ControlHttpOptions,
+): Promise<Response> {
+  const url = new URL(request.url)
+  const path = url.pathname
+  const method = request.method.toUpperCase()
+  const project = options.project ?? 'default'
+
+  if (method === 'GET' && path === '/healthz') {
+    return Response.json({ status: 'ok', backend: 'cloudflare' })
+  }
+
+  if (!path.startsWith('/v1/')) {
+    return jsonError('not_found', 'No such endpoint', StatusCodes.NOT_FOUND)
+  }
+
+  const auth = request.headers.get('authorization') ?? ''
+  const token = auth.startsWith('Bearer ') ? auth.slice('Bearer '.length) : ''
+  if (!token || !(await timingSafeEqualText(token, options.apiKey))) {
+    return jsonError(
+      'unauthorized',
+      'A valid API key is required',
+      StatusCodes.UNAUTHORIZED,
+    )
+  }
+
+  const origin = originFrom(request, options)
+  const { backend, store, edgeDomain } = options
+
+  try {
+    if (method === 'GET' && path === '/v1/project') {
+      return Response.json({
+        id: project,
+        state: 'active',
+        defaults: { isolation: 'container' },
+      })
+    }
+
+    if (method === 'POST' && path === '/v1/sandboxes') {
+      const body = (await request.json()) as ExtendedMakeRequest
+      return await createSandbox(
+        project,
+        body,
+        request.headers.get('idempotency-key') ?? undefined,
+        origin,
+        options,
+      )
+    }
+
+    const forkMatch = /^\/v1\/snapshots\/([^/]+)\/sandboxes$/.exec(path)
+    if (method === 'POST' && forkMatch) {
+      const snapshotId = decodeURIComponent(forkMatch[1] ?? '')
+      const body = (await request.json()) as ExtendedMakeRequest
+      return await createSandbox(
+        project,
+        { ...body, snapshot: snapshotId },
+        request.headers.get('idempotency-key') ?? undefined,
+        origin,
+        options,
+      )
+    }
+
+    if (method === 'GET' && path === '/v1/sandboxes') {
+      const nameFilter = url.searchParams.get('name')
+      const stateFilter = url.searchParams.get('state')
+      const rawLabels = url.searchParams.get('labels')
+      const parsedLabels = rawLabels
+        ? (JSON.parse(rawLabels) as Record<string, string>)
+        : {}
+      const list = (await store.listSandboxes(project))
+        .filter((item) => !nameFilter || item.name === nameFilter)
+        .filter((item) => !stateFilter || item.state === stateFilter)
+        .filter((item) => labelsMatch(item.labels, parsedLabels))
+        .map((item) => toView(item, origin, edgeDomain))
+      return Response.json({ sandboxes: list })
+    }
+
+    const sbMatch =
+      /^\/v1\/sandboxes\/([^/]+?)(?:\/(start|stop|sleep|wake|lifetime|network|token|endpoints|snapshots|why|logs|exec)|\/snapshots\/([^/]+)|\/data\/(content|list|stat))?$/.exec(
+        path,
+      )
+    if (!sbMatch) {
+      return jsonError('not_found', 'No such endpoint', StatusCodes.NOT_FOUND)
+    }
+
+    const id = decodeURIComponent(sbMatch[1] ?? '')
+    const action = sbMatch[2]
+    const deleteSnapId = sbMatch[3] ? decodeURIComponent(sbMatch[3]) : undefined
+    const dataOp = sbMatch[4]
+
+    if (method === 'DELETE' && !action && !deleteSnapId && !dataOp) {
+      const record = await store.getSandbox(id)
+      if (!record || record.project !== project) {
+        return Response.json({ existed: false })
+      }
+      await backend.destroy(id, record.generation)
+      await store.deleteSandbox(id)
+      return Response.json({ existed: true })
+    }
+
+    let record = await requireOwnedSandbox(store, id, project)
+
+    if (method === 'GET' && !action && !deleteSnapId && !dataOp) {
+      return Response.json(toView(record, origin, edgeDomain))
+    }
+
+    if (method === 'POST' && action === 'token') {
+      const expiresAt =
+        Math.floor(Date.now() / SDK_DEFAULTS.secondMs) + TOKEN_TTL_SECONDS
+      const cap = await signSandboxToken(options.tokenSecret, {
+        sub: id,
+        epoch: record.generation,
+        exp: expiresAt,
+      })
+      return Response.json({
+        token: cap,
+        expiresAt,
+        epoch: record.generation,
+        url: `${origin}/_sandboxes/${encodeURIComponent(id)}`,
+        publicKey: '',
+      })
+    }
+
+    if (method === 'GET' && action === 'endpoints') {
+      return Response.json({
+        endpoints: buildEndpoints(record, origin, edgeDomain),
+      })
+    }
+
+    if (method === 'GET' && action === 'why') {
+      return Response.json({
+        network: {
+          coverage: record.guarantees['host-firewall']
+            ? 'hostname-gateway'
+            : 'unavailable',
+          truncated: false,
+          destinations: [],
+        },
+        decisions: [
+          {
+            at: record.createdAt,
+            reason: 'backend',
+            message: 'Placed on Cloudflare Containers',
+          },
+        ],
+      })
+    }
+
+    if (method === 'POST' && action === 'start') {
+      const nextGen = record.generation + 1
+      const handle = await backend.start({
+        ...record.spec,
+        generation: nextGen,
+      })
+      record = {
+        ...record,
+        generation: nextGen,
+        state: handle.state,
+        guarantees: { ...handle.guarantees },
+        updatedAt: new Date().toISOString(),
+      }
+      await store.putSandbox(record)
+      return Response.json({ sandbox: toView(record, origin, edgeDomain) })
+    }
+
+    if (method === 'POST' && action === 'wake') {
+      const handle = await backend.wake(id, record.generation)
+      record = {
+        ...record,
+        state: handle.state,
+        updatedAt: new Date().toISOString(),
+      }
+      await store.putSandbox(record)
+      return Response.json({
+        sandbox: toView(record, origin, edgeDomain),
+        tier: 'booted',
+      })
+    }
+
+    if (method === 'POST' && action === 'sleep') {
+      await backend.sleep(id, record.generation)
+      record = {
+        ...record,
+        state: 'sleeping',
+        updatedAt: new Date().toISOString(),
+      }
+      await store.putSandbox(record)
+      return Response.json({
+        sandbox: toView(record, origin, edgeDomain),
+        tier: 'stopped',
+      })
+    }
+
+    if (method === 'POST' && action === 'stop') {
+      await backend.signal(id, 'SIGTERM', record.generation)
+      record = {
+        ...record,
+        state: 'stopped',
+        updatedAt: new Date().toISOString(),
+      }
+      await store.putSandbox(record)
+      return Response.json({ sandbox: toView(record, origin, edgeDomain) })
+    }
+
+    if (method === 'POST' && action === 'lifetime') {
+      const body = (await request.json()) as {
+        ttl?: number
+        idle?: number
+        keepAlive?: number
+      }
+      const nowMs = Date.now()
+      let expiresAt = record.expiresAt
+      let idle = record.idle
+      if (body.ttl !== undefined) expiresAt = computeExpiry(nowMs, body.ttl)
+      if (body.keepAlive !== undefined)
+        expiresAt = computeExpiry(nowMs, body.keepAlive)
+      if (body.idle !== undefined) {
+        idle = body.idle
+        await backend.setInactivityTimeout(id, idle)
+      }
+      record = {
+        ...record,
+        idle,
+        expiresAt,
+        spec: { ...record.spec, idleSeconds: idle },
+        updatedAt: new Date(nowMs).toISOString(),
+      }
+      await store.putSandbox(record)
+      return Response.json(toView(record, origin, edgeDomain))
+    }
+
+    if (method === 'POST' && action === 'network') {
+      const body = (await request.json()) as { network: 'internet' | 'none' }
+      const nextGen = record.generation + 1
+      const nextSpec: ContainerStartSpec = {
+        ...record.spec,
+        generation: nextGen,
+        network: body.network,
+        ...(body.network === 'none' ? { egress: undefined } : {}),
+      }
+      const handle = await backend.start(nextSpec)
+      record = {
+        ...record,
+        generation: nextGen,
+        spec: nextSpec,
+        state: handle.state,
+        guarantees: { ...handle.guarantees },
+        updatedAt: new Date().toISOString(),
+      }
+      await store.putSandbox(record)
+      return Response.json(toView(record, origin, edgeDomain))
+    }
+
+    if (method === 'POST' && action === 'snapshots') {
+      const snap = await backend.snapshot(id)
+      const stored: StoredSnapshot = {
+        id: snap.id,
+        sandbox: id,
+        project,
+        sizeBytes: snap.sizeBytes,
+        at: snap.at,
+        spec: record.spec,
+      }
+      await store.putSnapshot(stored)
+      return Response.json(
+        { id: stored.id, sizeBytes: stored.sizeBytes, at: stored.at },
+        { status: StatusCodes.CREATED },
+      )
+    }
+
+    if (method === 'GET' && action === 'snapshots') {
+      const snaps = await store.listSnapshots(id)
+      return Response.json({
+        snapshots: snaps.map((item) => ({
+          id: item.id,
+          sizeBytes: item.sizeBytes,
+          at: item.at,
+        })),
+      })
+    }
+
+    if (method === 'DELETE' && deleteSnapId) {
+      const existed = await store.deleteSnapshot(id, deleteSnapId)
+      if (existed) await backend.deleteSnapshot(deleteSnapId)
+      return Response.json({ existed })
+    }
+
+    if (method === 'POST' && action === 'exec') {
+      const body = (await request.json()) as {
+        command: string[]
+        timeout?: number
+        env?: Record<string, string>
+      }
+      const res = await backend.exec(id, {
+        command: body.command,
+        env: body.env,
+        timeoutSeconds: body.timeout,
+      })
+      const events: string[] = []
+      if (res.stdout) {
+        events.push(
+          JSON.stringify({
+            type: 'stdout',
+            data: res.stdout,
+            truncated: false,
+          }),
+        )
+      }
+      if (res.stderr) {
+        events.push(
+          JSON.stringify({
+            type: 'stderr',
+            data: res.stderr,
+            truncated: false,
+          }),
+        )
+      }
+      events.push(
+        JSON.stringify({
+          type: 'exit',
+          code: res.code,
+          timedOut: res.timedOut,
+          killed: res.killed,
+          durationMs: res.durationMs,
+        }),
+      )
+      return new Response(`${events.join('\n')}\n`, {
+        status: StatusCodes.OK,
+        headers: { 'content-type': 'application/x-ndjson' },
+      })
+    }
+
+    if (method === 'GET' && action === 'logs') {
+      const tailParam = url.searchParams.get('tail')
+      const since = url.searchParams.get('since') ?? undefined
+      const tail = tailParam === null ? undefined : Number(tailParam)
+      const text = await backend.logs(id, { tail, since })
+      const at = Date.now()
+      const encoder = new TextEncoder()
+      const frame = text
+        ? `${JSON.stringify({
+            type: 'replay',
+            chunks: [
+              {
+                at,
+                process: SDK_DEFAULTS.logProcess,
+                stream: 'stdout',
+                bytes: encodeBase64(encoder.encode(text)),
+              },
+            ],
+          })}\n`
+        : ''
+      return new Response(frame, {
+        status: StatusCodes.OK,
+        headers: { 'content-type': 'application/x-ndjson' },
+      })
+    }
+
+    if (dataOp && options.data) {
+      return await options.data(record, request)
+    }
+
+    return jsonError(
+      'not_running',
+      'Sandbox data access requires a running Cloudflare Container',
+      StatusCodes.CONFLICT,
+    )
+  } catch (error) {
+    return mapError(error)
+  }
+}

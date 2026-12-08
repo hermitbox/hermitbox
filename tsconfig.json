@@ -29,6 +29,7 @@
   "exclude": [
     "node_modules",
     "integrations/postgres/worker",
+    "integrations/cloudflare/worker",
     "examples/linux/test/browser.ts"
   ]
 }

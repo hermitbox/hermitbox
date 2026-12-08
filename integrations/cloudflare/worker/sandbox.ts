@@ -1,0 +1,641 @@
+// SPDX-FileCopyrightText: 2026 The Hermitbox Authors
+// SPDX-License-Identifier: Apache-2.0
+
+/**
+ * Durable Object extending `@cloudflare/containers`'s `Container` with
+ * `@cloudflare/sandbox` `Files`/`DirectoryBackup`, durable SQLite generation
+ * fencing, `/data` snapshot capture/restore to R2, and `/_hermitbox/*` agent HTTP
+ * handling. Falls back to `ctx.container.exec` when an image omits `sandbox-shim`.
+ *
+ * This module does not expose external authentication or multi-sandbox placement
+ * (`control.ts`).
+ */
+
+import { Container } from '@cloudflare/containers'
+import {
+  DirectoryBackup,
+  type DirectoryBackupRecord,
+  Files,
+  SandboxProtocolError,
+} from '@cloudflare/sandbox'
+import {
+  ContainerBackendError,
+  type ContainerExecRequest,
+  type ContainerExecResult,
+  type ContainerInspection,
+  type ContainerSignal,
+  type ContainerSnapshotRecord,
+  type ContainerState,
+} from 'hermitbox/backend'
+import { StatusCodes } from 'http-status-codes'
+import { SDK_DEFAULTS } from '../../../sdk/typescript/src/generated/defaults.ts'
+import {
+  type ContainerFileBridge,
+  handleAgentRequest,
+  ProcessRegistry,
+  SANDBOX_DATA_DIR,
+  type SandboxFileStatInfo,
+} from '../src/agent-http.ts'
+import type { CloudflareContainerBootConfig } from '../src/backend.ts'
+import { cloudflareGuaranteesFor } from '../src/capabilities.ts'
+import type { CloudflareWorkerEnv } from './env.ts'
+
+type PersistedContainerMeta = {
+  id: string
+  generation: number
+  state: ContainerState
+  config: CloudflareContainerBootConfig
+  lastChangeMs: number
+}
+
+const DEFAULT_AGENT_PORT = 8080
+const SNAPSHOT_PREFIX = 'snapshots/'
+
+function baseName(path: string): string {
+  const parts = path.split('/').filter(Boolean)
+  return parts[parts.length - 1] ?? path
+}
+
+function toFileKind(
+  type:
+    | 'file'
+    | 'directory'
+    | 'symlink'
+    | 'blockDevice'
+    | 'characterDevice'
+    | 'fifo'
+    | 'socket',
+): SandboxFileStatInfo['kind'] {
+  return type === 'file' || type === 'directory' || type === 'symlink'
+    ? type
+    : 'other'
+}
+
+export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
+  override defaultPort = DEFAULT_AGENT_PORT
+  override sleepAfter = '5m'
+  private readonly registry = new ProcessRegistry()
+  private metaInitialized = false
+
+  private ensureMetaTable() {
+    if (this.metaInitialized) return
+    this.ctx.storage.sql.exec(
+      'CREATE TABLE IF NOT EXISTS container_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)',
+    )
+    this.metaInitialized = true
+  }
+
+  private loadMeta(): PersistedContainerMeta | null {
+    this.ensureMetaTable()
+    const rows = this.ctx.storage.sql
+      .exec<{ v: string }>("SELECT v FROM container_meta WHERE k = 'meta'")
+      .toArray()
+    const raw = rows[0]?.v
+    return raw ? (JSON.parse(raw) as PersistedContainerMeta) : null
+  }
+
+  private saveMeta(meta: PersistedContainerMeta) {
+    this.ensureMetaTable()
+    this.ctx.storage.sql.exec(
+      "INSERT OR REPLACE INTO container_meta (k, v) VALUES ('meta', ?)",
+      JSON.stringify(meta),
+    )
+  }
+
+  private requireContainer(): NonNullable<Container['ctx']['container']> {
+    const native = this.ctx.container
+    if (!native) {
+      throw new ContainerBackendError(
+        'backend_failed',
+        'Cloudflare Container binding is unavailable on this Durable Object',
+      )
+    }
+    return native
+  }
+
+  private inspectionOf(meta: PersistedContainerMeta): ContainerInspection {
+    return {
+      id: meta.id,
+      generation: meta.generation,
+      state: meta.state,
+      backend: { engine: 'cloudflare', rootless: true },
+      isolation: 'container',
+      guarantees: cloudflareGuaranteesFor(meta.config.egress.hostFirewall),
+      image: meta.config.image,
+      lastChangeMs: meta.lastChangeMs,
+    }
+  }
+
+  private assertGeneration(
+    meta: PersistedContainerMeta | null,
+    generation?: number,
+  ) {
+    if (!meta) {
+      throw new ContainerBackendError('not_found', 'Container record not found')
+    }
+    if (generation !== undefined && meta.generation !== generation) {
+      throw new ContainerBackendError(
+        'generation_fenced',
+        `Container generation ${generation} was fenced by generation ${meta.generation}`,
+        String(generation),
+      )
+    }
+    return meta
+  }
+
+  async declaredImages(): Promise<Record<string, string>> {
+    const raw = this.ctx.container?.images
+    return raw ? { ...raw } : {}
+  }
+
+  async readRecord(): Promise<ContainerInspection | null> {
+    const meta = this.loadMeta()
+    if (!meta) return null
+    const runtime = await this.getState()
+    const state: ContainerState =
+      runtime.status === 'healthy' || runtime.status === 'running'
+        ? 'running'
+        : meta.state === 'sleeping'
+          ? 'sleeping'
+          : 'stopped'
+    return {
+      ...this.inspectionOf({ ...meta, state }),
+      exitCode:
+        runtime.status === 'stopped_with_code' ? runtime.exitCode : undefined,
+    }
+  }
+
+  async startWithGeneration(
+    id: string,
+    generation: number,
+    config: CloudflareContainerBootConfig,
+  ): Promise<ContainerInspection> {
+    const existing = this.loadMeta()
+    if (existing && existing.generation > generation) {
+      throw new ContainerBackendError(
+        'generation_fenced',
+        `Container ${id} generation ${generation} was fenced by generation ${existing.generation}`,
+        String(generation),
+      )
+    }
+
+    const bootEnv =
+      config.env || config.secrets
+        ? { ...(config.env ?? {}), ...(config.secrets ?? {}) }
+        : undefined
+    const persistedConfig: CloudflareContainerBootConfig = {
+      ...config,
+      secrets: undefined,
+    }
+
+    this.interceptHttps = config.egress.interceptHttps
+    this.enableInternet = config.egress.enableInternet
+    this.envVars = bootEnv
+    this.entrypoint = config.entrypoint
+    this.labels = config.labels
+    if (config.idleSeconds !== undefined) {
+      this.sleepAfter = `${config.idleSeconds}s`
+    }
+
+    const meta: PersistedContainerMeta = {
+      id,
+      generation,
+      state: 'running',
+      config: persistedConfig,
+      lastChangeMs: Date.now(),
+    }
+    this.saveMeta(meta)
+
+    const hasMultiImages = Boolean(
+      this.ctx.container &&
+        Object.keys(this.ctx.container.images ?? {}).length > 0,
+    )
+    if (hasMultiImages && this.ctx.container) {
+      this.ctx.container.start({
+        image: config.image,
+        instance: config.instanceType,
+        enableInternet: config.egress.enableInternet,
+        env: bootEnv,
+        entrypoint: config.entrypoint,
+        labels: config.labels,
+      })
+      if (config.egress.allowedHosts !== undefined) {
+        await this.setAllowedHosts(config.egress.allowedHosts)
+      }
+      if (config.egress.deniedHosts !== undefined) {
+        await this.setDeniedHosts(config.egress.deniedHosts)
+      }
+    } else {
+      if (config.egress.allowedHosts !== undefined) {
+        this.allowedHosts = config.egress.allowedHosts
+        await this.setAllowedHosts(config.egress.allowedHosts)
+      }
+      if (config.egress.deniedHosts !== undefined) {
+        this.deniedHosts = config.egress.deniedHosts
+        await this.setDeniedHosts(config.egress.deniedHosts)
+      }
+      await this.start({
+        enableInternet: config.egress.enableInternet,
+        envVars: bootEnv,
+        entrypoint: config.entrypoint,
+        labels: config.labels,
+      })
+    }
+    if (config.idleSeconds !== undefined && this.ctx.container?.running) {
+      await this.ctx.container.setInactivityTimeout(
+        config.idleSeconds * SDK_DEFAULTS.secondMs,
+      )
+    }
+
+    return this.inspectionOf(meta)
+  }
+
+  async waitPorts(ports: readonly number[], timeoutMs?: number): Promise<void> {
+    for (const port of ports) {
+      const interval = 250
+      const retries = timeoutMs
+        ? Math.max(1, Math.ceil(timeoutMs / interval))
+        : 40
+      await this.waitForPort({
+        portToCheck: port,
+        retries,
+        waitInterval: interval,
+      })
+    }
+  }
+
+  async signalInstance(
+    signal: ContainerSignal,
+    generation?: number,
+  ): Promise<void> {
+    const meta = this.assertGeneration(this.loadMeta(), generation)
+    await this.stop(signal)
+    this.saveMeta({
+      ...meta,
+      state: 'stopped',
+      lastChangeMs: Date.now(),
+    })
+  }
+
+  async sleepInstance(generation?: number): Promise<void> {
+    const meta = this.assertGeneration(this.loadMeta(), generation)
+    await this.stop('SIGTERM')
+    this.saveMeta({
+      ...meta,
+      state: 'sleeping',
+      lastChangeMs: Date.now(),
+    })
+  }
+
+  async wakeInstance(generation?: number): Promise<ContainerInspection> {
+    const meta = this.assertGeneration(this.loadMeta(), generation)
+    const started = await this.startWithGeneration(
+      meta.id,
+      meta.generation,
+      meta.config,
+    )
+    if (meta.config.ports?.length) {
+      await this.waitPorts(meta.config.ports)
+    }
+    return started
+  }
+
+  async destroyInstance(generation?: number): Promise<void> {
+    const meta = this.loadMeta()
+    if (!meta) return
+    if (generation !== undefined && meta.generation !== generation) {
+      throw new ContainerBackendError(
+        'generation_fenced',
+        `Container generation ${generation} was fenced by generation ${meta.generation}`,
+        String(generation),
+      )
+    }
+    await this.destroy()
+    this.ensureMetaTable()
+    this.ctx.storage.sql.exec('DELETE FROM container_meta')
+  }
+
+  async setInactivity(idleSeconds: number): Promise<void> {
+    const meta = this.assertGeneration(this.loadMeta())
+    this.sleepAfter = `${idleSeconds}s`
+    this.saveMeta({
+      ...meta,
+      config: { ...meta.config, idleSeconds },
+      lastChangeMs: Date.now(),
+    })
+    if (this.ctx.container?.running) {
+      await this.ctx.container.setInactivityTimeout(
+        idleSeconds * SDK_DEFAULTS.secondMs,
+      )
+    }
+  }
+
+  async runExec(request: ContainerExecRequest): Promise<ContainerExecResult> {
+    const container = this.requireContainer()
+    const cmd = Array.isArray(request.command)
+      ? [...request.command]
+      : ['sh', '-c', request.command]
+    const startedAt = Date.now()
+    const proc = await container.exec(cmd, {
+      cwd: request.cwd ?? SANDBOX_DATA_DIR,
+      env: request.env ? { ...request.env } : undefined,
+      stdout: 'pipe',
+      stderr: 'pipe',
+    })
+    const out = await proc.output()
+    const decoder = new TextDecoder()
+    return {
+      code: out.exitCode,
+      stdout: decoder.decode(out.stdout),
+      stderr: decoder.decode(out.stderr),
+      timedOut: false,
+      killed: false,
+      durationMs: Math.max(0, Date.now() - startedAt),
+    }
+  }
+
+  async readContainerLogs(): Promise<string> {
+    return ''
+  }
+
+  private fileBridge(): ContainerFileBridge {
+    const container = this.requireContainer()
+    const sdkFiles = new Files(container)
+    const run = (command: string[]) => this.runExec({ command })
+    return {
+      readFile: async (path) => {
+        try {
+          const response = await sdkFiles.readFile(path)
+          return new Uint8Array(await response.arrayBuffer())
+        } catch (error) {
+          if (!SandboxProtocolError.is(error)) throw error
+          const proc = await container.exec(['cat', path], {
+            stdout: 'pipe',
+            stderr: 'pipe',
+          })
+          const out = await proc.output()
+          if (out.exitCode !== 0)
+            throw new ContainerBackendError(
+              'not_found',
+              `File not found: ${path}`,
+            )
+          return new Uint8Array(out.stdout)
+        }
+      },
+      writeFile: async (path, data) => {
+        try {
+          await sdkFiles.writeFile(path, data)
+        } catch (error) {
+          if (!SandboxProtocolError.is(error)) throw error
+          const stdin = new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(data)
+              controller.close()
+            },
+          })
+          const proc = await container.exec(
+            ['sh', '-c', 'mkdir -p "$(dirname "$1")" && cat > "$1"', '_', path],
+            { stdin, stdout: 'ignore', stderr: 'pipe' },
+          )
+          const out = await proc.output()
+          if (out.exitCode !== 0) {
+            throw new ContainerBackendError(
+              'backend_failed',
+              new TextDecoder().decode(out.stderr) || 'Failed writing file',
+            )
+          }
+        }
+      },
+      removeFile: async (path) => {
+        try {
+          await sdkFiles.remove(path)
+        } catch (error) {
+          if (!SandboxProtocolError.is(error)) throw error
+          await run(['rm', '-f', path])
+        }
+      },
+      stat: async (path) => {
+        try {
+          const st = await sdkFiles.stat(path)
+          return {
+            name: baseName(path),
+            kind: toFileKind(st.type),
+            size: Number(st.size),
+            modified: Math.floor(
+              st.modifiedAt.getTime() / SDK_DEFAULTS.secondMs,
+            ),
+          }
+        } catch (error) {
+          if (!SandboxProtocolError.is(error)) throw error
+          const out = await run(['stat', '-c', '%F\t%s\t%Y', path])
+          if (out.code !== 0)
+            throw new ContainerBackendError(
+              'not_found',
+              `File not found: ${path}`,
+            )
+          const [rawKind, rawSize, rawMtime] = out.stdout.trim().split('\t')
+          return {
+            name: baseName(path),
+            kind: rawKind?.includes('directory') ? 'directory' : 'file',
+            size: Number(rawSize ?? 0),
+            modified: Number(rawMtime ?? 0),
+          }
+        }
+      },
+      list: async (path) => {
+        try {
+          const entries = await sdkFiles.readDirectory(path)
+          return entries.map((entry) => ({
+            name: entry.name,
+            kind: toFileKind(entry.type),
+            size: 0,
+            modified: 0,
+          }))
+        } catch (error) {
+          if (!SandboxProtocolError.is(error)) throw error
+          const out = await run(['ls', '-1pA', path])
+          if (out.code !== 0) return []
+          return out.stdout
+            .split('\n')
+            .filter(Boolean)
+            .map((line) => ({
+              name: line.endsWith('/') ? line.slice(0, -1) : line,
+              kind: line.endsWith('/')
+                ? ('directory' as const)
+                : ('file' as const),
+              size: 0,
+              modified: 0,
+            }))
+        }
+      },
+      mkdir: async (path) => {
+        try {
+          await sdkFiles.mkdir(path, { recursive: true })
+        } catch (error) {
+          if (!SandboxProtocolError.is(error)) throw error
+          await run(['mkdir', '-p', path])
+        }
+      },
+      move: async (from, to) => {
+        try {
+          await sdkFiles.rename(from, to)
+        } catch (error) {
+          if (!SandboxProtocolError.is(error)) throw error
+          await run(['mv', from, to])
+        }
+      },
+    }
+  }
+
+  async snapshotData(sandboxId: string): Promise<ContainerSnapshotRecord> {
+    const bucket = this.env.SNAPSHOTS
+    if (!bucket) {
+      throw new ContainerBackendError(
+        'unsupported_capability',
+        'R2 SNAPSHOTS bucket binding is required for container snapshots',
+        'SNAPSHOTS',
+      )
+    }
+    const container = this.requireContainer()
+    if (this.env.DIRECTORY_BACKUP_GATEWAY) {
+      try {
+        const backup = new DirectoryBackup(
+          container,
+          this.env.DIRECTORY_BACKUP_GATEWAY,
+          { binding: 'SNAPSHOTS', prefix: SNAPSHOT_PREFIX },
+        )
+        const record = await backup.backup({ dir: SANDBOX_DATA_DIR })
+        await bucket.put(
+          `${SNAPSHOT_PREFIX}records/${record.id}.json`,
+          JSON.stringify(record),
+        )
+        return {
+          id: record.id,
+          sizeBytes: record.size,
+          at: new Date().toISOString(),
+          dir: record.dir,
+        }
+      } catch (error) {
+        if (!SandboxProtocolError.is(error)) throw error
+      }
+    }
+
+    const snapId = crypto.randomUUID()
+    const proc = await container.exec(
+      ['tar', '-czf', '-', '-C', SANDBOX_DATA_DIR, '.'],
+      { stdout: 'pipe', stderr: 'pipe' },
+    )
+    const out = await proc.output()
+    if (out.exitCode !== 0) {
+      throw new ContainerBackendError(
+        'backend_failed',
+        `Snapshot archive failed: ${new TextDecoder().decode(out.stderr)}`,
+      )
+    }
+    await bucket.put(`${SNAPSHOT_PREFIX}${snapId}.tar.gz`, out.stdout)
+    return {
+      id: snapId,
+      sizeBytes: out.stdout.byteLength,
+      at: new Date().toISOString(),
+      dir: `${SANDBOX_DATA_DIR} (${sandboxId})`,
+    }
+  }
+
+  async restoreData(snapshotId: string): Promise<void> {
+    const bucket = this.env.SNAPSHOTS
+    if (!bucket) {
+      throw new ContainerBackendError(
+        'unsupported_capability',
+        'R2 SNAPSHOTS bucket binding is required to restore snapshots',
+        'SNAPSHOTS',
+      )
+    }
+    const container = this.requireContainer()
+    const metaObj = await bucket.get(
+      `${SNAPSHOT_PREFIX}records/${snapshotId}.json`,
+    )
+    if (metaObj && this.env.DIRECTORY_BACKUP_GATEWAY) {
+      const record = (await metaObj.json()) as DirectoryBackupRecord
+      const backup = new DirectoryBackup(
+        container,
+        this.env.DIRECTORY_BACKUP_GATEWAY,
+        { binding: 'SNAPSHOTS', prefix: SNAPSHOT_PREFIX },
+      )
+      await backup.restore(record, { dir: SANDBOX_DATA_DIR })
+      return
+    }
+
+    const tarObj = await bucket.get(`${SNAPSHOT_PREFIX}${snapshotId}.tar.gz`)
+    if (!tarObj?.body) {
+      throw new ContainerBackendError(
+        'not_found',
+        `Snapshot ${snapshotId} not found`,
+        snapshotId,
+      )
+    }
+    const proc = await container.exec(
+      ['tar', '-xzf', '-', '-C', SANDBOX_DATA_DIR],
+      { stdin: tarObj.body, stdout: 'ignore', stderr: 'pipe' },
+    )
+    const out = await proc.output()
+    if (out.exitCode !== 0) {
+      throw new ContainerBackendError(
+        'backend_failed',
+        `Snapshot restore failed: ${new TextDecoder().decode(out.stderr)}`,
+      )
+    }
+  }
+
+  async forwardPort(port: number, request: Request): Promise<Response> {
+    const meta = this.loadMeta()
+    if (!meta?.config.publicPorts?.includes(port)) {
+      return Response.json(
+        {
+          error: {
+            code: 'not_found',
+            message: `Port ${port} is not publicly exposed`,
+          },
+        },
+        { status: StatusCodes.NOT_FOUND },
+      )
+    }
+    if (meta.state === 'sleeping') {
+      await this.wakeInstance(meta.generation)
+    }
+    return this.containerFetch(request, port)
+  }
+
+  override async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url)
+    if (url.pathname.startsWith('/_hermitbox/')) {
+      const meta = this.loadMeta()
+      const epoch = request.headers.get('x-hermitbox-epoch')
+      if (!meta || Number(epoch) !== meta.generation) {
+        return Response.json(
+          {
+            error: {
+              code: 'unauthorized',
+              message: 'Sandbox token epoch is invalid or stale',
+            },
+          },
+          { status: StatusCodes.UNAUTHORIZED },
+        )
+      }
+      return handleAgentRequest(
+        request,
+        {
+          exec: (req) => this.runExec(req),
+          files: this.fileBridge(),
+          ports: async () =>
+            (meta.config.ports ?? []).map((port) => ({
+              port,
+              slot: port,
+              url: `${url.origin}/_ports/${encodeURIComponent(meta.id)}/${port}`,
+            })),
+        },
+        this.registry,
+      )
+    }
+    return super.fetch(request)
+  }
+}

@@ -55,6 +55,8 @@ pub enum SandboxEngine {
     Process,
     #[serde(rename = "agentos")]
     Agentos,
+    #[serde(rename = "cloudflare")]
+    Cloudflare,
 }
 
 impl SandboxEngine {
@@ -66,6 +68,7 @@ impl SandboxEngine {
             Self::Firecracker => "firecracker",
             Self::Process => "process",
             Self::Agentos => "agentos",
+            Self::Cloudflare => "cloudflare",
         }
     }
 }
