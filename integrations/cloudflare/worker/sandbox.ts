@@ -1034,7 +1034,7 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
       )
     }
     if (this.loadMeta()?.state === 'stopped') {
-      return this.serviceUnavailable('Sandbox is stopped')
+      return serviceUnavailable('Sandbox is stopped')
     }
     return super.fetch(request)
   }
