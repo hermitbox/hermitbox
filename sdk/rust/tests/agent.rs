@@ -38,6 +38,7 @@ fn sandbox_view(state: &str) -> Value {
         "id": "sbx_a",
         "project": "prj_1",
         "isolation": "container",
+        "network": "internet",
         "state": state,
         "node": "node_1",
         "epoch": 1,

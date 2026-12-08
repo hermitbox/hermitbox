@@ -586,6 +586,8 @@ export interface components {
             };
             /** @enum {string} */
             isolation: "container" | "process" | "wasm" | "vm" | "gvisor";
+            /** @enum {string} */
+            network: "internet" | "none";
             files?: boolean;
             agent?: {
                 url: string;

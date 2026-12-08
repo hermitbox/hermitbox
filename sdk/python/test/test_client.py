@@ -6,7 +6,7 @@ import httpx
 from hermitbox import Hermitbox, HermitboxError
 from hermitbox._transport import Transport
 
-SANDBOX={"id":"sandbox","project":"default","state":"running","isolation":"container","node":None,"epoch":None,"endpoints":[],"usage":None,"issues":[],"createdAt":"2026-11-04T00:00:00Z","updatedAt":"2026-11-04T00:00:00Z","expiresAt":None}
+SANDBOX={"id":"sandbox","project":"default","state":"running","isolation":"container","network":"internet","node":None,"epoch":None,"endpoints":[],"usage":None,"issues":[],"createdAt":"2026-11-04T00:00:00Z","updatedAt":"2026-11-04T00:00:00Z","expiresAt":None}
 class ClientTests(unittest.TestCase):
     def test_generated_make_and_credential_privacy(self):
         def handler(request):
