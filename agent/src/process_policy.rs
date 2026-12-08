@@ -355,7 +355,7 @@ mod tests {
             address_space_bytes: 1 << 40,
             open_files: 1024,
             processes: 4096,
-            cpu_seconds: 3600,
+            cpu_seconds: 60,
             nice: 0,
             network_off: false,
             tools: Some(crate::process_tool_policy::Policy {
