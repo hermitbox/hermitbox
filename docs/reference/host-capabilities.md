@@ -112,9 +112,10 @@ Namespace and guest child processes get a two-second deadline. To find a contain
 probe asks for version and info in this order: Unix `DOCKER_HOST`, system Docker, user Docker,
 user Podman, system Podman. The first complete answer picks the engine.
 
-A `docker.socket` set in the configuration never falls back to another. Remote engines are refused,
-because they can't use this host's paths for sandbox data. The report also covers the firewall
-table, systemd, the user session, linger, the architecture and the host's C library.
+A `docker.socket` set in the configuration never falls back to another. On a host daemon,
+`DOCKER_HOST` expects a local Unix socket so the engine can mount this host's sandbox data paths;
+remote and cloud engines run as separate backends instead (below). The report also covers the
+firewall table, systemd, the user session, linger, the architecture and the host's C library.
 
 `hermitboxd doctor --config …` checks the runtime the configuration selects. Process nodes check
 that Landlock can be enforced instead of requiring Docker; Wasm nodes check their pinned
@@ -129,3 +130,13 @@ nothing, starts no compute and downloads no tools.
 
 The probe reports facts about the user who runs it. A privileged service can have different access
 from an interactive user on the same machine.
+
+## Remote and cloud backends
+
+A remote or cloud container engine runs as its own backend with its own stated isolation tiers,
+guarantees and capabilities, rather than acting as a local host socket.
+
+- What that backend cannot provide—such as local host-path data binds, a host-side firewall table or
+  memory suspend—stays `false` (`off`) on that backend alone.
+- A request that names an isolation tier, guarantee or capability the backend cannot give is refused
+  by name before creating compute, never downgraded to a weaker guarantee in silence.
