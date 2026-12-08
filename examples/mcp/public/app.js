@@ -100,6 +100,12 @@ function turnstileToken() {
         appearance: 'interaction-only',
         callback: resolve,
         'error-callback': () => reject(new Error('the check that you are a person failed')),
+        'before-interactive-callback': () => {
+          $('get').textContent = 'one check that you are a person: bottom right'
+        },
+        'after-interactive-callback': () => {
+          $('get').textContent = 'making your machine…'
+        },
       })
     }
     const wait = () => (window.turnstile ? go() : setTimeout(wait, 30))

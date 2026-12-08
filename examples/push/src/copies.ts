@@ -23,6 +23,7 @@ import type { Limits } from './limits.ts'
 import {
   COPY_LABEL,
   copyFrom,
+  HOLD_LABEL,
   LIVE_STATES,
   originOf,
   type Run,
@@ -81,11 +82,16 @@ type Visit = {
 const remoteOf = (env: Env, name: string) =>
   env.REMOTE.get(env.REMOTE.idFromName(name))
 
-/** Copies running now, every remote together. */
+/** Copies running now, every remote together: their ids, and the gate's
+ * tokens they carry for the places they were made in. */
 export async function running(hb: Hermitbox) {
-  return (await hb.sandboxes({ labels: COPY_LABEL }))
-    .filter((each) => LIVE_STATES.has(each.state))
-    .map((each) => each.id)
+  const live = (await hb.sandboxes({ labels: COPY_LABEL })).filter((each) =>
+    LIVE_STATES.has(each.state),
+  )
+  return {
+    ids: live.map((each) => each.id),
+    heldBy: live.flatMap((each) => each.labels[HOLD_LABEL] ?? []),
+  }
 }
 
 /** Lets go of a visitor's copy: deleted, or stopped and kept when a moment
@@ -115,10 +121,12 @@ const gateOf = (env: Env) => env.GATE.get(env.GATE.idFromName('gate'))
  * turn: under the cap with the copies still starting counted, and, for a
  * new copy, within its address's hour (our own checks skip that). */
 async function place(visit: Visit, hb: Hermitbox, fresh: boolean) {
+  const { ids, heldBy } = await running(hb)
   return gateOf(visit.env).place(
     fresh && !visit.checked ? visit.address : undefined,
-    await running(hb),
+    ids,
     visit.limits,
+    heldBy,
   )
 }
 
@@ -142,18 +150,23 @@ type Source = {
   moment?: string
 }
 
-/** Makes a copy and starts it: a pooled one, or a fork of `source`. */
+/** Makes a copy and starts it in the place `token` holds: a pooled one,
+ * or a fork of `source`. The gate knows the copy before Hermitbox lists it
+ * running, by its id or by the token on its labels, so it is never counted
+ * twice. */
 async function make(
   hb: Hermitbox,
   visit: Visit,
   source: Source,
   pooled: Pooled | undefined,
+  token: string | undefined,
 ): Promise<Copy> {
   const now = Date.now()
   if (pooled) {
     const box = await hb.sandbox(pooled.sandbox, { wake: false })
     // Its lifetime ran from when it was pooled; the visitor's runs from now.
     await box.setTtl(visit.limits.keepS)
+    if (token) await gateOf(visit.env).placed(token, pooled.sandbox)
     await box.start()
     return {
       sandbox: pooled.sandbox,
@@ -175,6 +188,7 @@ async function make(
     visit.limits,
     visit.allowed,
     true,
+    token,
   )
   return {
     sandbox: box.id,
@@ -324,11 +338,14 @@ export async function visitCopy(
         { kind: 'shared', reason: 'full', cap: limits.copies },
         cookie,
       )
+    if (given.token)
+      await gateOf(env)
+        .placed(given.token, copy.sandbox)
+        .catch(() => undefined)
     await hb
       .sandbox(copy.sandbox, { wake: false })
       .then((box) => box.start())
       .catch(() => undefined)
-    placed(visit, given.token, copy.sandbox)
     await remote.started(visitor as string)
   }
   const answer = await forward(request, env, ctx, copy.origin, copy.sandbox)
@@ -405,6 +422,7 @@ async function makeCopy(
       visit,
       source,
       choice.kind === 'pool' ? choice.pooled : undefined,
+      given.token,
     )
   } catch {
     placed(visit, given.token)

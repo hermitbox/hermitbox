@@ -173,6 +173,10 @@ export class Sandbox {
   get units() {
     return this.view.units
   }
+  /** The labels it was made with, as last read. */
+  get labels(): Readonly<Record<string, string>> {
+    return this.view.labels ?? {}
+  }
   get previewUrl() {
     return this.#previewUrl
   }

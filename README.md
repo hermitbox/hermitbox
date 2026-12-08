@@ -34,7 +34,8 @@ Linux (x86_64 or aarch64), as your own user, with no root and no Docker. It inst
 starts it, and saves credentials for the CLI, `hermitbox mcp` and the SDKs. Try it:
 
 ```sh
-~/.local/bin/hermitbox run -- echo hello
+export PATH="$HOME/.local/bin:$PATH"
+hermitbox run -- echo hello
 ```
 
 ### Connect your agent
@@ -77,6 +78,7 @@ console.log((await box.run('echo hello')).stdout.trim())
 await box.delete()
 ```
 
+Save it as `hello.mts` and run it with `node hello.mts` (Node 22.18 or later) or `bun hello.mts`.
 On the machine you installed on, `new Hermitbox()` connects by itself. Elsewhere, set
 `HERMITBOX_API_URL` and `HERMITBOX_API_KEY`.
 
@@ -211,8 +213,9 @@ await box.wake()
 | `gvisor` | Images, under gVisor | Docker with gVisor's `runsc` |
 | `vm` | amd64 images with their own kernel | x86_64 with KVM |
 
-Ask for a tier and you get it, or a refusal that says what the host is missing. Process and
-container sandboxes share the host's kernel; for a kernel of its own, ask for `vm`. See the
+Ask for a tier and you get it, or a refusal that names it and the tiers the host offers;
+`hermitbox doctor` on the host says what would turn each one on. Process and container sandboxes
+share the host's kernel; for a kernel of its own, ask for `vm`. See the
 [tier comparison](docs/reference/tiers.md) and [VM requirements](docs/guides/virtual-machines.md).
 
 A container needs Docker or Podman on the host, or a server install:

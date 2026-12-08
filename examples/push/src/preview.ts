@@ -73,6 +73,9 @@ const HTTPS_PORT = 443
 export const PREVIEW_LABEL = { 'push.demo': 'preview' }
 export const COPY_LABEL = { 'push.demo': 'copy' }
 const REMOTE_LABEL = 'push.remote'
+/** The label carrying the gate's token for the place a copy was made in,
+ * so the gate knows the copy as soon as Hermitbox lists it. */
+export const HOLD_LABEL = 'push.hold'
 
 export type Built = {
   sandbox: string
@@ -396,11 +399,16 @@ export async function copyFrom(
   limits: Limits,
   allowedHosts: string,
   start: boolean,
+  hold?: string,
 ) {
   return hb.sandbox({
     snapshot,
     ...running(build, run, allowedHosts),
-    labels: { ...COPY_LABEL, [REMOTE_LABEL]: remote },
+    labels: {
+      ...COPY_LABEL,
+      [REMOTE_LABEL]: remote,
+      ...(hold ? { [HOLD_LABEL]: hold } : {}),
+    },
     units: limits.copyUnits,
     // A fork keeps its source's idle sleep unless given another, and none
     // can be cleared: a day's, which the alarm's stop always comes before.
