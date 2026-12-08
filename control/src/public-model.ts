@@ -153,6 +153,14 @@ function checkProcesses(spec: SandboxSpec) {
     )
 }
 
+/** A create's refusal for a template the project doesn't have, with the commands that fix it. */
+function noTemplate(name: string): SandboxError {
+  return new SandboxError(
+    'not_found',
+    `No template named ${name} in this project: hermitbox template ls lists them, and hermitbox template create ${name} makes a built-in one`,
+  )
+}
+
 /**
  * The tier a request naming none runs on. One naming no image or package runs the default image
  * on the first image tier that gives the required guarantees, where no tier without an image
@@ -376,11 +384,7 @@ export class PublicModel {
         body.template,
         body.services,
       )
-      if (!template)
-        throw new SandboxError(
-          'not_found',
-          `No template named ${body.template} in this project: hermitbox template ls lists them, and hermitbox template create ${body.template} makes a built-in one`,
-        )
+      if (!template) throw noTemplate(body.template)
       const version = await one<{
         snapshot: string
         start: string | null
