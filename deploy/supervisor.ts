@@ -169,6 +169,7 @@ async function serve() {
     HERMITBOX_BOOTSTRAP_API_KEY:
       process.env.HERMITBOX_BOOTSTRAP_API_KEY || values.key,
     HERMITBOX_SECRET_KEYS: values.secrets,
+    HERMITBOX_ARCHIVE_KEYS: values.archiveKeys,
     HERMITBOX_DEFAULT_ISOLATION:
       process.env.HERMITBOX_DEFAULT_ISOLATION ??
       (tier === 'auto' ? undefined : tier),

@@ -403,6 +403,13 @@ impl Manager {
             if let Some(parts) = &request.parts {
                 parts.validate().map_err(NodeError::Invalid)?;
             }
+            let recipient = request
+                .encryption
+                .as_ref()
+                .map(crate::archive_crypto::Recipient::parse)
+                .transpose()
+                .map_err(NodeError::Invalid)?;
+            let encrypted = recipient.is_some();
             let uploading = {
                 let lock = self.lock_for(&id);
                 let _guard = lock.lock().await;
@@ -423,21 +430,28 @@ impl Manager {
                     &request.url,
                     &request.headers,
                     request.parts.as_ref(),
+                    recipient,
                 )
                 .await;
             drop(uploading);
             let (packed, parts) = packed?;
+            let format = if encrypted {
+                ARCHIVE_FORMAT_ENCRYPTED
+            } else {
+                ARCHIVE_FORMAT_PLAIN
+            };
             tracing::info!(
                 workload = %id,
                 %snapshot,
                 bytes = packed.size_bytes,
+                format,
                 parts = parts.as_ref().map_or(0, Vec::len),
                 "snapshot uploaded"
             );
             Ok(ExportResponse {
                 size_bytes: packed.size_bytes,
                 sha256: packed.sha256,
-                format: "tar.gz".into(),
+                format: format.into(),
                 entries: packed.entries,
                 duration_ms: started.elapsed().as_millis() as u64,
                 parts,

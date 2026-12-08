@@ -272,6 +272,10 @@ test('root-only environment files and generated secrets are stable on a second r
     expect(second.control.HERMITBOX_PROVIDER_SEAL_KEY).toBe(
       first.control.HERMITBOX_PROVIDER_SEAL_KEY,
     )
+    expect(first.control.HERMITBOX_ARCHIVE_KEYS).toMatch(/^AGE-SECRET-KEY-PQ-1/)
+    expect(second.control.HERMITBOX_ARCHIVE_KEYS).toBe(
+      first.control.HERMITBOX_ARCHIVE_KEYS,
+    )
     for (const name of ['control', 'edge', 'store', 'postgres'])
       expect(statSync(join(dir, `${name}.env`)).mode & 0o777).toBe(0o600)
     writeEnvironment(join(dir, 'escaped.env'), {

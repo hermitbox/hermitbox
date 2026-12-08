@@ -115,10 +115,58 @@ pub fn pack(
         .create_new(true)
         .mode(0o600)
         .open(out)?;
-    let gz = GzEncoder::new(
-        Hashing::new(io::BufWriter::with_capacity(256 * 1024, file)),
-        Compression::fast(),
-    );
+    let sink = Hashing::new(io::BufWriter::with_capacity(256 * 1024, file));
+    let (hashing, entries) = pack_into(root, exclude, sink, room)?;
+    let (writer, sha256, size_bytes) = hashing.finish();
+    let file = writer
+        .into_inner()
+        .map_err(io::IntoInnerError::into_error)?;
+    file.sync_all()?;
+    Ok(Packed {
+        size_bytes,
+        sha256,
+        entries,
+    })
+}
+
+/// Like `pack`, wrapping the gzip stream in `age` (`age-mlkem768x25519`) encryption for `recipient`
+/// and returning the ciphertext size and sha256.
+pub(crate) fn pack_encrypted(
+    root: &Path,
+    out: &Path,
+    exclude: &[String],
+    recipient: &crate::archive_crypto::Recipient,
+    room: &mut dyn FnMut(u64) -> Result<(), String>,
+) -> io::Result<Packed> {
+    let _idle = Idle::enter();
+    let file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(out)?;
+    let sink = Hashing::new(io::BufWriter::with_capacity(256 * 1024, file));
+    let encrypted = recipient.wrap_writer(sink)?;
+    let (stream, entries) = pack_into(root, exclude, encrypted, room)?;
+    let hashing = stream.finish()?;
+    let (writer, sha256, size_bytes) = hashing.finish();
+    let file = writer
+        .into_inner()
+        .map_err(io::IntoInnerError::into_error)?;
+    file.sync_all()?;
+    Ok(Packed {
+        size_bytes,
+        sha256,
+        entries,
+    })
+}
+
+fn pack_into<W: Write>(
+    root: &Path,
+    exclude: &[String],
+    sink: W,
+    room: &mut dyn FnMut(u64) -> Result<(), String>,
+) -> io::Result<(W, u64)> {
+    let gz = GzEncoder::new(sink, Compression::fast());
     let mut builder = tar::Builder::new(gz);
     let mut progress = Progress::new(room);
     let walked = crate::tree::walk(root, exclude, &mut |entry| {
@@ -153,17 +201,8 @@ pub fn pack(
         }
     })?;
     let gz = builder.into_inner()?;
-    let hashing = gz.finish()?;
-    let (writer, sha256, size_bytes) = hashing.finish();
-    let file = writer
-        .into_inner()
-        .map_err(io::IntoInnerError::into_error)?;
-    file.sync_all()?;
-    Ok(Packed {
-        size_bytes,
-        sha256,
-        entries: walked.entries(),
-    })
+    let sink = gz.finish()?;
+    Ok((sink, walked.entries()))
 }
 
 /// Exactly `size` bytes of a file: cut there if it grew since it was opened, padded with zeros if
@@ -230,6 +269,21 @@ pub fn unpack(
     unpack_at_most(archive, dest, owner, MAX_UNPACKED_BYTES, room)
 }
 
+/// Like `unpack`, decrypting a `.tar.gz.age` spool file using only the per-archive 16-byte file key.
+pub(crate) fn unpack_encrypted(
+    archive: &Path,
+    dest: &Path,
+    owner: (u32, u32),
+    key: &crate::archive_crypto::FileKey,
+    room: &mut dyn FnMut(u64) -> Result<(), String>,
+) -> Result<Unpacked, UnpackError> {
+    let _idle = Idle::enter();
+    let input = key
+        .decrypt_reader(BufReader::new(File::open(archive)?))
+        .map_err(|e| UnpackError::Damaged(e.to_string()))?;
+    unpack_from_reader(input, dest, owner, MAX_UNPACKED_BYTES, room)
+}
+
 /// `unpack`, refusing an archive past `max_bytes` unpacked: `MAX_UNPACKED_BYTES`, but for tests.
 fn unpack_at_most(
     archive: &Path,
@@ -239,10 +293,26 @@ fn unpack_at_most(
     room: &mut dyn FnMut(u64) -> Result<(), String>,
 ) -> Result<Unpacked, UnpackError> {
     let _idle = Idle::enter();
+    unpack_from_reader(
+        BufReader::new(File::open(archive)?),
+        dest,
+        owner,
+        max_bytes,
+        room,
+    )
+}
+
+fn unpack_from_reader<R: Read>(
+    input: R,
+    dest: &Path,
+    owner: (u32, u32),
+    max_bytes: u64,
+    room: &mut dyn FnMut(u64) -> Result<(), String>,
+) -> Result<Unpacked, UnpackError> {
     fs::DirBuilder::new().mode(0o750).create(dest)?;
     // Every gzip member, as gzip -d reads them: an archive written in several (BGZF, or files
     // concatenated) is one tarball, which a reader of the first member alone would cut short.
-    let gzip = MultiGzDecoder::new(BufReader::new(File::open(archive)?));
+    let gzip = MultiGzDecoder::new(input);
     let budget = Rc::new(Budget::default());
     budget.allow(MAX_METADATA_BYTES);
     let mut reader = tar::Archive::new(Budgeted {
@@ -345,6 +415,18 @@ fn unpack_at_most(
                 fs::set_permissions(&target, fs::Permissions::from_mode(mode & 0o755))?;
             }
             _ => done.skipped += 1,
+        }
+    }
+    // Force MultiGzDecoder and any wrapped age StreamReader to reach EOF and verify trailers/tags.
+    let mut inner = reader.into_inner();
+    budget.allow(MAX_METADATA_BYTES);
+    let mut tail = [0u8; 4096];
+    loop {
+        match inner.read(&mut tail) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(damaged(e)),
         }
     }
     chown_tree(dest, owner)?;
@@ -844,5 +926,134 @@ mod tests {
             !dir.path().join("out/level.dat").exists(),
             "nothing after the refusal"
         );
+    }
+
+    #[test]
+    fn encrypted_pack_and_unpack_round_trip_and_reject_tamper() {
+        use age_core::secrecy::ExposeSecret as _;
+        use base64::Engine as _;
+
+        let src = tempfile::tempdir().unwrap();
+        fs::write(src.path().join("level.dat"), b"encrypted-world").unwrap();
+        fs::create_dir_all(src.path().join("region")).unwrap();
+        fs::write(src.path().join("region/r.0.0.mca"), vec![9u8; 80_000]).unwrap();
+        let out = tempfile::tempdir().unwrap();
+        let archive = out.path().join("w.tar.gz.age");
+
+        let id = age::pq::Identity::generate();
+        let enc = crate::protocol::ArchiveEncryption {
+            algorithm: crate::archive_crypto::ALGORITHM.into(),
+            recipient: id.to_public().to_string(),
+        };
+        let recipient = crate::archive_crypto::Recipient::parse(&enc).unwrap();
+        let packed =
+            pack_encrypted(src.path(), &archive, &[], &recipient, &mut |_| Ok(())).unwrap();
+        let bytes = fs::read(&archive).unwrap();
+        assert_eq!(packed.size_bytes, bytes.len() as u64);
+        assert!(bytes.starts_with(b"age-encryption.org/v1\n"));
+
+        // Extract 16-byte fileKey with `id` just as control does.
+        let mut cursor = io::Cursor::new(&bytes);
+        let decryptor = age::Decryptor::new_buffered(&mut cursor).unwrap();
+        assert!(!decryptor.is_scrypt());
+        let plain_bytes = age::decrypt(&id, &bytes).unwrap();
+        assert!(plain_bytes.starts_with(&[0x1f, 0x8b]));
+
+        // Read textual header stanzas directly to unwrap file key.
+        let header_end = bytes.windows(5).position(|w| w == b"\n--- ").unwrap();
+        let mut stanzas = Vec::new();
+        for block in std::str::from_utf8(&bytes[..header_end])
+            .unwrap()
+            .lines()
+            .skip(1)
+        {
+            if let Some(rest) = block.strip_prefix("-> ") {
+                let mut parts = rest.split(' ').map(str::to_owned);
+                stanzas.push(age_core::format::Stanza {
+                    tag: parts.next().unwrap(),
+                    args: parts.collect(),
+                    body: Vec::new(),
+                });
+            } else if let Some(last) = stanzas.last_mut()
+                && !block.is_empty()
+            {
+                last.body.extend_from_slice(
+                    &base64::engine::general_purpose::STANDARD_NO_PAD
+                        .decode(block)
+                        .unwrap(),
+                );
+            }
+        }
+        let fk = age::Identity::unwrap_stanzas(&id, &stanzas)
+            .unwrap()
+            .unwrap();
+        let key = crate::archive_crypto::FileKey::parse(&crate::protocol::ArchiveDecryption {
+            algorithm: crate::archive_crypto::ALGORITHM.into(),
+            file_key: base64::engine::general_purpose::STANDARD.encode(fk.expose_secret()),
+        })
+        .unwrap();
+
+        let dest = out.path().join("unpacked");
+        let done = unpack_encrypted(&archive, &dest, me(), &key, &mut |_| Ok(())).unwrap();
+        assert_eq!(
+            fs::read(dest.join("level.dat")).unwrap(),
+            b"encrypted-world"
+        );
+        assert_eq!(
+            fs::read(dest.join("region/r.0.0.mca")).unwrap().len(),
+            80_000
+        );
+        assert_eq!(done.entries, packed.entries);
+
+        // Wrong file key fails before touching output files.
+        let wrong_key =
+            crate::archive_crypto::FileKey::parse(&crate::protocol::ArchiveDecryption {
+                algorithm: crate::archive_crypto::ALGORITHM.into(),
+                file_key: base64::engine::general_purpose::STANDARD.encode([0u8; 16]),
+            })
+            .unwrap();
+        assert!(matches!(
+            unpack_encrypted(
+                &archive,
+                &out.path().join("bad-key"),
+                me(),
+                &wrong_key,
+                &mut |_| Ok(())
+            ),
+            Err(UnpackError::Damaged(_))
+        ));
+
+        // Tampering with ciphertext tail fails on EOF drain.
+        let mut tampered = bytes.clone();
+        let tail_idx = tampered.len() - 1;
+        tampered[tail_idx] ^= 0x01;
+        let bad_archive = out.path().join("tampered.tar.gz.age");
+        fs::write(&bad_archive, tampered).unwrap();
+        assert!(matches!(
+            unpack_encrypted(
+                &bad_archive,
+                &out.path().join("tampered"),
+                me(),
+                &key,
+                &mut |_| Ok(())
+            ),
+            Err(UnpackError::Damaged(_))
+        ));
+
+        // Trailing unauthenticated bytes after final chunk fail on EOF drain.
+        let mut trailing = bytes;
+        trailing.extend_from_slice(b"trailing");
+        let trailing_archive = out.path().join("trailing.tar.gz.age");
+        fs::write(&trailing_archive, trailing).unwrap();
+        assert!(matches!(
+            unpack_encrypted(
+                &trailing_archive,
+                &out.path().join("trailing"),
+                me(),
+                &key,
+                &mut |_| Ok(())
+            ),
+            Err(UnpackError::Damaged(_))
+        ));
     }
 }

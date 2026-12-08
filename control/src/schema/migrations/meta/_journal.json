@@ -120,6 +120,13 @@
       "when": 18,
       "tag": "0018_builtin_stacks",
       "breakpoints": false
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 19,
+      "tag": "0019_archive_encryption",
+      "breakpoints": false
     }
   ]
 }

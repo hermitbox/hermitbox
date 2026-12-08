@@ -70,9 +70,12 @@ semver = "1.0.28"
 sha2 = "0.11"
 # The existing TLS/agent crypto backend also streams large distribution digests.
 ring = "0.17"
-# Archives in Blockly's existing format: a gzip tarball of the data directory.
+# Archives in Blockly's existing format: a gzip tarball of the data directory, optionally wrapped in age ML-KEM-768 + X25519 encryption.
 tar = { version = "0.4", default-features = false }
 flate2 = "1"
+age = { version = "=0.13.0", default-features = false }
+age-core = "=0.13.0"
+zeroize = "1.9"
 hex = "0.4"
 # The join token is base64url JSON. rcgen's pem already brings this version in; bollard brings 0.22,
 # so the lock holds both whichever this names.

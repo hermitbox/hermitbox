@@ -292,7 +292,11 @@ export class WorkloadApi {
     epoch: number,
     source:
       | { snapshot: string }
-      | { url: string; sha256: string | null }
+      | {
+          url: string
+          sha256: string | null
+          decryption?: { algorithm: string; fileKey: string }
+        }
       | { fork: { workload: string; snapshot: string } },
   ): Promise<RestoreResponse> {
     const body =
@@ -303,6 +307,7 @@ export class WorkloadApi {
           : {
               url: source.url,
               ...(source.sha256 ? { sha256: source.sha256 } : {}),
+              ...(source.decryption ? { decryption: source.decryption } : {}),
             }
     return this.#nodes.call<RestoreResponse>(
       address(node),

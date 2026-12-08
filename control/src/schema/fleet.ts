@@ -199,6 +199,8 @@ export const fleetArchives = pgTable(
     /** Of the object in the store, when it is ready. */
     sha256: text('sha256'),
     sizeBytes: bigint('size_bytes', { mode: 'number' }),
+    encryptionAlgorithm: text('encryption_algorithm'),
+    encryptionKeyId: text('encryption_key_id'),
     /** `stopped`: taken from a stopped server. `quiesced`: running, with saving paused by the caller. */
     consistency: text('consistency').notNull(),
     capturedAt: ts('captured_at').notNull(),

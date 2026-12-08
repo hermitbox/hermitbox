@@ -98,6 +98,8 @@ pub(crate) const EGRESS_HOSTNAMES_FEATURE: &str = "egress-hostnames";
 pub(crate) const LOCAL_FORKS_FEATURE: &str = "local-forks";
 /// The node trusts bounded CA overlap sets and hot-reloads client CA roots on renewal.
 pub(crate) const CA_TRUST_SET_FEATURE: &str = "ca-trust-set";
+/// The node encrypts exported/uploaded archives on write (`age-mlkem768x25519`) and decrypts on restore.
+pub(crate) const ENCRYPTED_ARCHIVES_FEATURE: &str = "encrypted-archives";
 /// Availability of a workload's address rules (`egressAddresses`), enforced by the tier serving it.
 pub(crate) const EGRESS_ADDRESSES_FEATURE: &str = "egress-addresses";
 /// Default host memory floor; the operator may configure a different policy.
@@ -138,6 +140,7 @@ pub(crate) const FEATURES: &[&str] = &[
     UNENFORCED_MEMORY_FEATURE,
     LOCAL_FORKS_FEATURE,
     CA_TRUST_SET_FEATURE,
+    ENCRYPTED_ARCHIVES_FEATURE,
 ];
 
 impl ProtocolVersions {

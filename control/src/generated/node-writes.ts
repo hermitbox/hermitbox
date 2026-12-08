@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 The Hermitbox Authors
 // SPDX-License-Identifier: AGPL-3.0-only
-// Generated from openapi/node-writes.openapi.json; sha256 87c13ae3c6504281280832b8200e26142b3868d3f32895b158af126e14ce3de7.
+// Generated from openapi/node-writes.openapi.json; sha256 013299295cb12d0e7c27874274508b4f7537253ed898663065f4bc0a1c01b702.
 export type paths = Record<string, never>;
 export type webhooks = Record<string, never>;
 export interface components {
@@ -204,7 +204,7 @@ export interface components {
              * @description Directories, files and links in the archive.
              */
             entries: number;
-            /** @description `tar.gz`: paths relative to the data root, like every archive Blockly keeps. */
+            /** @description `tar.gz` or `tar.gz.age`: paths relative to the data root, like every archive Blockly keeps. */
             format: string;
             /** @description Present when the archive went in parts: what finishes the upload. */
             parts?: components["schemas"]["PutPart"][] | null;

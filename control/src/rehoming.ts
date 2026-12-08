@@ -261,7 +261,7 @@ export class Rehoming {
       node,
       ref.key,
       epoch,
-      local ?? (await this.#archives.source(from, node.id, ref.key)),
+      local ?? (await this.#archives.source(from, node, ref.key)),
     )
     const fresh = await this.#ledger.settle(
       ref.key,
@@ -727,25 +727,16 @@ export class Rehoming {
   ): Promise<RuntimeHandle> {
     const key = row.workload
     const epoch = Number(row.epoch)
-    const archive =
+    const archive = requireReadyArchive(
       row.restore_from === null
         ? null
-        : await this.#archives.archiveOf(row.restore_from)
-    if (
-      archive === null ||
-      archive.object_key === null ||
-      archive.status !== 'ready'
+        : await this.#archives.archiveOf(row.restore_from),
     )
-      throw new Error('The copy this move restores from is gone')
     const node = await this.#ledger.nodeOf(row.node_id)
     await progress.step('compute')
     const ensured = await this.#admission.put(node, key, spec, epoch, false)
-    const restored = await this.#api.restore(
-      node,
-      key,
-      epoch,
-      await this.#archives.fromStore(archive.object_key, archive.sha256),
-    )
+    const source = await readyArchiveSource(this.#archives, archive, node)
+    const restored = await this.#api.restore(node, key, epoch, source)
     const handle = await this.#ledger.settle(key, node, epoch, ensured.workload)
     await progress.handle(handle)
     await event(this.#db, 'placement.restored', {
@@ -832,5 +823,34 @@ async function declineMove(
   return new RuntimeUnsupported(
     provider,
     `moving this server to another node: ${why}`,
+  )
+}
+
+function requireReadyArchive(
+  archive: ArchiveRow | null,
+): ArchiveRow & { object_key: string } {
+  if (
+    archive === null ||
+    archive.object_key === null ||
+    archive.status !== 'ready'
+  ) {
+    throw new Error('The copy this move restores from is gone')
+  }
+  return archive as ArchiveRow & { object_key: string }
+}
+
+function readyArchiveSource(
+  archives: Pick<Archives, 'fromStore'>,
+  archive: ArchiveRow & { object_key: string },
+  node: { features: readonly string[] },
+) {
+  return archives.fromStore(
+    archive.object_key,
+    archive.sha256,
+    {
+      algorithm: archive.encryption_algorithm,
+      keyId: archive.encryption_key_id,
+    },
+    node.features,
   )
 }

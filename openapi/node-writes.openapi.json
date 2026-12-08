@@ -683,7 +683,7 @@
             "type": "integer"
           },
           "format": {
-            "description": "`tar.gz`: paths relative to the data root, like every archive Blockly keeps.",
+            "description": "`tar.gz` or `tar.gz.age`: paths relative to the data root, like every archive Blockly keeps.",
             "type": "string"
           },
           "parts": {
@@ -2862,6 +2862,9 @@
     "unenforcedMemoryFeature": "unenforced-memory"
   },
   "x-hermitbox-snapshots": {
+    "encryptedArchivesFeature": "encrypted-archives",
+    "encryptedFormat": "tar.gz.age",
+    "encryptionAlgorithm": "age-mlkem768x25519",
     "localForksFeature": "local-forks"
   },
   "x-hermitbox-tiers": {

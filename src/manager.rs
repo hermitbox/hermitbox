@@ -69,8 +69,9 @@ use crate::labels::{
 use crate::metrics::Metrics;
 use crate::ports::{PortAllocator, PortError, Probe};
 use crate::protocol::{
-    Audience, CPU_WEIGHTS, CapacityView, DaemonView, DataDisposition, DataOutcome, DeleteResponse,
-    DockerView, EnsureOutcome, EnsureResponse, ExecRequest, ExecResponse, ExitInfo, ExportRequest,
+    ARCHIVE_FORMAT_ENCRYPTED, ARCHIVE_FORMAT_PLAIN, ArchiveDecryption, Audience, CPU_WEIGHTS,
+    CapacityView, DaemonView, DataDisposition, DataOutcome, DeleteResponse, DockerView,
+    EnsureOutcome, EnsureResponse, ExecRequest, ExecResponse, ExitInfo, ExportRequest,
     ExportResponse, FenceResponse, FieldError, Issue, IssueCode, Locate, LogRecord,
     MAX_STOP_TIMEOUT, NodeHealth, NodeStatus, PartsTarget, PortView, PowerResponse,
     ProtocolVersions, PutPart, ReconcileView, RestoreRequest, RestoreResponse, RestoreSource,

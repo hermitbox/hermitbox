@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 The Hermitbox Authors
 // SPDX-License-Identifier: AGPL-3.0-only
-// Generated from openapi/node-reads.openapi.json; sha256 edd31c85006d8e35119c759d31b345d585d3c564782775088a7ea08be46a19bb.
+// Generated from openapi/node-reads.openapi.json; sha256 130242716199995e4644bab2f5c6c6296149fc41e22daca120f708d3543482c3.
 export type paths = Record<string, never>;
 export type webhooks = Record<string, never>;
 export interface components {
@@ -37,6 +37,17 @@ export interface components {
             /** Format: uint16 */
             maxPorts: number;
             scope: components["schemas"]["Scope"];
+        };
+        /** @description Per-archive symmetric file key sent to a node only for decrypting one URL restore (`encrypted-archives`). */
+        ArchiveDecryption: {
+            algorithm: string;
+            /** @description Base64-encoded 16-byte `age` file key unwrapped from the archive header. */
+            fileKey: string;
+        };
+        /** @description Public recipient parameters sent to a node when writing an encrypted archive (`encrypted-archives`). */
+        ArchiveEncryption: {
+            algorithm: string;
+            recipient: string;
         };
         /**
          * @description Who must be able to reach a port: the edge (players, through the router) or the control
@@ -77,10 +88,15 @@ export interface components {
             timeoutSeconds?: number;
         };
         /**
-         * @description `POST /v1/workloads/{id}/export`: the workload's data as a gzip tarball, PUT to a presigned
-         *     URL. The URL is used once, and never stored or logged.
+         * @description `POST /v1/workloads/{id}/export`: the workload's data as a gzip tarball (or encrypted `.tar.gz.age`),
+         *     PUT to a presigned URL. The URL is used once, and never stored or logged.
          */
         ExportRequest: {
+            /**
+             * @description When present, wrap the `.tar.gz` stream in `age` encryption for this recipient before hashing/PUT.
+             * @default null
+             */
+            encryption?: components["schemas"]["ArchiveEncryption"] | null;
             /**
              * @description Names at the top of the data the archive leaves out: what the image makes again when it
              *     is missing (an application bundle, its unpacked dependencies), so a move carries only the data.
@@ -275,6 +291,11 @@ export interface components {
          */
         RestoreRequest: {
             /**
+             * @description Per-archive decryption key material, used only when restoring an encrypted archive from a URL.
+             * @default null
+             */
+            decryption?: components["schemas"]["ArchiveDecryption"] | null;
+            /**
              * @description A snapshot this node holds of another workload, instead of a URL (`local-forks`).
              * @default null
              */
@@ -393,10 +414,16 @@ export interface components {
             version: string;
         };
         /**
-         * @description `POST /v1/workloads/{id}/snapshots/{snapshot}/upload`: the snapshot as a gzip tarball, PUT to
-         *     a presigned URL. The snapshot doesn't change, so this needs no quiet and no epoch.
+         * @description `POST /v1/workloads/{id}/snapshots/{snapshot}/upload`: the snapshot as a gzip tarball (or
+         *     encrypted `.tar.gz.age`), PUT to a presigned URL. The snapshot doesn't change, so this needs no
+         *     quiet and no epoch.
          */
         UploadRequest: {
+            /**
+             * @description When present, wrap the `.tar.gz` stream in `age` encryption for this recipient before hashing/PUT.
+             * @default null
+             */
+            encryption?: components["schemas"]["ArchiveEncryption"] | null;
             /** @default {} */
             headers?: {
                 [key: string]: string;

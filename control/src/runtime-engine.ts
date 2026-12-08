@@ -31,6 +31,7 @@
 
 import { sql } from 'drizzle-orm'
 import { Admission, NO_ROOM } from './admission.ts'
+import type { ArchiveKeyRing } from './archive-keys.ts'
 import type { FleetStore } from './archive-transport.ts'
 import { Archives } from './archives.ts'
 import type { Db } from './database.ts'
@@ -112,6 +113,8 @@ export interface FleetRuntimeOptions {
   suspend?: boolean
   /** The key of the digest stored of each spec sent; a key of this process's own where none is given. */
   digestKey?: Buffer
+  archiveKeys?: ArchiveKeyRing
+  requireArchiveEncryption?: boolean
   log?: (message: string, fields?: object) => void
 }
 
@@ -173,6 +176,7 @@ export class FleetRuntime implements SandboxRuntime {
       api: this.#api,
       store: options.store,
       suspectSeconds: options.thresholds.suspectSeconds,
+      archiveKeys: options.archiveKeys,
       log: this.#log,
     })
     this.#transfers = new Transfers({
@@ -182,6 +186,8 @@ export class FleetRuntime implements SandboxRuntime {
       ledger: this.#ledger,
       archives: this.#archives,
       provider: this.provider,
+      archiveKeys: options.archiveKeys,
+      requireArchiveEncryption: options.requireArchiveEncryption,
       log: this.#log,
     })
     this.#rehoming = new Rehoming({

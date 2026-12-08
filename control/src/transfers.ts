@@ -15,6 +15,13 @@
 
 import { randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
+import {
+  type ActiveArchiveKey,
+  ARCHIVE_ENCRYPTION_ALGORITHM,
+  type ArchiveKeyRing,
+  ENCRYPTED_ARCHIVE_FORMAT,
+  ENCRYPTED_ARCHIVES_FEATURE,
+} from './archive-keys.ts'
 import type { FleetStore } from './archive-transport.ts'
 import type { ArchiveRow, Archives } from './archives.ts'
 import type { Db } from './database.ts'
@@ -100,6 +107,8 @@ export class Transfers {
   readonly #ledger: Pick<Ledger, 'nodeOf'>
   readonly #archives: Pick<Archives, 'archiveOf' | 'deleteStored'>
   readonly #provider: string
+  readonly #archiveKeys?: ArchiveKeyRing
+  readonly #requireArchiveEncryption: boolean
   readonly #log: (message: string, fields?: object) => void
 
   constructor(options: {
@@ -109,6 +118,8 @@ export class Transfers {
     ledger: Pick<Ledger, 'nodeOf'>
     archives: Pick<Archives, 'archiveOf' | 'deleteStored'>
     provider: string
+    archiveKeys?: ArchiveKeyRing
+    requireArchiveEncryption?: boolean
     log: (message: string, fields?: object) => void
   }) {
     this.#db = options.db
@@ -117,7 +128,31 @@ export class Transfers {
     this.#ledger = options.ledger
     this.#archives = options.archives
     this.#provider = options.provider
+    this.#archiveKeys = options.archiveKeys
+    this.#requireArchiveEncryption = options.requireArchiveEncryption ?? false
     this.#log = options.log
+  }
+
+  #encryptionFor(node: NodeRow): ActiveArchiveKey | null {
+    if (!this.#archiveKeys) {
+      if (this.#requireArchiveEncryption)
+        throw new Error(
+          'HERMITBOX_ARCHIVE_ENCRYPTION=required requires HERMITBOX_ARCHIVE_KEYS',
+        )
+      return null
+    }
+    if (node.features.includes(ENCRYPTED_ARCHIVES_FEATURE)) {
+      return this.#archiveKeys.active
+    }
+    if (this.#requireArchiveEncryption) {
+      throw new Error(
+        `Node ${node.id} lacks required ${ENCRYPTED_ARCHIVES_FEATURE} capability`,
+      )
+    }
+    this.#log('node lacks encrypted-archives; storing unencrypted copy', {
+      node: node.id,
+    })
+    return null
   }
 
   /**
@@ -154,10 +189,16 @@ export class Transfers {
           RETURNING *`,
     )
     if (claimed === null) return 'skipped'
-    const objectKey =
-      claimed.object_key ?? this.#store.objectKey(claimed.workload, claimed.id)
+    let objectKey = claimed.object_key
     try {
       const node = await this.#ledger.nodeOf(claimed.node_id)
+      const enc = this.#encryptionFor(node)
+      const encryptedSuffix = `.${ENCRYPTED_ARCHIVE_FORMAT}`
+      objectKey =
+        claimed.object_key &&
+        claimed.object_key.endsWith(encryptedSuffix) === (enc !== null)
+          ? claimed.object_key
+          : this.#store.objectKey(claimed.workload, claimed.id, enc !== null)
       const target = await this.#store.target(objectKey)
       const sending = await one(
         this.#db,
@@ -167,10 +208,21 @@ export class Transfers {
       const sent = await this.#sendArchive(
         node,
         `/v1/workloads/${claimed.workload}/snapshots/${claimed.local_id}/upload`,
-        {},
+        enc === null
+          ? {}
+          : {
+              encryption: {
+                algorithm: enc.algorithm,
+                recipient: enc.recipient,
+              },
+            },
         target,
         claimed.size_bytes === null ? null : Number(claimed.size_bytes),
       )
+      if (enc !== null && sent.format !== ENCRYPTED_ARCHIVE_FORMAT)
+        throw new Error(
+          `Node ${node.id} returned format ${sent.format} instead of ${ENCRYPTED_ARCHIVE_FORMAT}`,
+        )
       const held = await this.#store.head(objectKey)
       if (held === null || held.sizeBytes !== sent.sizeBytes)
         throw new Error(
@@ -182,6 +234,7 @@ export class Transfers {
           t,
           sql`
           UPDATE fleet_archives SET status = 'ready', sha256 = ${sent.sha256}, size_bytes = ${sent.sizeBytes},
+            encryption_algorithm = ${enc?.algorithm ?? null}, encryption_key_id = ${enc?.keyId ?? null},
             uploaded_at = now(), error = NULL WHERE id = ${archiveId} AND status='uploading' RETURNING id`,
         )
         if (!saved) return false
@@ -315,6 +368,20 @@ export class Transfers {
       throw new Error(
         "That snapshot's node can't be reached, and it was never uploaded",
       )
+    if (stored.encryption_algorithm !== null) {
+      if (stored.encryption_algorithm !== ARCHIVE_ENCRYPTION_ALGORITHM)
+        throw new Error(
+          `Unsupported archive encryption algorithm ${stored.encryption_algorithm}`,
+        )
+      if (!this.#archiveKeys)
+        throw new Error(
+          'HERMITBOX_ARCHIVE_KEYS is required to decrypt stored archives',
+        )
+      return this.#store.copyTo(stored.object_key, target, {
+        decrypt: this.#archiveKeys,
+        expectedCiphertextSha256: stored.sha256,
+      })
+    }
     const copied = await this.#store.copyTo(stored.object_key, target)
     if (stored.sha256 !== null && copied.sha256 !== stored.sha256)
       throw new Error(
@@ -515,8 +582,9 @@ export class Transfers {
     epoch: number,
     reconstructible: readonly string[],
   ) {
+    const enc = this.#encryptionFor(node)
     const id = randomUUID()
-    const objectKey = this.#store.objectKey(key, id)
+    const objectKey = this.#store.objectKey(key, id, enc !== null)
     await this.#db.execute(sql`
       INSERT INTO fleet_archives (id, workload, purpose, epoch, node_id, object_key, status, consistency, captured_at, attempts,
         upload_started_at)
@@ -527,11 +595,26 @@ export class Transfers {
       exported = await this.#sendArchive(
         node,
         `/v1/workloads/${key}/export`,
-        { quiesced: false, exclude: [...reconstructible] },
+        {
+          quiesced: false,
+          exclude: [...reconstructible],
+          ...(enc === null
+            ? {}
+            : {
+                encryption: {
+                  algorithm: enc.algorithm,
+                  recipient: enc.recipient,
+                },
+              }),
+        },
         target,
         await this.#sizeOf(key),
         epoch,
       )
+      if (enc !== null && exported.format !== ENCRYPTED_ARCHIVE_FORMAT)
+        throw new Error(
+          `Node ${node.id} returned format ${exported.format} instead of ${ENCRYPTED_ARCHIVE_FORMAT}`,
+        )
       const held = await this.#store.head(objectKey)
       if (held === null || held.sizeBytes !== exported.sizeBytes)
         throw new Error(
@@ -580,7 +663,8 @@ export class Transfers {
       const still = row !== null && Number(row.epoch) === epoch
       await t.execute(sql`
         UPDATE fleet_archives SET status = ${still ? 'ready' : 'deleted'}, sha256 = ${exported.sha256},
-          size_bytes = ${exported.sizeBytes}, uploaded_at = now() WHERE id = ${id}`)
+          size_bytes = ${exported.sizeBytes}, encryption_algorithm = ${enc?.algorithm ?? null},
+          encryption_key_id = ${enc?.keyId ?? null}, uploaded_at = now() WHERE id = ${id}`)
       await event(t, still ? 'move.exported' : 'move.export_superseded', {
         node: node.id,
         workload: key,

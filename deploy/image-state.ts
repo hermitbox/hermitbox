@@ -17,6 +17,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { join } from 'node:path'
+import { generateArchiveKey } from '../control/src/archive-keys.ts'
 import { HOST_MACHINE } from '../control/src/bundle-release.ts'
 import { FleetCa } from '../control/src/ca.ts'
 import { SECOND_MS } from '../control/src/durations.ts'
@@ -127,6 +128,7 @@ export async function credentials(root: string) {
         access: randomBytes(10).toString('hex'),
         storeSecret: secret(),
         secrets: newSecretKey(),
+        archiveKeys: await generateArchiveKey(),
       }),
     )
   }
@@ -153,11 +155,19 @@ export async function credentials(root: string) {
     access: string
     storeSecret: string
     secrets?: string
+    archiveKeys?: string
   }
-  if (values.secrets) return { ...values, secrets: values.secrets }
-  const secrets = newSecretKey()
-  createPrivateFile(path, JSON.stringify({ ...values, secrets }), true)
-  return { ...values, secrets }
+  const secrets = values.secrets ?? newSecretKey()
+  const archiveKeys = values.archiveKeys ?? (await generateArchiveKey())
+  if (values.secrets && values.archiveKeys) {
+    return { ...values, secrets, archiveKeys }
+  }
+  createPrivateFile(
+    path,
+    JSON.stringify({ ...values, secrets, archiveKeys }),
+    true,
+  )
+  return { ...values, secrets, archiveKeys }
 }
 export async function until(
   label: string,
