@@ -23,6 +23,8 @@ import {
   reapExpiredSandboxes,
   type StoredSandbox,
   type StoredSnapshot,
+  sealSecrets,
+  unsealSecrets,
   verifySandboxToken,
 } from '../src/index.ts'
 
@@ -38,6 +40,7 @@ function createSimulatedCloudflare(): {
   inspections: Map<string, ContainerInspection>
   signalsReceived: Array<{ sandboxId: string; signal: string }>
   alarmSyncCount: () => number
+  spawnCount: () => number
   backend: CloudflareContainerBackend
   store: ControlStore
 } {
@@ -49,8 +52,10 @@ function createSimulatedCloudflare(): {
   const snapshots = new Map<string, StoredSnapshot>()
   const liveEnvs = new Map<string, Record<string, string> | undefined>()
   const bootConfigs = new Map<string, CloudflareContainerBootConfig>()
+  const sealedMetaSecrets = new Map<string, string>()
   const signalsReceived: Array<{ sandboxId: string; signal: string }> = []
   let alarmSyncs = 0
+  let spawns = 0
   const idempotent = new Map<
     string,
     Awaited<ReturnType<ControlStore['getIdempotent']>>
@@ -103,6 +108,12 @@ function createSimulatedCloudflare(): {
           image: config.image,
         }
         bootConfigs.set(id, config)
+        if (config.secrets && Object.keys(config.secrets).length > 0) {
+          sealedMetaSecrets.set(
+            id,
+            await sealSecrets(TOKEN_SECRET, id, config.secrets),
+          )
+        }
         liveEnvs.set(
           id,
           config.env || config.secrets
@@ -120,16 +131,29 @@ function createSimulatedCloudflare(): {
       }),
       waitForPorts: async () => undefined,
       signal: async () => {
+        liveEnvs.delete(id)
         const current = inspections.get(id)
         if (current) inspections.set(id, { ...current, state: 'stopped' })
       },
       sleep: async () => {
+        liveEnvs.delete(id)
         const current = inspections.get(id)
         if (current) inspections.set(id, { ...current, state: 'sleeping' })
       },
       wake: async () => {
         const current = inspections.get(id)
         if (!current) throw new Error('missing')
+        const priorEnv = bootConfigs.get(id)?.env
+        const sealed = sealedMetaSecrets.get(id)
+        const unsealed = sealed
+          ? await unsealSecrets(TOKEN_SECRET, id, sealed)
+          : undefined
+        liveEnvs.set(
+          id,
+          priorEnv || unsealed
+            ? { ...(priorEnv ?? {}), ...(unsealed ?? {}) }
+            : undefined,
+        )
         const next: ContainerInspection = { ...current, state: 'running' }
         inspections.set(id, next)
         return next
@@ -137,6 +161,8 @@ function createSimulatedCloudflare(): {
       destroy: async () => {
         inspections.delete(id)
         filesBySandbox.delete(id)
+        liveEnvs.delete(id)
+        sealedMetaSecrets.delete(id)
       },
       exec: async (req) => {
         const argv = Array.isArray(req.command)
@@ -252,9 +278,110 @@ function createSimulatedCloudflare(): {
         {
           exec: (execReq) => runtime.exec(execReq),
           spawn: async (execReq) => {
+            spawns += 1
             const cmdList = Array.isArray(execReq.command)
               ? execReq.command
               : [execReq.command]
+            if (cmdList[0] === 'cat' && execReq.stdinPipe) {
+              const chunks: Uint8Array[] = []
+              let resolveCat: (res: {
+                code: number
+                stdout: string
+                stderr: string
+                timedOut: boolean
+                killed: boolean
+                durationMs: number
+              }) => void = () => undefined
+              const promise = new Promise<{
+                code: number
+                stdout: string
+                stderr: string
+                timedOut: boolean
+                killed: boolean
+                durationMs: number
+              }>((resolve) => {
+                resolveCat = resolve
+              })
+              return {
+                pid: 4240,
+                promise,
+                writeStdin: async (bytes) => {
+                  const copy = new Uint8Array(bytes)
+                  chunks.push(copy)
+                  execReq.onOutput?.({ stream: 'stdout', bytes: copy })
+                },
+                closeStdin: async () => {
+                  const merged = new Uint8Array(
+                    chunks.reduce((sum, c) => sum + c.byteLength, 0),
+                  )
+                  let at = 0
+                  for (const c of chunks) {
+                    merged.set(c, at)
+                    at += c.byteLength
+                  }
+                  resolveCat({
+                    code: 0,
+                    stdout: new TextDecoder().decode(merged),
+                    stderr: '',
+                    timedOut: false,
+                    killed: false,
+                    durationMs: 1,
+                  })
+                },
+                signal: async (sig: string) => {
+                  signalsReceived.push({ sandboxId, signal: sig })
+                  resolveCat({
+                    code: 1,
+                    stdout: '',
+                    stderr: '',
+                    timedOut: false,
+                    killed: true,
+                    durationMs: 1,
+                  })
+                },
+              }
+            }
+            if (cmdList[0] === 'stream-ready') {
+              let resolveDone: (res: {
+                code: number
+                stdout: string
+                stderr: string
+                timedOut: boolean
+                killed: boolean
+                durationMs: number
+              }) => void = () => undefined
+              const promise = new Promise<{
+                code: number
+                stdout: string
+                stderr: string
+                timedOut: boolean
+                killed: boolean
+                durationMs: number
+              }>((resolve) => {
+                resolveDone = resolve
+              })
+              queueMicrotask(() => {
+                execReq.onOutput?.({
+                  stream: 'stdout',
+                  bytes: new TextEncoder().encode('ready\n'),
+                })
+              })
+              return {
+                pid: 4241,
+                promise,
+                signal: async (sig: string) => {
+                  signalsReceived.push({ sandboxId, signal: sig })
+                  resolveDone({
+                    code: 1,
+                    stdout: 'ready\n',
+                    stderr: '',
+                    timedOut: false,
+                    killed: true,
+                    durationMs: 1,
+                  })
+                },
+              }
+            }
             if (cmdList[0] === 'sleep') {
               let resolveDone: (res: {
                 code: number
@@ -362,6 +489,7 @@ function createSimulatedCloudflare(): {
     inspections,
     signalsReceived,
     alarmSyncCount: () => alarmSyncs,
+    spawnCount: () => spawns,
     backend,
     store,
   }
@@ -468,7 +596,7 @@ describe('Hermitbox SDK round-trip over @hermitbox/cloudflare', () => {
     await open.delete()
   })
 
-  test('passes secrets to live container env without persisting them, and refuses secrets when start is false', async () => {
+  test('seals secrets at rest without plaintext persistence and recovers them across wake, stop/start, and network changes', async () => {
     const sim = createSimulatedCloudflare()
     const hb = new Hermitbox({
       url: 'https://cf.example',
@@ -493,29 +621,64 @@ describe('Hermitbox SDK round-trip over @hermitbox/cloudflare', () => {
     const storedSandbox = sim.sandboxes.get(box.id)
     expect(storedSandbox?.spec.env).toEqual({ PUBLIC_VAR: 'visible' })
     expect(storedSandbox?.spec.env?.API_SECRET).toBeUndefined()
+    expect(storedSandbox?.sealedSecrets).toMatch(/^v1\./)
     expect(JSON.stringify(storedSandbox)).not.toContain('top-secret')
+    expect(JSON.stringify(box.toJSON())).not.toContain('sealedSecrets')
+
+    if (storedSandbox?.sealedSecrets) {
+      await expect(
+        unsealSecrets(
+          TOKEN_SECRET,
+          'other-sandbox-id',
+          storedSandbox.sealedSecrets,
+        ),
+      ).rejects.toThrow()
+      const segs = storedSandbox.sealedSecrets.split('.')
+      const cipherSeg = segs[2] ?? ''
+      const flipped = cipherSeg.startsWith('A') ? 'B' : 'A'
+      const tampered = `${segs[0]}.${segs[1]}.${flipped}${cipherSeg.slice(1)}`
+      await expect(
+        unsealSecrets(TOKEN_SECRET, box.id, tampered),
+      ).rejects.toThrow()
+    }
 
     const snap = await box.snapshot()
     const storedSnapshot = sim.snapshots.get(snap.id)
     expect(storedSnapshot?.spec.env).toEqual({ PUBLIC_VAR: 'visible' })
     expect(storedSnapshot?.spec.env?.API_SECRET).toBeUndefined()
+    expect(JSON.stringify(storedSnapshot)).not.toContain('sealedSecrets')
     expect(JSON.stringify(storedSnapshot)).not.toContain('top-secret')
 
-    let coldSecretErr: unknown
-    try {
-      await hb.sandbox({
-        image: 'node',
-        secrets: { X: '1' },
-        start: false,
-      })
-    } catch (err) {
-      coldSecretErr = err
-    }
-    expect(coldSecretErr).toBeInstanceOf(HermitboxError)
-    expect((coldSecretErr as HermitboxError).status).toBe(
-      StatusCodes.UNPROCESSABLE_ENTITY,
-    )
+    await box.sleep()
+    expect(sim.liveEnvs.get(box.id)).toBeUndefined()
+    await box.wake()
+    expect(sim.liveEnvs.get(box.id)?.PUBLIC_VAR).toBe('visible')
+    expect(sim.liveEnvs.get(box.id)?.API_SECRET).toBe('top-secret')
+
+    await box.stop()
+    expect(sim.liveEnvs.get(box.id)).toBeUndefined()
+    await box.start()
+    expect(sim.liveEnvs.get(box.id)?.PUBLIC_VAR).toBe('visible')
+    expect(sim.liveEnvs.get(box.id)?.API_SECRET).toBe('top-secret')
+
+    await box.network('none')
+    expect(sim.liveEnvs.get(box.id)?.PUBLIC_VAR).toBe('visible')
+    expect(sim.liveEnvs.get(box.id)?.API_SECRET).toBe('top-secret')
+
+    const deferred = await hb.sandbox({
+      image: 'node',
+      secrets: { X: 'cold-secret' },
+      start: false,
+    })
+    expect(deferred.state).toBe('stopped')
+    const storedDeferred = sim.sandboxes.get(deferred.id)
+    expect(storedDeferred?.sealedSecrets).toMatch(/^v1\./)
+    expect(JSON.stringify(storedDeferred)).not.toContain('cold-secret')
+    await deferred.start()
+    expect(sim.liveEnvs.get(deferred.id)?.X).toBe('cold-secret')
+
     await box.delete()
+    await deferred.delete()
   })
 
   test('replays identical Idempotency-Key creates and rejects mismatched reuse', async () => {
@@ -793,5 +956,145 @@ describe('Hermitbox SDK round-trip over @hermitbox/cloudflare', () => {
     const recreated = await hb.sandbox({ image: 'node', name: 'lazy-expire' })
     expect(recreated.toJSON().name).toBe('lazy-expire')
     await recreated.delete()
+  })
+
+  test('deduplicates process starts by Idempotency-Key and rejects mismatched reuse', async () => {
+    const sim = createSimulatedCloudflare()
+    const hb = new Hermitbox({
+      url: 'https://cf.example',
+      key: API_KEY,
+      fetch: sim.fetch,
+    })
+
+    const box = await hb.sandbox({ image: 'node' })
+    const tokRes = await sim.fetch(
+      `https://cf.example/v1/sandboxes/${encodeURIComponent(box.id)}/token`,
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${API_KEY}` },
+      },
+    )
+    const tok = (await tokRes.json()) as { token: string; url: string }
+    const baseHeaders = {
+      authorization: `Bearer ${tok.token}`,
+      'content-type': 'application/json',
+      'idempotency-key': 'proc-idem-1',
+    }
+
+    const beforeSpawns = sim.spawnCount()
+    const first = await sim.fetch(`${tok.url}/_hermitbox/processes`, {
+      method: 'POST',
+      headers: baseHeaders,
+      body: JSON.stringify({ command: ['echo', 'one'], env: { A: '1' } }),
+    })
+    expect(first.status).toBe(StatusCodes.OK)
+    const firstView = (await first.json()) as { id: string }
+    expect(sim.spawnCount()).toBe(beforeSpawns + 1)
+
+    const replay = await sim.fetch(`${tok.url}/_hermitbox/processes`, {
+      method: 'POST',
+      headers: baseHeaders,
+      body: JSON.stringify({ command: ['echo', 'one'], env: { A: '1' } }),
+    })
+    expect(replay.status).toBe(StatusCodes.OK)
+    const replayView = (await replay.json()) as { id: string }
+    expect(replayView.id).toBe(firstView.id)
+    expect(sim.spawnCount()).toBe(beforeSpawns + 1)
+
+    const mismatch = await sim.fetch(`${tok.url}/_hermitbox/processes`, {
+      method: 'POST',
+      headers: baseHeaders,
+      body: JSON.stringify({ command: ['echo', 'two'], env: { A: '1' } }),
+    })
+    expect(mismatch.status).toBe(StatusCodes.UNPROCESSABLE_ENTITY)
+    const errBody = (await mismatch.json()) as { error: { code: string } }
+    expect(errBody.error.code).toBe('idempotency_key_reused')
+    expect(sim.spawnCount()).toBe(beforeSpawns + 1)
+    await box.delete()
+  })
+
+  test('pipes process stdin end-to-end through the SDK and refuses stdin when runtime lacks piping', async () => {
+    const sim = createSimulatedCloudflare()
+    const hb = new Hermitbox({
+      url: 'https://cf.example',
+      key: API_KEY,
+      fetch: sim.fetch,
+    })
+
+    const box = await hb.sandbox({ image: 'node' })
+    const out = await box.run(['cat'], { stdin: 'piped-via-sdk' })
+    expect(out.code).toBe(0)
+    expect(out.stdout).toBe('piped-via-sdk')
+    await box.delete()
+
+    let execCalled = false
+    const nonStdinRes = await handleAgentRequest(
+      new Request('https://cf.example/_hermitbox/processes', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ command: ['cat'], stdin: true }),
+      }),
+      {
+        exec: async () => {
+          execCalled = true
+          return {
+            code: 0,
+            stdout: '',
+            stderr: '',
+            timedOut: false,
+            killed: false,
+            durationMs: 1,
+          }
+        },
+        files: {
+          readFile: async () => new Uint8Array(),
+          writeFile: async () => undefined,
+          removeFile: async () => undefined,
+          stat: async () => ({
+            name: 'data',
+            kind: 'directory',
+            size: 0,
+            modified: 0,
+          }),
+          list: async () => [],
+          mkdir: async () => undefined,
+          move: async () => undefined,
+        },
+      },
+      new ProcessRegistry(),
+    )
+    expect(execCalled).toBe(false)
+    expect(nonStdinRes.status).toBe(StatusCodes.UNPROCESSABLE_ENTITY)
+    const errPayload = (await nonStdinRes.json()) as {
+      error: { code: string }
+    }
+    expect(errPayload.error.code).toBe('unsupported_capability')
+  })
+
+  test('streams live NDJSON output chunks before a running process exits', async () => {
+    const sim = createSimulatedCloudflare()
+    const hb = new Hermitbox({
+      url: 'https://cf.example',
+      key: API_KEY,
+      fetch: sim.fetch,
+    })
+
+    const box = await hb.sandbox({ image: 'node' })
+    const proc = await box.spawn(['stream-ready'])
+    const received: string[] = []
+    for await (const chunk of proc.stream()) {
+      if (chunk.stream === 'stdout') {
+        received.push(chunk.data)
+        if (received.join('').includes('ready\n')) {
+          await proc.kill()
+        }
+      }
+    }
+    expect(received.join('')).toBe('ready\n')
+    expect(sim.signalsReceived).toContainEqual({
+      sandboxId: box.id,
+      signal: 'KILL',
+    })
+    await box.delete()
   })
 })

@@ -29,13 +29,16 @@ import {
 function createBunExecContainer(): ExecCapableContainer {
   return {
     exec: async (command, options) => {
-      const stdinBytes = options?.stdin
-        ? new Uint8Array(await new Response(options.stdin).arrayBuffer())
-        : undefined
+      const stdinOpt =
+        options?.stdin === 'pipe'
+          ? 'pipe'
+          : options?.stdin
+            ? new Uint8Array(await new Response(options.stdin).arrayBuffer())
+            : 'ignore'
       const proc = Bun.spawn(command, {
         cwd: options?.cwd,
         env: options?.env ? { ...process.env, ...options.env } : undefined,
-        stdin: stdinBytes ?? 'ignore',
+        stdin: stdinOpt,
         stdout: 'pipe',
         stderr: 'pipe',
       })
@@ -48,8 +51,26 @@ function createBunExecContainer(): ExecCapableContainer {
           })
         }
       }
+      const fileSink =
+        stdinOpt === 'pipe' && proc.stdin && typeof proc.stdin === 'object'
+          ? proc.stdin
+          : undefined
+      const writableStdin = fileSink
+        ? new WritableStream<Uint8Array>({
+            async write(chunk) {
+              await fileSink.write(chunk)
+            },
+            async close() {
+              await fileSink.end()
+            },
+          })
+        : null
       return {
         pid: proc.pid,
+        stdin: writableStdin,
+        stdout: proc.stdout as unknown as ReadableStream<Uint8Array>,
+        stderr: proc.stderr as unknown as ReadableStream<Uint8Array>,
+        exitCode: proc.exited,
         kill: (signalNum) => {
           proc.kill(signalNum)
         },
@@ -205,5 +226,63 @@ describe('sandbox-exec fallback files and live execution', () => {
     const exited = await live.promise
     expect(exited.killed).toBe(true)
     expect(exited.timedOut).toBe(false)
+  })
+
+  test('pipes interactive stdin writes and closes cleanly before exit', async () => {
+    const { dataDir } = await makeTempSandboxDirs()
+    const container = createBunExecContainer()
+
+    const handle = await spawnContainerCommand(container, {
+      command: ['cat'],
+      cwd: dataDir,
+      stdinPipe: true,
+    })
+    expect(handle.writeStdin).toBeDefined()
+    expect(handle.closeStdin).toBeDefined()
+    await handle.writeStdin?.(new TextEncoder().encode('hello-from-stdin\n'))
+    await handle.closeStdin?.()
+    const out = await handle.promise
+    expect(out.code).toBe(0)
+    expect(out.stdout).toBe('hello-from-stdin\n')
+  })
+
+  test('emits incremental output chunks before a long-running process exits', async () => {
+    const { dataDir } = await makeTempSandboxDirs()
+    const container = createBunExecContainer()
+
+    let resolveReady: () => void = () => undefined
+    const readyPromise = new Promise<void>((resolve) => {
+      resolveReady = resolve
+    })
+    const seen: string[] = []
+    const decoder = new TextDecoder()
+
+    const handle = await spawnContainerCommand(container, {
+      command: ['sh', '-c', 'printf "ready\\n"; exec sleep 30'],
+      cwd: dataDir,
+      onOutput: (chunk) => {
+        if (chunk.stream === 'stdout') {
+          const text = decoder.decode(chunk.bytes)
+          seen.push(text)
+          if (seen.join('').includes('ready\n')) resolveReady()
+        }
+      },
+    })
+
+    let resolvedWhileRunning = false
+    const raceWinner = await Promise.race([
+      readyPromise.then(() => {
+        resolvedWhileRunning = true
+        return 'ready'
+      }),
+      handle.promise.then(() => 'exited'),
+    ])
+    expect(raceWinner).toBe('ready')
+    expect(resolvedWhileRunning).toBe(true)
+
+    await handle.signal('SIGTERM')
+    const result = await handle.promise
+    expect(result.killed).toBe(true)
+    expect(result.stdout).toContain('ready\n')
   })
 })

@@ -18,7 +18,11 @@ import {
 import { StatusCodes } from 'http-status-codes'
 import type { components } from '../../../sdk/typescript/src/generated/api.ts'
 import { SDK_DEFAULTS } from '../../../sdk/typescript/src/generated/defaults.ts'
-import type { SpawnedContainerProcess } from './sandbox-exec.ts'
+import type {
+  OutputChunk,
+  SpawnCommandRequest,
+  SpawnedContainerProcess,
+} from './sandbox-exec.ts'
 import { encodeBase64 } from './tokens.ts'
 
 type AgentProcess = components['schemas']['AgentProcess']
@@ -52,13 +56,19 @@ export type ContainerFileBridge = {
 export type TrackedProcess = {
   view: AgentProcess
   output: { stdout: string; stderr: string }
+  chunks: OutputChunk[]
+  capturedBytes: number
+  done: boolean
+  subscribers: Set<(chunk: OutputChunk) => void>
   promise: Promise<AgentResult>
   signal?(sig: string): Promise<void>
+  writeStdin?(bytes: Uint8Array): Promise<void>
+  closeStdin?(): Promise<void>
 }
 
 export type AgentRuntime = {
   exec(request: ContainerExecRequest): Promise<ContainerExecResult>
-  spawn?(request: ContainerExecRequest): Promise<SpawnedContainerProcess>
+  spawn?(request: SpawnCommandRequest): Promise<SpawnedContainerProcess>
   files: ContainerFileBridge
   ports?(): Promise<AgentPortView[]>
   exposePort?(port: number): Promise<AgentPortView>
@@ -67,6 +77,14 @@ export type AgentRuntime = {
 
 export class ProcessRegistry {
   private readonly processes = new Map<string, TrackedProcess>()
+  private readonly idempotent = new Map<
+    string,
+    { fingerprint: string; procId: string }
+  >()
+  private readonly pendingIdempotent = new Map<
+    string,
+    { fingerprint: string; promise: Promise<TrackedProcess> }
+  >()
   private nextPid = 100
 
   list(): AgentProcess[] {
@@ -77,17 +95,68 @@ export class ProcessRegistry {
     return this.processes.get(id)
   }
 
+  getIdempotent(key: string) {
+    return this.idempotent.get(key)
+  }
+
+  setIdempotent(key: string, fingerprint: string, procId: string) {
+    this.idempotent.set(key, { fingerprint, procId })
+  }
+
+  getPendingIdempotent(key: string) {
+    return this.pendingIdempotent.get(key)
+  }
+
+  setPendingIdempotent(
+    key: string,
+    fingerprint: string,
+    promise: Promise<TrackedProcess>,
+  ) {
+    this.pendingIdempotent.set(key, { fingerprint, promise })
+  }
+
+  clearPendingIdempotent(key: string) {
+    this.pendingIdempotent.delete(key)
+  }
+
+  pushChunk(entry: TrackedProcess, chunk: OutputChunk) {
+    if (chunk.bytes.byteLength === 0) return
+    const copy = new Uint8Array(chunk.bytes)
+    const remaining = SDK_DEFAULTS.captureBytes - entry.capturedBytes
+    if (remaining > 0) {
+      const slice =
+        copy.byteLength <= remaining ? copy : copy.subarray(0, remaining)
+      entry.chunks.push({ stream: chunk.stream, bytes: slice })
+      entry.capturedBytes += slice.byteLength
+    }
+    const storedChunk: OutputChunk = { stream: chunk.stream, bytes: copy }
+    for (const listener of entry.subscribers) {
+      listener(storedChunk)
+    }
+  }
+
   private createEntry(
     runPromise: Promise<ContainerExecResult>,
     pidOverride?: number,
-    signal?: (sig: string) => Promise<void>,
+    callbacks?: {
+      signal?: (sig: string) => Promise<void>
+      writeStdin?: (bytes: Uint8Array) => Promise<void>
+      closeStdin?: () => Promise<void>
+      initialChunks?: OutputChunk[]
+    },
   ): TrackedProcess {
     const id = crypto.randomUUID()
     const pid = pidOverride ?? this.nextPid++
     const entry: TrackedProcess = {
       view: { id, pid, running: true, result: null },
       output: { stdout: '', stderr: '' },
-      signal,
+      chunks: [],
+      capturedBytes: 0,
+      done: false,
+      subscribers: new Set(),
+      signal: callbacks?.signal,
+      writeStdin: callbacks?.writeStdin,
+      closeStdin: callbacks?.closeStdin,
       promise: Promise.resolve({
         code: 0,
         durationMs: 0,
@@ -97,8 +166,26 @@ export class ProcessRegistry {
         timedOut: false,
       }),
     }
+    for (const chunk of callbacks?.initialChunks ?? []) {
+      this.pushChunk(entry, chunk)
+    }
+    const textEncoder = new TextEncoder()
     entry.promise = runPromise
       .then((res) => {
+        if (entry.chunks.length === 0) {
+          if (res.stdout) {
+            this.pushChunk(entry, {
+              stream: 'stdout',
+              bytes: textEncoder.encode(res.stdout),
+            })
+          }
+          if (res.stderr) {
+            this.pushChunk(entry, {
+              stream: 'stderr',
+              bytes: textEncoder.encode(res.stderr),
+            })
+          }
+        }
         const result: AgentResult = {
           code: res.code,
           durationMs: res.durationMs,
@@ -109,10 +196,17 @@ export class ProcessRegistry {
         }
         entry.output = { stdout: res.stdout, stderr: res.stderr }
         entry.view = { id, pid, running: false, result }
+        entry.done = true
         return result
       })
       .catch((error) => {
         const msg = error instanceof Error ? error.message : String(error)
+        if (entry.chunks.length === 0 && msg) {
+          this.pushChunk(entry, {
+            stream: 'stderr',
+            bytes: textEncoder.encode(msg),
+          })
+        }
         const result: AgentResult = {
           code: 1,
           durationMs: 0,
@@ -123,6 +217,7 @@ export class ProcessRegistry {
         }
         entry.output = { stdout: '', stderr: msg }
         entry.view = { id, pid, running: false, result }
+        entry.done = true
         return result
       })
     this.processes.set(id, entry)
@@ -137,8 +232,16 @@ export class ProcessRegistry {
     return this.createEntry(run({ ...options, command }))
   }
 
-  startSpawned(handle: SpawnedContainerProcess): TrackedProcess {
-    return this.createEntry(handle.promise, handle.pid, handle.signal)
+  startSpawned(
+    handle: SpawnedContainerProcess,
+    initialChunks?: OutputChunk[],
+  ): TrackedProcess {
+    return this.createEntry(handle.promise, handle.pid, {
+      signal: handle.signal,
+      writeStdin: handle.writeStdin,
+      closeStdin: handle.closeStdin,
+      initialChunks,
+    })
   }
 
   async killAll(): Promise<string[]> {
@@ -186,13 +289,15 @@ function errorJson(code: string, message: string, status: number): Response {
 
 function mapFileError(error: unknown): Response {
   if (error instanceof ContainerBackendError) {
-    return errorJson(
-      error.code,
-      error.message,
+    const status =
       error.code === 'not_found'
         ? StatusCodes.NOT_FOUND
-        : StatusCodes.BAD_REQUEST,
-    )
+        : error.code === 'not_running'
+          ? StatusCodes.CONFLICT
+          : error.code === 'unsupported_capability'
+            ? StatusCodes.UNPROCESSABLE_ENTITY
+            : StatusCodes.BAD_REQUEST
+    return errorJson(error.code, error.message, status)
   }
   const err = error as { name?: string; code?: string; message?: string }
   if (err?.code === 'ENOENT') {
@@ -207,6 +312,34 @@ function mapFileError(error: unknown): Response {
     err?.message ?? 'Agent operation failed',
     StatusCodes.INTERNAL_SERVER_ERROR,
   )
+}
+
+type ProcessStartBody = {
+  command?: string | string[]
+  cwd?: string | null
+  env?: Record<string, string>
+  timeout?: number | null
+  stdin?: boolean
+}
+
+async function processFingerprint(body: ProcessStartBody): Promise<string> {
+  const sortedEnv = Object.entries(body.env ?? {}).sort(([a], [b]) =>
+    a.localeCompare(b),
+  )
+  const canonical = {
+    command: body.command ?? null,
+    cwd: body.cwd ?? null,
+    env: sortedEnv,
+    timeout: body.timeout ?? null,
+    stdin: Boolean(body.stdin),
+  }
+  const digest = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(JSON.stringify(canonical)),
+  )
+  return Array.from(new Uint8Array(digest), (b) =>
+    b.toString(16).padStart(2, '0'),
+  ).join('')
 }
 
 export async function handleAgentRequest(
@@ -227,12 +360,7 @@ export async function handleAgentRequest(
     }
 
     if (method === 'POST' && path === '/_hermitbox/processes') {
-      const body = (await request.json()) as {
-        command?: string | string[]
-        cwd?: string | null
-        env?: Record<string, string>
-        timeout?: number | null
-      }
+      const body = (await request.json()) as ProcessStartBody
       if (
         !body.command ||
         (Array.isArray(body.command) && !body.command.length)
@@ -242,16 +370,90 @@ export async function handleAgentRequest(
           'command is required',
           StatusCodes.UNPROCESSABLE_ENTITY,
         )
-      const execReq = {
-        cwd: body.cwd ?? undefined,
-        env: body.env,
-        timeoutSeconds: body.timeout ?? undefined,
+      const command = body.command
+      const idempotencyKey = request.headers.get('idempotency-key') ?? undefined
+      const fingerprint = idempotencyKey
+        ? await processFingerprint(body)
+        : undefined
+      if (idempotencyKey && fingerprint) {
+        const cached = registry.getIdempotent(idempotencyKey)
+        if (cached) {
+          if (cached.fingerprint !== fingerprint) {
+            return errorJson(
+              'idempotency_key_reused',
+              'Idempotency-Key reused with different process parameters',
+              StatusCodes.UNPROCESSABLE_ENTITY,
+            )
+          }
+          const existing = registry.get(cached.procId)
+          if (existing) {
+            return Response.json(existing.view, { status: StatusCodes.OK })
+          }
+        }
+        const pending = registry.getPendingIdempotent(idempotencyKey)
+        if (pending) {
+          if (pending.fingerprint !== fingerprint) {
+            return errorJson(
+              'idempotency_key_reused',
+              'Idempotency-Key reused with different process parameters',
+              StatusCodes.UNPROCESSABLE_ENTITY,
+            )
+          }
+          return Response.json((await pending.promise).view, {
+            status: StatusCodes.OK,
+          })
+        }
       }
-      const started = runtime.spawn
-        ? registry.startSpawned(
-            await runtime.spawn({ ...execReq, command: body.command }),
-          )
-        : registry.start(body.command, execReq, (req) => runtime.exec(req))
+
+      if (body.stdin && !runtime.spawn) {
+        throw new ContainerBackendError(
+          'unsupported_capability',
+          'Process stdin piping is unavailable on this runtime',
+          'stdin',
+        )
+      }
+
+      const spawnTask = (async () => {
+        const earlyChunks: OutputChunk[] = []
+        let attached: TrackedProcess | undefined
+        const onOutput = (chunk: OutputChunk) => {
+          if (attached) {
+            registry.pushChunk(attached, chunk)
+          } else {
+            earlyChunks.push(chunk)
+          }
+        }
+        const execReq = {
+          cwd: body.cwd ?? undefined,
+          env: body.env,
+          timeoutSeconds: body.timeout ?? undefined,
+        }
+        const started = runtime.spawn
+          ? registry.startSpawned(
+              await runtime.spawn({
+                ...execReq,
+                command,
+                stdinPipe: Boolean(body.stdin),
+                onOutput,
+              }),
+              earlyChunks,
+            )
+          : registry.start(command, execReq, (req) => runtime.exec(req))
+        attached = started
+        return started
+      })()
+
+      if (idempotencyKey && fingerprint) {
+        registry.setPendingIdempotent(idempotencyKey, fingerprint, spawnTask)
+        try {
+          const started = await spawnTask
+          registry.setIdempotent(idempotencyKey, fingerprint, started.view.id)
+          return Response.json(started.view, { status: StatusCodes.OK })
+        } finally {
+          registry.clearPendingIdempotent(idempotencyKey)
+        }
+      }
+      const started = await spawnTask
       return Response.json(started.view, { status: StatusCodes.OK })
     }
 
@@ -264,7 +466,7 @@ export async function handleAgentRequest(
     }
 
     const procMatch =
-      /^\/_hermitbox\/processes\/([^/]+?)(?:\/(output|wait|signal))?$/.exec(
+      /^\/_hermitbox\/processes\/([^/]+?)(?:\/(output|wait|signal|stdin))?$/.exec(
         path,
       )
     if (procMatch) {
@@ -279,6 +481,29 @@ export async function handleAgentRequest(
       }
       if (method === 'GET' && action === 'wait') {
         return Response.json(await proc.promise)
+      }
+      if (method === 'POST' && action === 'stdin') {
+        if (!proc.writeStdin) {
+          throw new ContainerBackendError(
+            'unsupported_capability',
+            'Process stdin piping was not enabled for this process',
+            'stdin',
+          )
+        }
+        const bytes = new Uint8Array(await request.arrayBuffer())
+        await proc.writeStdin(bytes)
+        return new Response(null, { status: StatusCodes.NO_CONTENT })
+      }
+      if (method === 'DELETE' && action === 'stdin') {
+        if (!proc.closeStdin) {
+          throw new ContainerBackendError(
+            'unsupported_capability',
+            'Process stdin piping was not enabled for this process',
+            'stdin',
+          )
+        }
+        await proc.closeStdin()
+        return new Response(null, { status: StatusCodes.NO_CONTENT })
       }
       if (method === 'POST' && action === 'signal') {
         if (!proc.view.running) {
@@ -296,31 +521,57 @@ export async function handleAgentRequest(
         return new Response(null, { status: StatusCodes.NO_CONTENT })
       }
       if (method === 'GET' && action === 'output') {
-        const result = await proc.promise
         const encoder = new TextEncoder()
-        const lines: string[] = []
-        if (proc.output.stdout) {
-          lines.push(
-            JSON.stringify({
-              type: 'output',
-              stream: 'stdout',
-              bytes: encodeBase64(encoder.encode(proc.output.stdout)),
-            }),
-          )
-        }
-        if (proc.output.stderr) {
-          lines.push(
-            JSON.stringify({
-              type: 'output',
-              stream: 'stderr',
-              bytes: encodeBase64(encoder.encode(proc.output.stderr)),
-            }),
-          )
-        }
-        lines.push(JSON.stringify({ type: 'exit', result }))
-        return new Response(`${lines.join('\n')}\n`, {
+        let unsubscribe: (() => void) | undefined
+        let closed = false
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            const sendLine = (obj: unknown) => {
+              if (closed) return
+              controller.enqueue(encoder.encode(`${JSON.stringify(obj)}\n`))
+            }
+            for (const chunk of proc.chunks) {
+              sendLine({
+                type: 'output',
+                stream: chunk.stream,
+                bytes: encodeBase64(chunk.bytes),
+              })
+            }
+            if (proc.done && proc.view.result) {
+              sendLine({ type: 'exit', result: proc.view.result })
+              closed = true
+              controller.close()
+              return
+            }
+            const listener = (chunk: OutputChunk) => {
+              sendLine({
+                type: 'output',
+                stream: chunk.stream,
+                bytes: encodeBase64(chunk.bytes),
+              })
+            }
+            proc.subscribers.add(listener)
+            unsubscribe = () => proc.subscribers.delete(listener)
+            void proc.promise.then((result) => {
+              proc.subscribers.delete(listener)
+              if (!closed) {
+                sendLine({ type: 'exit', result })
+                closed = true
+                controller.close()
+              }
+            })
+          },
+          cancel() {
+            closed = true
+            unsubscribe?.()
+          },
+        })
+        return new Response(stream, {
           status: StatusCodes.OK,
-          headers: { 'content-type': 'application/x-ndjson' },
+          headers: {
+            'content-type': 'application/x-ndjson',
+            'cache-control': 'no-cache',
+          },
         })
       }
     }

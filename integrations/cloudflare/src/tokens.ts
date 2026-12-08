@@ -128,3 +128,92 @@ export async function verifySandboxToken(
     return null
   }
 }
+
+const SEAL_PREFIX = 'v1'
+const SEAL_SALT = new TextEncoder().encode('hermitbox-cf-secrets-salt-v1')
+const SEAL_INFO = new TextEncoder().encode(
+  'hermitbox-cf-secrets-aes-256-gcm-v1',
+)
+const SEAL_IV_BYTES = 12
+
+async function deriveSealingKey(secret: string): Promise<CryptoKey> {
+  const baseKey = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secret),
+    'HKDF',
+    false,
+    ['deriveKey'],
+  )
+  return crypto.subtle.deriveKey(
+    {
+      name: 'HKDF',
+      hash: 'SHA-256',
+      salt: SEAL_SALT,
+      info: SEAL_INFO,
+    },
+    baseKey,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt'],
+  )
+}
+
+function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  return bytes.buffer.slice(
+    bytes.byteOffset,
+    bytes.byteOffset + bytes.byteLength,
+  ) as ArrayBuffer
+}
+
+export async function sealSecrets(
+  secret: string,
+  sandboxId: string,
+  values: Readonly<Record<string, string>>,
+): Promise<string> {
+  const key = await deriveSealingKey(secret)
+  const iv = crypto.getRandomValues(new Uint8Array(SEAL_IV_BYTES))
+  const plaintext = new TextEncoder().encode(JSON.stringify(values))
+  const aad = new TextEncoder().encode(sandboxId)
+  const ciphertext = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv, additionalData: toArrayBuffer(aad) },
+    key,
+    toArrayBuffer(plaintext),
+  )
+  return `${SEAL_PREFIX}.${bytesToBase64Url(iv)}.${bytesToBase64Url(new Uint8Array(ciphertext))}`
+}
+
+export async function unsealSecrets(
+  secret: string,
+  sandboxId: string,
+  envelope: string,
+): Promise<Record<string, string>> {
+  const parts = envelope.split('.')
+  if (parts.length !== 3 || parts[0] !== SEAL_PREFIX) {
+    throw new Error('Invalid sealed secrets envelope')
+  }
+  const iv = base64UrlToBytes(parts[1] ?? '')
+  const ciphertext = base64UrlToBytes(parts[2] ?? '')
+  if (!iv || iv.byteLength !== SEAL_IV_BYTES || !ciphertext) {
+    throw new Error('Malformed sealed secrets payload')
+  }
+  const key = await deriveSealingKey(secret)
+  const aad = new TextEncoder().encode(sandboxId)
+  const plaintext = await crypto.subtle.decrypt(
+    {
+      name: 'AES-GCM',
+      iv: toArrayBuffer(iv),
+      additionalData: toArrayBuffer(aad),
+    },
+    key,
+    toArrayBuffer(ciphertext),
+  )
+  const parsed = JSON.parse(new TextDecoder().decode(plaintext)) as unknown
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new Error('Invalid unsealed secrets structure')
+  }
+  const result: Record<string, string> = {}
+  for (const [k, v] of Object.entries(parsed)) {
+    if (typeof v === 'string') result[k] = v
+  }
+  return result
+}

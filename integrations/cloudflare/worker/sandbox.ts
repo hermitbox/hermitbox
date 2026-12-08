@@ -43,13 +43,15 @@ import {
   executeContainerCommand,
   spawnContainerCommand,
 } from '../src/sandbox-exec.ts'
-import type { CloudflareWorkerEnv } from './env.ts'
+import { sealSecrets, unsealSecrets } from '../src/tokens.ts'
+import { type CloudflareWorkerEnv, tokenSecretFor } from './env.ts'
 
 type PersistedContainerMeta = {
   id: string
   generation: number
   state: ContainerState
   config: CloudflareContainerBootConfig
+  sealedSecrets?: string
   lastChangeMs: number
 }
 
@@ -193,6 +195,10 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
       secrets: undefined,
       snapshotId: undefined,
     }
+    const sealedSecrets =
+      config.secrets && Object.keys(config.secrets).length > 0
+        ? await sealSecrets(tokenSecretFor(this.env), id, config.secrets)
+        : existing?.sealedSecrets
 
     this.interceptHttps = config.egress.interceptHttps
     this.enableInternet = config.egress.enableInternet
@@ -208,6 +214,7 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
       generation,
       state: 'running',
       config: persistedConfig,
+      sealedSecrets,
       lastChangeMs: Date.now(),
     }
     this.saveMeta(meta)
@@ -295,10 +302,17 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
 
   async wakeInstance(generation?: number): Promise<ContainerInspection> {
     const meta = this.assertGeneration(this.loadMeta(), generation)
+    const secrets = meta.sealedSecrets
+      ? await unsealSecrets(
+          tokenSecretFor(this.env),
+          meta.id,
+          meta.sealedSecrets,
+        )
+      : undefined
     const started = await this.startWithGeneration(
       meta.id,
       meta.generation,
-      meta.config,
+      secrets ? { ...meta.config, secrets } : meta.config,
     )
     if (meta.config.ports?.length) {
       await this.waitPorts(meta.config.ports)

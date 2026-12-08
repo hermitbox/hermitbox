@@ -45,6 +45,10 @@ export type ExecOutputLike = {
 
 export type ExecProcessLike = {
   readonly pid?: number
+  readonly stdin?: WritableStream<Uint8Array> | null
+  readonly stdout?: ReadableStream<Uint8Array> | null
+  readonly stderr?: ReadableStream<Uint8Array> | null
+  readonly exitCode?: Promise<number>
   output(): Promise<ExecOutputLike>
   kill(signal?: number): void
 }
@@ -55,7 +59,7 @@ export type ExecCapableContainer = {
     options?: {
       cwd?: string
       env?: Record<string, string>
-      stdin?: ReadableStream<Uint8Array>
+      stdin?: ReadableStream<Uint8Array> | 'pipe'
       stdout?: 'pipe' | 'ignore'
       stderr?: 'pipe' | 'ignore' | 'combined'
       signal?: AbortSignal
@@ -63,10 +67,22 @@ export type ExecCapableContainer = {
   ): Promise<ExecProcessLike>
 }
 
+export type OutputChunk = {
+  stream: 'stdout' | 'stderr'
+  bytes: Uint8Array
+}
+
+export type SpawnCommandRequest = ContainerExecRequest & {
+  stdinPipe?: boolean
+  onOutput?: (chunk: OutputChunk) => void
+}
+
 export type SpawnedContainerProcess = {
   pid?: number
   promise: Promise<ContainerExecResult>
   signal(sig: string): Promise<void>
+  writeStdin?(bytes: Uint8Array): Promise<void>
+  closeStdin?(): Promise<void>
 }
 
 export type FallbackFileStatInfo = {
@@ -101,7 +117,7 @@ export function resolvePosixSignal(signal: string): number {
 
 export async function spawnContainerCommand(
   container: ExecCapableContainer,
-  request: ContainerExecRequest,
+  request: SpawnCommandRequest,
 ): Promise<SpawnedContainerProcess> {
   const cmd = Array.isArray(request.command)
     ? [...request.command]
@@ -118,11 +134,14 @@ export async function spawnContainerCommand(
   let timeoutTimer: ReturnType<typeof setTimeout> | undefined
   let graceTimer: ReturnType<typeof setTimeout> | undefined
   let forceResolve: ((result: ContainerExecResult) => void) | undefined
+  let stdoutText = ''
+  let stderrText = ''
+  let cancelStreams: (() => void) | undefined
 
   const finishTimeoutOrKill = (): ContainerExecResult => ({
     code: POSIX_SIGNAL_EXIT_BASE + (lastSignalNum ?? POSIX_SIGNALS.KILL),
-    stdout: '',
-    stderr: '',
+    stdout: stdoutText,
+    stderr: stderrText,
     timedOut,
     killed: killed || timedOut,
     durationMs: Math.max(0, Date.now() - startedAt),
@@ -147,16 +166,34 @@ export async function spawnContainerCommand(
       graceTimer = setTimeout(() => {
         if (!settled) {
           settled = true
+          cancelStreams?.()
           forceResolve?.(finishTimeoutOrKill())
         }
       }, TIMEOUT_GRACE_MS)
     }, deadlineMs)
   }
 
+  let stdinOption: ReadableStream<Uint8Array> | 'pipe' | undefined
+  if (request.stdinPipe) {
+    stdinOption = 'pipe'
+  } else if (request.stdin !== undefined) {
+    const raw =
+      typeof request.stdin === 'string'
+        ? new TextEncoder().encode(request.stdin)
+        : request.stdin
+    stdinOption = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(raw)
+        c.close()
+      },
+    })
+  }
+
   try {
     procRef = await container.exec(cmd, {
       cwd: request.cwd ?? DEFAULT_SANDBOX_DATA_DIR,
       env: request.env ? { ...request.env } : undefined,
+      stdin: stdinOption,
       stdout: 'pipe',
       stderr: 'pipe',
       signal: controller.signal,
@@ -175,18 +212,144 @@ export async function spawnContainerCommand(
   }
 
   const proc = procRef
+  let writeStdin: ((bytes: Uint8Array) => Promise<void>) | undefined
+  let closeStdin: (() => Promise<void>) | undefined
+  if (request.stdinPipe) {
+    if (!proc.stdin) {
+      try {
+        proc.kill(POSIX_SIGNALS.KILL)
+      } catch {
+        // Best-effort cleanup if process started without a writable stdin.
+      }
+      controller.abort()
+      if (timeoutTimer) clearTimeout(timeoutTimer)
+      if (graceTimer) clearTimeout(graceTimer)
+      throw new ContainerBackendError(
+        'unsupported_capability',
+        'Process stdin piping is unavailable on this runtime',
+        'stdin',
+      )
+    }
+    const writer = proc.stdin.getWriter()
+    let stdinClosed = false
+    let stdinQueue = Promise.resolve()
+    writeStdin = (bytes) => {
+      const next = stdinQueue.then(async () => {
+        if (stdinClosed || settled) {
+          throw new ContainerBackendError(
+            'not_running',
+            'Process stdin stream is already closed',
+          )
+        }
+        await writer.write(bytes)
+      })
+      stdinQueue = next.catch(() => undefined)
+      return next
+    }
+    closeStdin = () => {
+      const next = stdinQueue.then(async () => {
+        if (stdinClosed) return
+        stdinClosed = true
+        await writer.close()
+      })
+      stdinQueue = next.catch(() => undefined)
+      return next
+    }
+  }
+
+  const appendCapture = (stream: 'stdout' | 'stderr', text: string) => {
+    if (!text) return
+    const cap = SDK_DEFAULTS.captureBytes
+    if (stream === 'stdout') {
+      if (stdoutText.length < cap) {
+        stdoutText += text.slice(0, cap - stdoutText.length)
+      }
+    } else if (stderrText.length < cap) {
+      stderrText += text.slice(0, cap - stderrText.length)
+    }
+  }
+
   const runPromise = (async (): Promise<ContainerExecResult> => {
     try {
+      if (proc.stdout && proc.stderr && proc.exitCode) {
+        const outReader = proc.stdout.getReader()
+        const errReader = proc.stderr.getReader()
+        cancelStreams = () => {
+          void outReader.cancel().catch(() => undefined)
+          void errReader.cancel().catch(() => undefined)
+        }
+        const pump = async (
+          stream: 'stdout' | 'stderr',
+          reader: ReadableStreamDefaultReader<Uint8Array>,
+        ) => {
+          const streamDecoder = new TextDecoder()
+          try {
+            while (true) {
+              const { done, value } = await reader.read()
+              if (done) break
+              if (value) {
+                const bytes =
+                  value instanceof Uint8Array ? value : new Uint8Array(value)
+                if (bytes.byteLength > 0) {
+                  request.onOutput?.({ stream, bytes })
+                  appendCapture(
+                    stream,
+                    streamDecoder.decode(bytes, { stream: true }),
+                  )
+                }
+              }
+            }
+            appendCapture(stream, streamDecoder.decode())
+          } catch (error) {
+            if (!timedOut && !killed) throw error
+          }
+        }
+        const [exitCode] = await Promise.all([
+          proc.exitCode,
+          pump('stdout', outReader),
+          pump('stderr', errReader),
+        ])
+        settled = true
+        const finalCode =
+          (killed || timedOut) && exitCode === 0
+            ? POSIX_SIGNAL_EXIT_BASE + (lastSignalNum ?? POSIX_SIGNALS.KILL)
+            : exitCode
+        return {
+          code: finalCode,
+          stdout: stdoutText,
+          stderr: stderrText,
+          timedOut,
+          killed: killed || timedOut,
+          durationMs: Math.max(0, Date.now() - startedAt),
+        }
+      }
+
       const out = await proc.output()
       settled = true
+      const outBytes =
+        out.stdout instanceof Uint8Array
+          ? out.stdout
+          : new Uint8Array(out.stdout)
+      const errBytes =
+        out.stderr instanceof Uint8Array
+          ? out.stderr
+          : new Uint8Array(out.stderr)
+      if (outBytes.byteLength > 0) {
+        request.onOutput?.({ stream: 'stdout', bytes: outBytes })
+      }
+      if (errBytes.byteLength > 0) {
+        request.onOutput?.({ stream: 'stderr', bytes: errBytes })
+      }
+      stdoutText = decoder.decode(outBytes)
+      stderrText = decoder.decode(errBytes)
       const rawCode =
         (killed || timedOut) && out.exitCode === 0
           ? POSIX_SIGNAL_EXIT_BASE + (lastSignalNum ?? POSIX_SIGNALS.KILL)
           : out.exitCode
       return {
         code: rawCode,
-        stdout: decoder.decode(out.stdout),
-        stderr: decoder.decode(out.stderr),
+        stdout: stdoutText,
+        stderr: stderrText,
         timedOut,
         killed: killed || timedOut,
         durationMs: Math.max(0, Date.now() - startedAt),
@@ -208,6 +371,8 @@ export async function spawnContainerCommand(
   return {
     pid: proc.pid,
     promise: Promise.race([runPromise, gracePromise]),
+    writeStdin,
+    closeStdin,
     signal: async (sig: string) => {
       const sigNum = resolvePosixSignal(sig)
       if (settled) return
@@ -218,7 +383,10 @@ export async function spawnContainerCommand(
       } catch {
         // Process may already have terminated.
       }
-      if (sigNum === POSIX_SIGNALS.KILL) controller.abort()
+      if (sigNum === POSIX_SIGNALS.KILL) {
+        controller.abort()
+        cancelStreams?.()
+      }
     },
   }
 }

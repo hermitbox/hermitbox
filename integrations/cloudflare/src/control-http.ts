@@ -27,8 +27,10 @@ type SandboxView = components['schemas']['Sandbox']
 import { cloudflareGuaranteesFor } from './capabilities.ts'
 import {
   encodeBase64,
+  sealSecrets,
   signSandboxToken,
   timingSafeEqualText,
+  unsealSecrets,
 } from './tokens.ts'
 
 const TOKEN_TTL_SECONDS = 300
@@ -51,6 +53,7 @@ export type StoredSandbox = {
   metadata?: Record<string, unknown>
   autoDelete?: boolean
   spec: Omit<ContainerStartSpec, 'env'> & { env?: Record<string, string> }
+  sealedSecrets?: string
   state: SandboxView['state']
   guarantees: Record<Guarantee, boolean>
   idle?: number
@@ -365,13 +368,6 @@ async function createSandbox(
   }
 
   const secretKeys = Object.keys(body.secrets ?? {})
-  if (secretKeys.length > 0 && body.start === false) {
-    throw new ContainerBackendError(
-      'unsupported_capability',
-      'Secrets cannot be stored unsealed when start is false on Cloudflare',
-      'secrets',
-    )
-  }
 
   if (body.name) {
     const existing = await store.findSandboxByName(project, body.name)
@@ -442,6 +438,9 @@ async function createSandbox(
     state = handle.state
     guarantees = { ...handle.guarantees }
   }
+  const sealedSecrets = secretKeys.length
+    ? await sealSecrets(options.tokenSecret, id, body.secrets ?? {})
+    : undefined
   const savedSpec: StoredSandbox['spec'] = {
     ...storedSpec,
     image: resolvedImageKey,
@@ -457,6 +456,7 @@ async function createSandbox(
     metadata: body.metadata,
     autoDelete: body.autoDelete,
     spec: savedSpec,
+    sealedSecrets,
     state,
     guarantees,
     idle: body.idle ?? snapshot?.spec.idleSeconds,
@@ -663,9 +663,13 @@ export async function handleControlRequest(
 
     if (method === 'POST' && action === 'start') {
       const nextGen = record.generation + 1
+      const secrets = record.sealedSecrets
+        ? await unsealSecrets(options.tokenSecret, id, record.sealedSecrets)
+        : undefined
       const handle = await backend.start({
         ...record.spec,
         generation: nextGen,
+        secrets,
       })
       record = {
         ...record,
@@ -749,15 +753,20 @@ export async function handleControlRequest(
     if (method === 'POST' && action === 'network') {
       const body = (await request.json()) as { network: 'internet' | 'none' }
       const nextGen = record.generation + 1
+      const secrets = record.sealedSecrets
+        ? await unsealSecrets(options.tokenSecret, id, record.sealedSecrets)
+        : undefined
       const startSpec: ContainerStartSpec = {
         ...record.spec,
         generation: nextGen,
+        secrets,
         network: body.network,
         ...(body.network === 'none' ? { egress: undefined } : {}),
       }
       const handle = await backend.start(startSpec)
       const nextSpec: ContainerStartSpec = {
         ...startSpec,
+        secrets: undefined,
         snapshotId: undefined,
       }
       record = {
