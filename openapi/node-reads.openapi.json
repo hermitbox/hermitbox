@@ -99,6 +99,41 @@
         ],
         "type": "object"
       },
+      "ArchiveDecryption": {
+        "additionalProperties": false,
+        "description": "Per-archive symmetric file key sent to a node only for decrypting one URL restore (`encrypted-archives`).",
+        "properties": {
+          "algorithm": {
+            "type": "string"
+          },
+          "fileKey": {
+            "description": "Base64-encoded 16-byte `age` file key unwrapped from the archive header.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "algorithm",
+          "fileKey"
+        ],
+        "type": "object"
+      },
+      "ArchiveEncryption": {
+        "additionalProperties": false,
+        "description": "Public recipient parameters sent to a node when writing an encrypted archive (`encrypted-archives`).",
+        "properties": {
+          "algorithm": {
+            "type": "string"
+          },
+          "recipient": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "algorithm",
+          "recipient"
+        ],
+        "type": "object"
+      },
       "Audience": {
         "description": "Who must be able to reach a port: the edge (players, through the router) or the control\nplane (console, status ping). The host decides which of its addresses each audience uses.",
         "enum": [
@@ -198,8 +233,20 @@
       },
       "ExportRequest": {
         "additionalProperties": false,
-        "description": "`POST /v1/workloads/{id}/export`: the workload's data as a gzip tarball, PUT to a presigned\nURL. The URL is used once, and never stored or logged.",
+        "description": "`POST /v1/workloads/{id}/export`: the workload's data as a gzip tarball (or encrypted `.tar.gz.age`),\nPUT to a presigned URL. The URL is used once, and never stored or logged.",
         "properties": {
+          "encryption": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ArchiveEncryption"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "When present, wrap the `.tar.gz` stream in `age` encryption for this recipient before hashing/PUT."
+          },
           "exclude": {
             "default": [],
             "description": "Names at the top of the data the archive leaves out: what the image makes again when it\nis missing (an application bundle, its unpacked dependencies), so a move carries only the data.",
@@ -579,6 +626,18 @@
         "additionalProperties": false,
         "description": "`POST /v1/workloads/{id}/restore`: replaces a stopped workload's data, from an archive at a\npresigned URL, from one of its own snapshots on this node, or from another workload's (a fork).",
         "properties": {
+          "decryption": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ArchiveDecryption"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Per-archive decryption key material, used only when restoring an encrypted archive from a URL."
+          },
           "fork": {
             "anyOf": [
               {
@@ -856,8 +915,20 @@
       },
       "UploadRequest": {
         "additionalProperties": false,
-        "description": "`POST /v1/workloads/{id}/snapshots/{snapshot}/upload`: the snapshot as a gzip tarball, PUT to\na presigned URL. The snapshot doesn't change, so this needs no quiet and no epoch.",
+        "description": "`POST /v1/workloads/{id}/snapshots/{snapshot}/upload`: the snapshot as a gzip tarball (or\nencrypted `.tar.gz.age`), PUT to a presigned URL. The snapshot doesn't change, so this needs no\nquiet and no epoch.",
         "properties": {
+          "encryption": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ArchiveEncryption"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "When present, wrap the `.tar.gz` stream in `age` encryption for this recipient before hashing/PUT."
+          },
           "headers": {
             "additionalProperties": {
               "type": "string"
@@ -1123,6 +1194,9 @@
     "unenforcedMemoryFeature": "unenforced-memory"
   },
   "x-hermitbox-snapshots": {
+    "encryptedArchivesFeature": "encrypted-archives",
+    "encryptedFormat": "tar.gz.age",
+    "encryptionAlgorithm": "age-mlkem768x25519",
     "localForksFeature": "local-forks"
   },
   "x-hermitbox-tiers": {

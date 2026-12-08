@@ -6,6 +6,7 @@
 
 import { isIP } from 'node:net'
 import { migrate } from 'drizzle-orm/node-postgres/migrator'
+import { ArchiveKeyRing } from './archive-keys.ts'
 import { FleetStore } from './archive-transport.ts'
 import { Autoscale } from './autoscale.ts'
 import { CaTrustSet, controlPlaneName, FleetCa } from './ca.ts'
@@ -84,6 +85,9 @@ export async function startControl(
   }
   // Stored digests of what holds secrets are keyed by the deployment, not the rotating sealing ring.
   const digests = digestKey(config.providerSealKey)
+  const archiveKeys = config.archiveKeys.length
+    ? await ArchiveKeyRing.fromIdentities(config.archiveKeys)
+    : undefined
   let storeLease: StoreLeaseAuthority | undefined
   const runtime = new FleetRuntime({
     log: (message, fields) =>
@@ -105,6 +109,8 @@ export async function startControl(
     suspend: config.suspend,
     auditRetentionDays: config.auditRetentionDays,
     digestKey: digests,
+    archiveKeys,
+    requireArchiveEncryption: config.archiveEncryption === 'required',
   })
   const sandboxes = new Sandboxes(
     db,

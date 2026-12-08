@@ -108,7 +108,12 @@ fn document(title: &str, contract: Contract, add: impl FnOnce(&mut SchemaGenerat
             "maxCommandArguments": crate::protocol::validate::MAX_ENTRYPOINT_ARGS,
             "maxBytes": crate::protocol::validate::MAX_PROCESSES_JSON,
             "minSecretMatch": crate::protocol::validate::MIN_SECRET_MATCH},
-        "x-hermitbox-snapshots": {"localForksFeature": crate::protocol::LOCAL_FORKS_FEATURE},
+        "x-hermitbox-snapshots": {
+            "localForksFeature": crate::protocol::LOCAL_FORKS_FEATURE,
+            "encryptedArchivesFeature": crate::protocol::ENCRYPTED_ARCHIVES_FEATURE,
+            "encryptionAlgorithm": crate::protocol::ARCHIVE_ENCRYPTION_ALGORITHM,
+            "encryptedFormat": crate::protocol::ARCHIVE_FORMAT_ENCRYPTED
+        },
         "x-hermitbox-agent": {
             "fileTokenLifetimeSeconds": hermitbox_agent::auth::FILE_TOKEN_LIFETIME_SECONDS,
             "captureBytes": hermitbox_agent::contract::CAPTURE_BYTES,

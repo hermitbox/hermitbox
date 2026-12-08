@@ -294,6 +294,30 @@ placement errors. Delete incomplete multipart uploads with a bucket lifecycle ru
 local copies whose only store copy is missing. Deleted data stays in daemon trash for its
 configured retention; `release` and `destroy` are deliberate operations.
 
+## Archive encryption at rest
+
+Snapshots and move exports written to S3 are encrypted client-side on `hermitboxd` as `.tar.gz.age`
+objects using post-quantum hybrid `age` (`mlkem768x25519`, `age-mlkem768x25519` over gzip tarballs)
+whenever `HERMITBOX_ARCHIVE_KEYS` is configured and the node advertises `encrypted-archives`.
+Control retains the private `AGE-SECRET-KEY-PQ-1...` identities in `HERMITBOX_ARCHIVE_KEYS`, sends
+nodes only the active public `age1pq1...` recipient on export/upload, and unwraps only the
+per-archive 16-byte `fileKey` from the `.tar.gz.age` header for that restore when restoring to a
+capable node.
+
+- Fresh server and container installs generate `HERMITBOX_ARCHIVE_KEYS` automatically; pre-existing
+  unencrypted `.tar.gz` objects remain readable alongside newer `.tar.gz.age` objects.
+- Set `HERMITBOX_ARCHIVE_ENCRYPTION=required` to refuse storing unencrypted copies when a key ring
+  is empty or a node lacks `encrypted-archives` (default `auto` falls back to plaintext with a
+  warning only for N-1 nodes during rolling upgrades).
+- To rotate keys without re-encrypting stored objects, prepend the new `AGE-SECRET-KEY-PQ-1...`
+  identity ahead of the retired key (`HERMITBOX_ARCHIVE_KEYS=new,old`): new writes seal to `new`,
+  while both `new` and `old` unwrap existing archives until retired snapshots expire. Keep at least
+  one identity covering the oldest backed-up archive; losing every matching identity makes those
+  `.tar.gz.age` archives permanently unreadable.
+- For offline disaster recovery of a `.tar.gz.age` object from S3, write `HERMITBOX_ARCHIVE_KEYS`
+  entries (one per line) to a private file `keys.txt` and decrypt with standard `age` (v1.3+):
+  `age -d -i keys.txt -o world.tar.gz archive.tar.gz.age`.
+
 A duplicated enrolled disk image becomes quarantined. Find and stop the duplicate, remove its
 identity, then `hermitbox node clear-quarantine <node-id>`. Templates must have an empty machine-id
 before first boot.

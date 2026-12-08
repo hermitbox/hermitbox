@@ -15,6 +15,7 @@
 
 import { sql } from 'drizzle-orm'
 import { type Admission, NO_ROOM } from './admission.ts'
+import { ENCRYPTED_ARCHIVES_FEATURE } from './archive-keys.ts'
 import type { ArchiveRow, Archives } from './archives.ts'
 
 import type { Db, Tx } from './database.ts'
@@ -80,10 +81,16 @@ export class Rehoming {
     | 'forgetNodeCopies'
     | 'forkCopy'
     | 'localFork'
+    | 'assertCanDecrypt'
   >
   readonly #transfers: Pick<
     Transfers,
-    'exportForMove' | 'tooBigToMove' | 'uploadBeforeDelete' | 'stored'
+    | 'exportForMove'
+    | 'tooBigToMove'
+    | 'uploadBeforeDelete'
+    | 'stored'
+    | 'willEncryptFor'
+    | 'assertCanExport'
   >
   readonly #provider: string
   readonly #log: (message: string, fields?: object) => void
@@ -112,10 +119,16 @@ export class Rehoming {
       | 'forgetNodeCopies'
       | 'forkCopy'
       | 'localFork'
+      | 'assertCanDecrypt'
     >
     transfers: Pick<
       Transfers,
-      'exportForMove' | 'tooBigToMove' | 'uploadBeforeDelete' | 'stored'
+      | 'exportForMove'
+      | 'tooBigToMove'
+      | 'uploadBeforeDelete'
+      | 'stored'
+      | 'willEncryptFor'
+      | 'assertCanExport'
     >
     provider: string
     log: (message: string, fields?: object) => void
@@ -147,6 +160,12 @@ export class Rehoming {
     await progress.step('storage')
     // A fork goes where its snapshot lies when that node fits it.
     const prefer = (await this.#archives.forkCopy(from, ref.key))?.node ?? null
+    const needs = await restoreNeeds(
+      this.#db,
+      this.#archives,
+      this.#transfers,
+      from,
+    )
     const plan = await this.#db.transaction(async (t) => {
       const row = await placementOf(t, ref.key, true)
       if (row === null) throw new Error(`Nothing is placed for ${ref.key}`)
@@ -170,8 +189,12 @@ export class Rehoming {
         row.state === 'displaced' && row.node_id ? [row.node_id] : [],
         onlyNode ?? null,
         prefer,
+        needs,
       )
+      const checkCapable = (nodeId: string) =>
+        assertRestoreCapable(t, this.#archives, from, nodeId, ref.key, needs)
       if (row.state === 'placed' && row.node_id !== null) {
+        await checkCapable(row.node_id)
         const to = {
           node: row.node_id,
           epoch: await nextEpoch(t, ref.key),
@@ -197,6 +220,7 @@ export class Rehoming {
           spec.isolation,
           spec.requiredTools,
         )
+      await checkCapable(decision.node.id)
       const to = {
         node: decision.node.id,
         epoch: await nextEpoch(t, ref.key),
@@ -238,6 +262,8 @@ export class Rehoming {
           plan.row.region_key,
           refused,
           onlyNode ?? null,
+          null,
+          needs,
         )
         const again = await this.#chooseAgain(
           ref.key,
@@ -261,7 +287,7 @@ export class Rehoming {
       node,
       ref.key,
       epoch,
-      local ?? (await this.#archives.source(from, node.id, ref.key)),
+      local ?? (await this.#archives.source(from, node, ref.key)),
     )
     const fresh = await this.#ledger.settle(
       ref.key,
@@ -376,11 +402,14 @@ export class Rehoming {
       !requested
     )
       return handle
+    this.#transfers.assertCanExport(source)
     const request = this.#choice.request(
       spec,
       region,
       [source.id],
       requested ? current.move_to : null,
+      null,
+      archiveNeeds(this.#transfers.willEncryptFor(source)),
     )
     // A data whose last copy was too big for one upload can't move: declined before anything stops.
     const tooBig = await this.#transfers.tooBigToMove(ref.key)
@@ -479,9 +508,12 @@ export class Rehoming {
       region,
       [source.id],
       onlyNode ?? null,
+      null,
+      archiveNeeds(this.#transfers.willEncryptFor(source)),
     )
     const here = await this.#startHere(source, row, spec, progress, request)
     if (typeof here !== 'string') return here
+    this.#transfers.assertCanExport(source)
     const why = here === '' ? refusal : here
     const full = (considered: readonly Considered[]) =>
       new RuntimeFull(
@@ -638,28 +670,13 @@ export class Rehoming {
     const snap = decodeSnapshot(from)
     if (snap.key !== ref.key)
       throw new Error('That snapshot is of another server')
-    const asked = await this.#archives.archiveOf(snap.archive)
-    const source =
-      asked !== null && asked.status === 'ready'
-        ? asked
-        : await one<ArchiveRow>(
-            this.#db,
-            sql`SELECT * FROM fleet_archives WHERE workload = ${ref.key} AND purpose = 'snapshot' AND status = 'ready'
-                  AND captured_at <= ${asked?.captured_at ?? new Date()} ORDER BY captured_at DESC LIMIT 1`,
-          )
-    if (source === null)
-      throw new Error(
-        'No copy of this server reached the archive store before its host was lost',
-      )
-    if (source.id !== snap.archive)
-      await event(this.#db, 'recover.older_copy', {
-        workload: ref.key,
-        data: {
-          asked: snap.archive,
-          used: source.id,
-          capturedAt: source.captured_at,
-        },
-      })
+    const source = await findRebuildSnapshot(
+      this.#db,
+      this.#archives,
+      ref.key,
+      snap,
+    )
+    if (source.encryption_algorithm !== null) this.#archives.assertCanDecrypt()
     await progress.step('storage')
     const rebuilt = await this.#db.transaction(async (t) => {
       await lockRegion(t, region)
@@ -675,6 +692,9 @@ export class Rehoming {
         spec,
         region,
         row.node_id ? [row.node_id] : [],
+        null,
+        null,
+        archiveNeeds(source.encryption_algorithm !== null),
       )
       const decision = await this.#choice.choose(t, request)
       if (decision.node === null)
@@ -727,38 +747,15 @@ export class Rehoming {
   ): Promise<RuntimeHandle> {
     const key = row.workload
     const epoch = Number(row.epoch)
-    const archive =
-      row.restore_from === null
-        ? null
-        : await this.#archives.archiveOf(row.restore_from)
-    if (
-      archive === null ||
-      archive.object_key === null ||
-      archive.status !== 'ready'
-    )
-      throw new Error('The copy this move restores from is gone')
+    const archive = await loadReadyArchive(this.#archives, row.restore_from)
     const node = await this.#ledger.nodeOf(row.node_id)
     await progress.step('compute')
     const ensured = await this.#admission.put(node, key, spec, epoch, false)
-    const restored = await this.#api.restore(
-      node,
-      key,
-      epoch,
-      await this.#archives.fromStore(archive.object_key, archive.sha256),
-    )
+    const source = await readyArchiveSource(this.#archives, archive, node)
+    const restored = await this.#api.restore(node, key, epoch, source)
     const handle = await this.#ledger.settle(key, node, epoch, ensured.workload)
     await progress.handle(handle)
-    await event(this.#db, 'placement.restored', {
-      node: node.id,
-      workload: key,
-      epoch,
-      data: {
-        sizeBytes: restored.sizeBytes,
-        entries: restored.entries,
-        ms: restored.durationMs,
-        from: archive.id,
-      },
-    })
+    await recordRestored(this.#db, node.id, key, epoch, restored, archive.id)
     // A move's copy has done its work; a rebuild's is a snapshot the application still holds.
     if (archive.purpose === 'move')
       await this.#archives.discardExport({
@@ -833,4 +830,144 @@ async function declineMove(
     provider,
     `moving this server to another node: ${why}`,
   )
+}
+
+async function loadReadyArchive(
+  archives: Pick<Archives, 'archiveOf'>,
+  restoreFrom: string | null,
+): Promise<ArchiveRow & { object_key: string }> {
+  const archive =
+    restoreFrom === null ? null : await archives.archiveOf(restoreFrom)
+  if (
+    archive === null ||
+    archive.object_key === null ||
+    archive.status !== 'ready'
+  ) {
+    throw new Error('The copy this move restores from is gone')
+  }
+  return archive as ArchiveRow & { object_key: string }
+}
+
+function recordRestored(
+  db: Db,
+  nodeId: string,
+  key: string,
+  epoch: number,
+  restored: { sizeBytes: number; entries: number; durationMs: number },
+  archiveId: string,
+) {
+  return event(db, 'placement.restored', {
+    node: nodeId,
+    workload: key,
+    epoch,
+    data: {
+      sizeBytes: restored.sizeBytes,
+      entries: restored.entries,
+      ms: restored.durationMs,
+      from: archiveId,
+    },
+  })
+}
+
+function readyArchiveSource(
+  archives: Pick<Archives, 'fromStore'>,
+  archive: ArchiveRow & { object_key: string },
+  node: { features: readonly string[] },
+) {
+  return archives.fromStore(
+    archive.object_key,
+    archive.sha256,
+    {
+      algorithm: archive.encryption_algorithm,
+      keyId: archive.encryption_key_id,
+    },
+    node.features,
+  )
+}
+
+function archiveNeeds(encrypted: boolean): readonly string[] {
+  return encrypted ? [ENCRYPTED_ARCHIVES_FEATURE] : []
+}
+
+async function restoreNeeds(
+  db: Db,
+  archives: Pick<Archives, 'archiveOf'>,
+  transfers: Pick<Transfers, 'willEncryptFor'>,
+  from: RestoreSource,
+): Promise<readonly string[]> {
+  if (from.kind !== 'snapshot') return []
+  const row = await archives.archiveOf(decodeSnapshot(from.snapshot).archive)
+  if (row === null) return []
+  if (row.encryption_algorithm !== null) return [ENCRYPTED_ARCHIVES_FEATURE]
+  if (row.status !== 'ready' && row.node_id !== null) {
+    const holder = await getNode(db, row.node_id)
+    return archiveNeeds(holder !== null && transfers.willEncryptFor(holder))
+  }
+  return []
+}
+
+async function assertRestoreCapable(
+  t: Tx,
+  archives: Pick<Archives, 'archiveOf' | 'localFork' | 'assertCanDecrypt'>,
+  from: RestoreSource,
+  nodeId: string,
+  targetWorkload: string,
+  needs: readonly string[],
+): Promise<void> {
+  if (!needs.includes(ENCRYPTED_ARCHIVES_FEATURE) || from.kind !== 'snapshot')
+    return
+  const archive = await archives.archiveOf(
+    decodeSnapshot(from.snapshot).archive,
+  )
+  if (
+    archive !== null &&
+    archive.workload === targetWorkload &&
+    archive.node_id === nodeId &&
+    archive.local_id !== null &&
+    archive.local_deleted_at === null
+  )
+    return
+  const targetNode = await getNode(t, nodeId)
+  if (
+    targetNode !== null &&
+    (await archives.localFork(from, targetNode, targetWorkload)) !== null
+  )
+    return
+  if (!targetNode?.features.includes(ENCRYPTED_ARCHIVES_FEATURE)) {
+    throw new Error(
+      `Target node ${nodeId} lacks ${ENCRYPTED_ARCHIVES_FEATURE} required to decrypt stored archive`,
+    )
+  }
+  archives.assertCanDecrypt()
+}
+
+async function findRebuildSnapshot(
+  db: Db,
+  archives: Pick<Archives, 'archiveOf'>,
+  workloadKey: string,
+  snap: { archive: string },
+): Promise<ArchiveRow> {
+  const asked = await archives.archiveOf(snap.archive)
+  const source =
+    asked !== null && asked.status === 'ready'
+      ? asked
+      : await one<ArchiveRow>(
+          db,
+          sql`SELECT * FROM fleet_archives WHERE workload = ${workloadKey} AND purpose = 'snapshot' AND status = 'ready'
+                AND captured_at <= ${asked?.captured_at ?? new Date()} ORDER BY captured_at DESC LIMIT 1`,
+        )
+  if (source === null)
+    throw new Error(
+      'No copy of this server reached the archive store before its host was lost',
+    )
+  if (source.id !== snap.archive)
+    await event(db, 'recover.older_copy', {
+      workload: workloadKey,
+      data: {
+        asked: snap.archive,
+        used: source.id,
+        capturedAt: source.captured_at,
+      },
+    })
+  return source
 }

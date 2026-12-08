@@ -6,6 +6,7 @@
 import { randomBytes } from 'node:crypto'
 
 import { join } from 'node:path'
+import { generateArchiveKey } from '../../control/src/archive-keys.ts'
 import { FleetCa } from '../../control/src/ca.ts'
 import type { Guarantee } from '../../control/src/guarantees.ts'
 import { newSecretKey } from '../../control/src/sealed-secrets.ts'
@@ -60,8 +61,9 @@ export async function configurations(
       RUSTFS_CONSOLE_ENABLE: 'false',
     })
   }
-  // Sandbox secrets are sealed with this key; an install made before it gets one, kept after.
+  // Sandbox secrets and PQ archive keys; an install made before either gets one once, kept after.
   control.HERMITBOX_SECRET_KEYS ??= newSecretKey()
+  control.HERMITBOX_ARCHIVE_KEYS ??= await generateArchiveKey()
   if (
     !control.HERMITBOX_HERMITBOXD_BIN ||
     control.HERMITBOX_HERMITBOXD_BIN === '/usr/local/bin/hermitboxd'

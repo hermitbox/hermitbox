@@ -84,15 +84,22 @@ test('fresh image state generates independent operator, provider seal and secret
     expect(first.providerSealKey).not.toBe(first.operator)
     expect(first.secrets).toBeTruthy()
     expect(first.secrets).not.toBe(first.providerSealKey)
+    expect(first.archiveKeys).toMatch(/^AGE-SECRET-KEY-PQ-1/)
     expect(await credentials(root)).toEqual(first)
 
-    // Pre-existing credentials without providerSealKey keep working without forcing key loss.
+    // Pre-existing credentials without providerSealKey or archiveKeys keep working; archiveKeys is backfilled once.
     const credPath = join(privateDirectory(root), 'credentials.json')
-    const { providerSealKey: _dropped, ...legacy } = first
+    const {
+      providerSealKey: _dropped,
+      archiveKeys: _droppedArchive,
+      ...legacy
+    } = first
     writeFileSync(credPath, JSON.stringify(legacy), { mode: 0o600 })
     const loaded = await credentials(root)
     expect(loaded.providerSealKey).toBeUndefined()
     expect(loaded.operator).toBe(first.operator)
+    expect(loaded.archiveKeys).toMatch(/^AGE-SECRET-KEY-PQ-1/)
+    expect((await credentials(root)).archiveKeys).toBe(loaded.archiveKeys)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

@@ -24,14 +24,46 @@ pub const MAX_SINGLE_PUT_BYTES: u64 = 5 * 1024 * 1024 * 1024 - 5 * 1024 * 1024;
 pub const MIN_PART_BYTES: u64 = 5 * 1024 * 1024;
 pub(crate) const MAX_PART_BYTES: u64 = MAX_SINGLE_PUT_BYTES;
 pub(crate) const MAX_PARTS: u64 = 10_000;
+/// Archive encryption algorithm wrapping `.tar.gz` objects with `age` ML-KEM-768 + X25519.
+pub const ARCHIVE_ENCRYPTION_ALGORITHM: &str = "age-mlkem768x25519";
+pub const ARCHIVE_FORMAT_PLAIN: &str = "tar.gz";
+pub const ARCHIVE_FORMAT_ENCRYPTED: &str = "tar.gz.age";
+
+/// Public recipient parameters sent to a node when writing an encrypted archive (`encrypted-archives`).
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArchiveEncryption {
+    pub algorithm: String,
+    pub recipient: String,
+}
+
+/// Per-archive symmetric file key sent to a node only for decrypting one URL restore (`encrypted-archives`).
+#[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArchiveDecryption {
+    pub algorithm: String,
+    /// Base64-encoded 16-byte `age` file key unwrapped from the archive header.
+    pub file_key: String,
+}
+
+impl fmt::Debug for ArchiveDecryption {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ArchiveDecryption")
+            .field("algorithm", &self.algorithm)
+            .field("file_key", &"<redacted>")
+            .finish()
+    }
+}
 
 /// The URL without its query string: safe to log.
 pub(crate) fn redact(url: &str) -> String {
     url.split('?').next().unwrap_or(url).to_owned()
 }
 
-/// `POST /v1/workloads/{id}/export`: the workload's data as a gzip tarball, PUT to a presigned
-/// URL. The URL is used once, and never stored or logged.
+/// `POST /v1/workloads/{id}/export`: the workload's data as a gzip tarball (or encrypted `.tar.gz.age`),
+/// PUT to a presigned URL. The URL is used once, and never stored or logged.
 #[derive(Clone, Deserialize, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -52,6 +84,9 @@ pub struct ExportRequest {
     /// Where the archive goes instead when it is larger than one PUT carries.
     #[serde(default)]
     pub(crate) parts: Option<PartsTarget>,
+    /// When present, wrap the `.tar.gz` stream in `age` encryption for this recipient before hashing/PUT.
+    #[serde(default)]
+    pub(crate) encryption: Option<ArchiveEncryption>,
 }
 
 /// Top-level names a request may leave out of an archive: plain names, nothing that leads
@@ -87,6 +122,7 @@ impl fmt::Debug for ExportRequest {
             .field("quiesced", &self.quiesced)
             .field("exclude", &self.exclude)
             .field("parts", &self.parts)
+            .field("encryption", &self.encryption)
             .finish()
     }
 }
@@ -163,7 +199,7 @@ pub struct ExportResponse {
     pub size_bytes: u64,
     /// Of the archive as uploaded: what a restore checks.
     pub sha256: String,
-    /// `tar.gz`: paths relative to the data root, like every archive Blockly keeps.
+    /// `tar.gz` or `tar.gz.age`: paths relative to the data root, like every archive Blockly keeps.
     pub format: String,
     /// Directories, files and links in the archive.
     pub entries: u64,
@@ -184,6 +220,9 @@ pub struct RestoreRequest {
     /// The archive's sha256; a download that doesn't match is refused before anything changes.
     #[serde(default)]
     pub(crate) sha256: Option<String>,
+    /// Per-archive decryption key material, used only when restoring an encrypted archive from a URL.
+    #[serde(default)]
+    pub(crate) decryption: Option<ArchiveDecryption>,
     /// A snapshot this node holds of the workload, instead of a URL.
     #[serde(default)]
     pub(crate) snapshot: Option<SnapshotId>,
@@ -207,7 +246,11 @@ pub struct ForkSource {
 #[derive(Clone)]
 pub(crate) enum RestoreSource {
     /// An archive at a presigned URL, checked against its sha256 when the request gives one.
-    Url { url: String, sha256: Option<String> },
+    Url {
+        url: String,
+        sha256: Option<String>,
+        decryption: Option<ArchiveDecryption>,
+    },
     /// One of the workload's snapshots on this node.
     Snapshot(SnapshotId),
     /// Another workload's snapshot on this node.
@@ -222,15 +265,34 @@ impl TryFrom<RestoreRequest> for RestoreSource {
             (Some(url), None, None) => Ok(Self::Url {
                 url,
                 sha256: request.sha256,
+                decryption: request.decryption,
             }),
-            (None, Some(snapshot), None) if request.sha256.is_none() => {
+            (None, Some(snapshot), None)
+                if request.sha256.is_none() && request.decryption.is_none() =>
+            {
                 Ok(Self::Snapshot(snapshot))
             }
-            (None, None, Some(fork)) if request.sha256.is_none() => Ok(Self::Fork(fork)),
-            (None, Some(_), None) | (None, None, Some(_)) => Err(vec![FieldError {
-                field: "sha256".into(),
-                problem: "is for an archive's URL".into(),
-            }]),
+            (None, None, Some(fork))
+                if request.sha256.is_none() && request.decryption.is_none() =>
+            {
+                Ok(Self::Fork(fork))
+            }
+            (None, Some(_), None) | (None, None, Some(_)) => {
+                let mut errors = Vec::new();
+                if request.sha256.is_some() {
+                    errors.push(FieldError {
+                        field: "sha256".into(),
+                        problem: "is for an archive's URL".into(),
+                    });
+                }
+                if request.decryption.is_some() {
+                    errors.push(FieldError {
+                        field: "decryption".into(),
+                        problem: "is for an archive's URL".into(),
+                    });
+                }
+                Err(errors)
+            }
             _ => Err(vec![FieldError {
                 field: "url".into(),
                 problem: "send a url, a snapshot or a fork, one of them".into(),
@@ -242,10 +304,15 @@ impl TryFrom<RestoreRequest> for RestoreSource {
 impl fmt::Debug for RestoreSource {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Url { url, sha256 } => f
+            Self::Url {
+                url,
+                sha256,
+                decryption,
+            } => f
                 .debug_struct("Url")
                 .field("url", &redact(url))
                 .field("sha256", sha256)
+                .field("decryption", decryption)
                 .finish(),
             Self::Snapshot(snapshot) => f.debug_tuple("Snapshot").field(snapshot).finish(),
             Self::Fork(fork) => f.debug_tuple("Fork").field(fork).finish(),
@@ -258,6 +325,7 @@ impl fmt::Debug for RestoreRequest {
         f.debug_struct("RestoreRequest")
             .field("url", &self.url.as_deref().map(redact))
             .field("sha256", &self.sha256)
+            .field("decryption", &self.decryption)
             .field("snapshot", &self.snapshot)
             .field("fork", &self.fork)
             .finish()
@@ -360,8 +428,9 @@ pub struct SnapshotDeleteResponse {
     pub existed: bool,
 }
 
-/// `POST /v1/workloads/{id}/snapshots/{snapshot}/upload`: the snapshot as a gzip tarball, PUT to
-/// a presigned URL. The snapshot doesn't change, so this needs no quiet and no epoch.
+/// `POST /v1/workloads/{id}/snapshots/{snapshot}/upload`: the snapshot as a gzip tarball (or
+/// encrypted `.tar.gz.age`), PUT to a presigned URL. The snapshot doesn't change, so this needs no
+/// quiet and no epoch.
 #[derive(Clone, Deserialize, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -372,6 +441,9 @@ pub struct UploadRequest {
     /// Where the archive goes instead when it is larger than one PUT carries.
     #[serde(default)]
     pub(crate) parts: Option<PartsTarget>,
+    /// When present, wrap the `.tar.gz` stream in `age` encryption for this recipient before hashing/PUT.
+    #[serde(default)]
+    pub(crate) encryption: Option<ArchiveEncryption>,
 }
 
 impl fmt::Debug for UploadRequest {
@@ -380,6 +452,7 @@ impl fmt::Debug for UploadRequest {
             .field("url", &redact(&self.url))
             .field("headers", &self.headers.keys().collect::<Vec<_>>())
             .field("parts", &self.parts)
+            .field("encryption", &self.encryption)
             .finish()
     }
 }
@@ -399,6 +472,31 @@ mod tests {
     }
 
     #[test]
+    fn decryption_file_key_is_redacted_in_debug() {
+        let secret = "c3VwZXItc2VjcmV0LWtleQ==";
+        let decryption = ArchiveDecryption {
+            algorithm: ARCHIVE_ENCRYPTION_ALGORITHM.into(),
+            file_key: secret.into(),
+        };
+        let req = RestoreRequest {
+            url: Some("https://r2.example/a.tar.gz.age?X-Amz-Signature=sig".into()),
+            sha256: None,
+            decryption: Some(decryption.clone()),
+            snapshot: None,
+            fork: None,
+        };
+        let dec_dbg = format!("{decryption:?}");
+        let req_dbg = format!("{req:?}");
+        assert!(!dec_dbg.contains(secret));
+        assert!(dec_dbg.contains("<redacted>"));
+        assert!(!req_dbg.contains(secret));
+        assert!(!req_dbg.contains("X-Amz-Signature=sig"));
+        let source = RestoreSource::try_from(req).unwrap();
+        let src_dbg = format!("{source:?}");
+        assert!(!src_dbg.contains(secret));
+    }
+
+    #[test]
     fn a_restore_names_one_source_and_a_fork_names_its_workload_and_snapshot() {
         let source = |body: serde_json::Value| {
             RestoreSource::try_from(serde_json::from_value::<RestoreRequest>(body).unwrap())
@@ -414,6 +512,11 @@ mod tests {
         );
         assert!(source(serde_json::json!({"fork": fork, "snapshot": fork["snapshot"]})).is_err());
         assert!(source(serde_json::json!({"fork": fork, "sha256": "ab"})).is_err());
+        let dec = serde_json::json!({"algorithm": ARCHIVE_ENCRYPTION_ALGORITHM, "fileKey": "AAAAAAAAAAAAAAAAAAAAAA=="});
+        assert!(
+            source(serde_json::json!({"snapshot": fork["snapshot"], "decryption": dec})).is_err()
+        );
+        assert!(source(serde_json::json!({"fork": fork, "decryption": dec})).is_err());
         let unknown = serde_json::json!({"fork": {"workload": "source", "snapshot": fork["snapshot"], "memory": true}});
         assert!(
             serde_json::from_value::<RestoreRequest>(unknown).is_err(),

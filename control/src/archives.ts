@@ -15,6 +15,12 @@
 import { randomUUID } from 'node:crypto'
 import { type SQL, sql } from 'drizzle-orm'
 import nodeSchema from '../../openapi/node-reads.openapi.json'
+import {
+  ARCHIVE_ENCRYPTION_ALGORITHM,
+  type ArchiveKeyRing,
+  ENCRYPTED_ARCHIVES_FEATURE,
+  MAX_AGE_HEADER_BYTES,
+} from './archive-keys.ts'
 import type { FleetStore } from './archive-transport.ts'
 import type { Db, Queryable } from './database.ts'
 import { decodeSnapshot } from './handle.ts'
@@ -40,6 +46,8 @@ export interface ArchiveRow {
   status: 'creating' | 'local' | 'uploading' | 'ready' | 'failed' | 'deleted'
   sha256: string | null
   size_bytes: string | null
+  encryption_algorithm: string | null
+  encryption_key_id: string | null
   consistency: string
   captured_at: string
   attempts: number
@@ -48,21 +56,26 @@ export interface ArchiveRow {
 export class Archives {
   readonly #db: Db
   readonly #api: Pick<WorkloadApi, 'view' | 'snapshot' | 'dropSnapshot'>
-  readonly #store: Pick<FleetStore, 'delete' | 'getUrl'>
+  readonly #store: Pick<FleetStore, 'delete' | 'getUrl'> &
+    Partial<Pick<FleetStore, 'readPrefix'>>
   readonly #suspectSeconds: number
+  readonly #archiveKeys?: ArchiveKeyRing
   readonly #log: (message: string, fields?: object) => void
 
   constructor(options: {
     db: Db
     api: Pick<WorkloadApi, 'view' | 'snapshot' | 'dropSnapshot'>
-    store: Pick<FleetStore, 'delete' | 'getUrl'>
+    store: Pick<FleetStore, 'delete' | 'getUrl'> &
+      Partial<Pick<FleetStore, 'readPrefix'>>
     suspectSeconds: number
+    archiveKeys?: ArchiveKeyRing
     log: (message: string, fields?: object) => void
   }) {
     this.#db = options.db
     this.#api = options.api
     this.#store = options.store
     this.#suspectSeconds = options.suspectSeconds
+    this.#archiveKeys = options.archiveKeys
     this.#log = options.log
   }
 
@@ -308,11 +321,20 @@ export class Archives {
    */
   async source(
     from: RestoreSource,
-    nodeId: string,
+    node: string | { id: string; features?: readonly string[] },
     targetWorkload: string,
-  ): Promise<{ snapshot: string } | { url: string; sha256: string | null }> {
+  ): Promise<
+    | { snapshot: string }
+    | {
+        url: string
+        sha256: string | null
+        decryption?: { algorithm: string; fileKey: string }
+      }
+  > {
     if (from.kind === 'archive')
       return { url: from.download.url, sha256: from.sha256 ?? null }
+    const nodeId = typeof node === 'string' ? node : node.id
+    const nodeFeatures = typeof node === 'string' ? undefined : node.features
     const snap = decodeSnapshot(from.snapshot)
     const row = await this.archiveOf(snap.archive)
     if (row === null || row.status === 'deleted')
@@ -328,15 +350,65 @@ export class Archives {
       throw new Error(
         "That snapshot is on another node and isn't in the archive store yet",
       )
-    return this.fromStore(row.object_key, row.sha256)
+    return this.fromStore(
+      row.object_key,
+      row.sha256,
+      {
+        algorithm: row.encryption_algorithm,
+        keyId: row.encryption_key_id,
+      },
+      nodeFeatures,
+    )
   }
 
   /** A copy in the store, as a node restoring from it reads it. */
   async fromStore(
     objectKey: string,
     sha256: string | null,
-  ): Promise<{ url: string; sha256: string | null }> {
-    return { url: (await this.#store.getUrl(objectKey)).url, sha256 }
+    encryption?: { algorithm: string | null; keyId?: string | null },
+    nodeFeatures?: readonly string[],
+  ): Promise<{
+    url: string
+    sha256: string | null
+    decryption?: { algorithm: string; fileKey: string }
+  }> {
+    if (!encryption?.algorithm) {
+      return { url: (await this.#store.getUrl(objectKey)).url, sha256 }
+    }
+    if (encryption.algorithm !== ARCHIVE_ENCRYPTION_ALGORITHM) {
+      throw new Error(
+        `Unsupported archive encryption algorithm ${encryption.algorithm}`,
+      )
+    }
+    if (!nodeFeatures?.includes(ENCRYPTED_ARCHIVES_FEATURE)) {
+      throw new Error(
+        `Target node lacks ${ENCRYPTED_ARCHIVES_FEATURE} required to decrypt stored archive`,
+      )
+    }
+    if (!this.#archiveKeys || !this.#store.readPrefix) {
+      throw new Error(
+        'HERMITBOX_ARCHIVE_KEYS is required to unwrap encrypted stored archives',
+      )
+    }
+    const prefix = await this.#store.readPrefix(objectKey, MAX_AGE_HEADER_BYTES)
+    const { fileKeyBase64 } = await this.#archiveKeys.unwrapHeader(prefix)
+    return {
+      url: (await this.#store.getUrl(objectKey)).url,
+      sha256,
+      decryption: {
+        algorithm: encryption.algorithm,
+        fileKey: fileKeyBase64,
+      },
+    }
+  }
+
+  /** Refuse before committing a restore or rebuild when control lacks keys to unwrap ciphertext. */
+  assertCanDecrypt(): void {
+    if (!this.#archiveKeys || !this.#store.readPrefix) {
+      throw new Error(
+        'HERMITBOX_ARCHIVE_KEYS is required to unwrap encrypted stored archives',
+      )
+    }
   }
 
   /**

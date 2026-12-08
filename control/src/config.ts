@@ -6,6 +6,7 @@
 
 import { z } from 'zod'
 import nodeSchema from '../../openapi/node-writes.openapi.json'
+import { validateArchiveKeyList } from './archive-keys.ts'
 import { DEFAULT_AUDIT_DAYS } from './audit.ts'
 import { AUTOSCALE_DEFAULTS } from './autoscale.ts'
 import { DEFAULT_EDGE_PORT_RANGE } from './edge-addresses.ts'
@@ -77,6 +78,8 @@ const schema = z.object({
   secretKeys: z
     .array(z.object({ id: z.string().min(1), key: z.instanceof(Buffer) }))
     .min(1),
+  archiveKeys: z.array(z.string().min(1)).default([]),
+  archiveEncryption: z.enum(['auto', 'required']).default('auto'),
   webhookAllowHosts: z.array(z.string()).default([]),
   providerImages: z.array(z.string()),
   autoscale: z.object({
@@ -195,6 +198,8 @@ export function loadConfig(
       env.HERMITBOX_SECRET_KEYS,
       env.HERMITBOX_PROVIDER_SEAL_KEY ?? env.HERMITBOX_OPERATOR_TOKEN,
     ),
+    archiveKeys: validateArchiveKeyList(env.HERMITBOX_ARCHIVE_KEYS),
+    archiveEncryption: env.HERMITBOX_ARCHIVE_ENCRYPTION?.trim() || 'auto',
     providerImages: (env.HERMITBOX_PROVIDER_ALLOW_IMAGES ?? '')
       .split(',')
       .filter(Boolean),
@@ -301,5 +306,12 @@ export function loadConfig(
     )
       throw new Error(`${name} is host:port`)
   }
+  if (
+    config.archiveEncryption === 'required' &&
+    config.archiveKeys.length === 0
+  )
+    throw new Error(
+      'HERMITBOX_ARCHIVE_ENCRYPTION=required requires HERMITBOX_ARCHIVE_KEYS',
+    )
   return config
 }

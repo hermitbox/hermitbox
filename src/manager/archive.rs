@@ -50,6 +50,13 @@ impl Manager {
         if let Some(parts) = &request.parts {
             parts.validate().map_err(NodeError::Invalid)?;
         }
+        let recipient = request
+            .encryption
+            .as_ref()
+            .map(crate::archive_crypto::Recipient::parse)
+            .transpose()
+            .map_err(NodeError::Invalid)?;
+        let encrypted = recipient.is_some();
         let record = self.record(id)?;
         check_epoch(&record, epoch, EpochRule::Exact)?;
         if !request.exclude.is_empty() && !self.record_runtime(&record)?.supports_data_exclude() {
@@ -83,20 +90,27 @@ impl Manager {
                     &request.url,
                     &request.headers,
                     request.parts.as_ref(),
+                    recipient,
                 ),
             )
             .await?;
+        let format = if encrypted {
+            ARCHIVE_FORMAT_ENCRYPTED
+        } else {
+            ARCHIVE_FORMAT_PLAIN
+        };
         tracing::info!(
             workload = %id,
             bytes = packed.size_bytes,
             sha256 = %packed.sha256,
+            format,
             parts = parts.as_ref().map_or(0, Vec::len),
             "exported"
         );
         Ok(ExportResponse {
             size_bytes: packed.size_bytes,
             sha256: packed.sha256,
-            format: "tar.gz".into(),
+            format: format.into(),
             entries: packed.entries,
             duration_ms: started.elapsed().as_millis() as u64,
             parts,
@@ -113,6 +127,7 @@ impl Manager {
         url: &str,
         extra_headers: &BTreeMap<String, String>,
         parts: Option<&PartsTarget>,
+        recipient: Option<crate::archive_crypto::Recipient>,
     ) -> Result<(crate::tarball::Packed, Option<Vec<PutPart>>), NodeError> {
         let tls = tls_for(url)?;
         let need = {
@@ -127,16 +142,28 @@ impl Manager {
             what: "spool".into(),
             source,
         })?;
-        let spool = spool_dir.join(format!("{}.tar.gz", uuid::Uuid::new_v4()));
+        let suffix = if recipient.is_some() {
+            ARCHIVE_FORMAT_ENCRYPTED
+        } else {
+            ARCHIVE_FORMAT_PLAIN
+        };
+        let spool = spool_dir.join(format!("{}.{suffix}", uuid::Uuid::new_v4()));
         let _cleanup = RemoveOnDrop(spool.clone());
         let packed = {
             let spool = spool.clone();
             // Watched as it is written, as a restore is: admitted alone, it may not be alone.
             let mut watch = self.floor_watch();
-            blocking(move || {
-                crate::tarball::pack(&root, &spool, &exclude, &mut |read| {
+            blocking(move || match recipient.as_ref() {
+                Some(recipient) => crate::tarball::pack_encrypted(
+                    &root,
+                    &spool,
+                    &exclude,
+                    recipient,
+                    &mut |read| watch.wrote(read).map_err(|e| e.to_string()),
+                ),
+                None => crate::tarball::pack(&root, &spool, &exclude, &mut |read| {
                     watch.wrote(read).map_err(|e| e.to_string())
-                })
+                }),
             })
             .await?
             .map_err(|e| copy_failed("packing the data", e))?
@@ -276,9 +303,20 @@ impl Manager {
         self.settle_restore(id).await?;
         let owner = self.data_owner(id)?;
         let made = match &source {
-            RestoreSource::Url { url, sha256 } => {
-                self.unpack_from(id, url, sha256.as_deref(), &restoring, owner)
-                    .await
+            RestoreSource::Url {
+                url,
+                sha256,
+                decryption,
+            } => {
+                self.unpack_from(
+                    id,
+                    url,
+                    sha256.as_deref(),
+                    decryption.as_ref(),
+                    &restoring,
+                    owner,
+                )
+                .await
             }
             RestoreSource::Snapshot(snapshot) => {
                 self.copy_from_snapshot(id, id, snapshot, &restoring, owner)
@@ -363,9 +401,14 @@ impl Manager {
         id: &WorkloadId,
         url: &str,
         expected: Option<&str>,
+        decryption: Option<&ArchiveDecryption>,
         into: &std::path::Path,
         owner: (u32, u32),
     ) -> Result<RestoreResponse, NodeError> {
+        let file_key = decryption
+            .map(crate::archive_crypto::FileKey::parse)
+            .transpose()
+            .map_err(NodeError::Invalid)?;
         let tls = tls_for(url)?;
         // Admitted against the disk's floor, as snapshots and exports are: nothing is downloaded
         // onto a disk already below it, and an archive that says how large it is must fit above
@@ -402,7 +445,12 @@ impl Manager {
             what: "spool".into(),
             source,
         })?;
-        let spool = spool_dir.join(format!("{id}-{}.tar.gz", uuid::Uuid::new_v4()));
+        let suffix = if file_key.is_some() {
+            ARCHIVE_FORMAT_ENCRYPTED
+        } else {
+            ARCHIVE_FORMAT_PLAIN
+        };
+        let spool = spool_dir.join(format!("{id}-{}.{suffix}", uuid::Uuid::new_v4()));
         let _cleanup = RemoveOnDrop(spool.clone());
         let (sha256, size_bytes) = self.spool(response.into_body(), &spool).await?;
         if let Some(expected) = expected
@@ -420,9 +468,18 @@ impl Manager {
             blocking(move || {
                 // On disk before anything calls it complete (`Store::swap_in_restored`).
                 let disk = crate::durable::FilesystemSync::begin(&beside)?;
-                let unpacked = crate::tarball::unpack(&spool, &into, owner, &mut |written| {
-                    watch.wrote(written).map_err(|e| e.to_string())
-                })?;
+                let unpacked = match file_key.as_ref() {
+                    Some(key) => crate::tarball::unpack_encrypted(
+                        &spool,
+                        &into,
+                        owner,
+                        key,
+                        &mut |written| watch.wrote(written).map_err(|e| e.to_string()),
+                    )?,
+                    None => crate::tarball::unpack(&spool, &into, owner, &mut |written| {
+                        watch.wrote(written).map_err(|e| e.to_string())
+                    })?,
+                };
                 disk.finish()?;
                 Ok(unpacked)
             })
