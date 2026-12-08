@@ -260,6 +260,84 @@ async function signalContainerRestoreReady(
   }
 }
 
+function serviceUnavailable(message: string): Response {
+  return Response.json(
+    {
+      error: {
+        code: 'not_running',
+        message,
+      },
+    },
+    { status: StatusCodes.SERVICE_UNAVAILABLE },
+  )
+}
+
+async function forwardViaTcpPort(
+  container: NonNullable<Container['ctx']['container']>,
+  port: number,
+  request: Request,
+  renewActivity: () => void,
+): Promise<Response> {
+  const tcpPort = container.getTcpPort(port)
+  const targetUrl = request.url.replace(/^https:/i, 'http:')
+  const res = await tcpPort.fetch(targetUrl, request)
+  if (!res.webSocket) return res
+  const containerWs = res.webSocket
+  const pair = new WebSocketPair()
+  const client = pair[0]
+  const server = pair[1]
+  containerWs.accept()
+  server.accept()
+  server.addEventListener('message', async (event) => {
+    renewActivity()
+    try {
+      const data =
+        event.data instanceof Blob ? await event.data.arrayBuffer() : event.data
+      containerWs.send(data)
+    } catch {
+      server.close(WS_INTERNAL_ERROR, 'Failed to forward message to container')
+    }
+  })
+  containerWs.addEventListener('message', async (event) => {
+    renewActivity()
+    try {
+      const data =
+        event.data instanceof Blob ? await event.data.arrayBuffer() : event.data
+      server.send(data)
+    } catch {
+      containerWs.close(
+        WS_INTERNAL_ERROR,
+        'Failed to forward message to client',
+      )
+    }
+  })
+  server.addEventListener('close', (event) => {
+    const code =
+      event.code === WS_NO_STATUS || event.code === WS_ABNORMAL_CLOSURE
+        ? WS_NORMAL_CLOSURE
+        : event.code
+    containerWs.close(code, event.reason)
+  })
+  containerWs.addEventListener('close', (event) => {
+    const code =
+      event.code === WS_NO_STATUS || event.code === WS_ABNORMAL_CLOSURE
+        ? WS_NORMAL_CLOSURE
+        : event.code
+    server.close(code, event.reason)
+  })
+  server.addEventListener('error', () => {
+    containerWs.close(WS_INTERNAL_ERROR, 'Client WebSocket error')
+  })
+  containerWs.addEventListener('error', () => {
+    server.close(WS_INTERNAL_ERROR, 'Container WebSocket error')
+  })
+  return new Response(null, {
+    status: res.status,
+    webSocket: client,
+    headers: res.headers,
+  })
+}
+
 export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
   override defaultPort = DEFAULT_AGENT_PORT
   override sleepAfter = '5m'
@@ -838,89 +916,6 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
     await signalContainerRestoreReady(container)
   }
 
-  private serviceUnavailable(message: string): Response {
-    return Response.json(
-      {
-        error: {
-          code: 'not_running',
-          message,
-        },
-      },
-      { status: StatusCodes.SERVICE_UNAVAILABLE },
-    )
-  }
-
-  private async forwardViaTcpPort(
-    port: number,
-    request: Request,
-  ): Promise<Response> {
-    const tcpPort = this.requireContainer().getTcpPort(port)
-    const targetUrl = request.url.replace(/^https:/i, 'http:')
-    const res = await tcpPort.fetch(targetUrl, request)
-    if (!res.webSocket) return res
-    const containerWs = res.webSocket
-    const pair = new WebSocketPair()
-    const client = pair[0]
-    const server = pair[1]
-    containerWs.accept()
-    server.accept()
-    server.addEventListener('message', async (event) => {
-      this.renewActivityTimeout()
-      try {
-        const data =
-          event.data instanceof Blob
-            ? await event.data.arrayBuffer()
-            : event.data
-        containerWs.send(data)
-      } catch {
-        server.close(
-          WS_INTERNAL_ERROR,
-          'Failed to forward message to container',
-        )
-      }
-    })
-    containerWs.addEventListener('message', async (event) => {
-      this.renewActivityTimeout()
-      try {
-        const data =
-          event.data instanceof Blob
-            ? await event.data.arrayBuffer()
-            : event.data
-        server.send(data)
-      } catch {
-        containerWs.close(
-          WS_INTERNAL_ERROR,
-          'Failed to forward message to client',
-        )
-      }
-    })
-    server.addEventListener('close', (event) => {
-      const code =
-        event.code === WS_NO_STATUS || event.code === WS_ABNORMAL_CLOSURE
-          ? WS_NORMAL_CLOSURE
-          : event.code
-      containerWs.close(code, event.reason)
-    })
-    containerWs.addEventListener('close', (event) => {
-      const code =
-        event.code === WS_NO_STATUS || event.code === WS_ABNORMAL_CLOSURE
-          ? WS_NORMAL_CLOSURE
-          : event.code
-      server.close(code, event.reason)
-    })
-    server.addEventListener('error', () => {
-      containerWs.close(WS_INTERNAL_ERROR, 'Client WebSocket error')
-    })
-    containerWs.addEventListener('error', () => {
-      server.close(WS_INTERNAL_ERROR, 'Container WebSocket error')
-    })
-    return new Response(null, {
-      status: res.status,
-      webSocket: client,
-      headers: res.headers,
-    })
-  }
-
   async forwardPort(port: number, request: Request): Promise<Response> {
     const meta = this.loadMeta()
     if (!meta?.config.publicPorts?.includes(port)) {
@@ -935,42 +930,44 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
       )
     }
     if (meta.state === 'stopped') {
-      return this.serviceUnavailable(
+      return serviceUnavailable(
         'Sandbox is stopped; call start or wake before accessing exposed ports',
       )
     }
     if (meta.state === 'sleeping') {
       const woke = await this.wakeIfSleeping(meta.generation)
       if (!woke) {
-        return this.serviceUnavailable('Sandbox is not running')
+        return serviceUnavailable('Sandbox is not running')
       }
     } else if (!this.ctx.container?.running) {
       const current = this.loadMeta()
       if (current?.state === 'sleeping') {
         const woke = await this.wakeIfSleeping(current.generation)
         if (!woke) {
-          return this.serviceUnavailable('Sandbox is not running')
+          return serviceUnavailable('Sandbox is not running')
         }
       } else {
-        return this.serviceUnavailable(
+        return serviceUnavailable(
           'Sandbox is not running; call start before accessing exposed ports',
         )
       }
     }
     const latest = this.loadMeta()
     if (!latest) {
-      return this.serviceUnavailable('Sandbox is not running')
+      return serviceUnavailable('Sandbox is not running')
     }
     if (
       latest.state !== 'running' ||
       !latest.config.publicPorts?.includes(port) ||
       !this.ctx.container?.running
     ) {
-      return this.serviceUnavailable('Sandbox is not running')
+      return serviceUnavailable('Sandbox is not running')
     }
     this.renewActivityTimeout()
     if (this.isDurableObjectPolicy()) {
-      return this.forwardViaTcpPort(port, request)
+      return forwardViaTcpPort(this.requireContainer(), port, request, () =>
+        this.renewActivityTimeout(),
+      )
     }
     return this.containerFetch(request, port)
   }
