@@ -654,7 +654,7 @@ const STAGES = {
 const HELP = [
   `${bold('Hermitbox Linux')} is a sandbox, and these are the things Hermitbox does with one:`,
   '',
-  `  ${bold('hbx sleep')}        stop the kernel and free its memory; your next key wakes it`,
+  `  ${bold('sleep')}            stop the kernel and free its memory; your next key wakes it`,
   `  ${bold('snapshot')} [name]  save this moment: memory, processes, files`,
   `  ${bold('rewind')} [name]    go back to a snapshot (or to ${bold('boot')})`,
   `  ${bold('snapshots')}        list them`,

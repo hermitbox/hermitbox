@@ -119,7 +119,7 @@ try {
   )
   console.log('exit closed the fork')
 
-  await run(page, 'hbx sleep', 'press any key to wake it')
+  await run(page, 'sleep', 'press any key to wake it')
   await screen(page, '4-asleep')
   await page.locator('.pane').first().locator('.xterm-helper-textarea').focus()
   await page.keyboard.type('e')

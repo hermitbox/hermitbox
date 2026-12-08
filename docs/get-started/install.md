@@ -4,9 +4,10 @@ description: One command installs and starts Hermitbox on your own account, a se
 agent: >-
   Install Hermitbox on this Linux machine. Run `curl -fsSL https://hbx.sh | sh` on `x86_64` or
   `aarch64` as my ordinary user, never with sudo, unless I ask for the server or node preset. If I
-  want to see the plan first, run `hermitbox up --check`. Then run `~/.local/bin/hermitbox run --
-  echo hello` and show me the output. The installer saves the API URL and key privately, so never
-  copy the key into a config file or this chat.
+  want to see the plan first, run `hermitbox up --check`. Then run
+  `export PATH="$HOME/.local/bin:$PATH"` and `hermitbox run -- echo hello` and show me the output.
+  The installer saves the API URL and key privately, so never copy the key into a config file or
+  this chat.
 ---
 
 # Install Hermitbox
@@ -22,7 +23,8 @@ curl -fsSL https://hbx.sh | sh
 Check that it works:
 
 ```sh
-~/.local/bin/hermitbox run -- echo hello
+export PATH="$HOME/.local/bin:$PATH"
+hermitbox run -- echo hello
 ```
 
 The installer looks at the host and takes the preset for it: a named setup for an ordinary user,

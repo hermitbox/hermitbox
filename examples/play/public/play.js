@@ -129,10 +129,11 @@ async function call(verb, body) {
   return value
 }
 
-/* Turnstile: interaction-only, so it shows only if Cloudflare asks, in a corner. Its script is
-   added after its callback exists, so it can never load first and call nothing. */
+/* Turnstile: interaction-only, so it shows only if Cloudflare asks, in a corner, and `asked` says
+   where it is. Its script is added after its callback exists, so it can never load first and call
+   nothing. */
 let turnstileReady
-function personCheck(sitekey) {
+function personCheck(sitekey, asked) {
   turnstileReady ??= new Promise((resolve, reject) => {
     window.playTurnstileLoaded = resolve
     const script = document.createElement('script')
@@ -149,6 +150,7 @@ function personCheck(sitekey) {
     () =>
       new Promise((resolve, reject) => {
         turnstileWaiting = { resolve, reject }
+        turnstileAsked = asked
         if (turnstileWidget !== undefined) {
           window.turnstile.reset(turnstileWidget)
           return
@@ -157,6 +159,7 @@ function personCheck(sitekey) {
           sitekey,
           appearance: 'interaction-only',
           callback: (token) => turnstileWaiting?.resolve(token),
+          'before-interactive-callback': () => turnstileAsked?.(),
           'error-callback': () =>
             turnstileWaiting?.reject(
               new Error('the person check failed; reload to retry'),
@@ -167,6 +170,7 @@ function personCheck(sitekey) {
 }
 let turnstileWidget
 let turnstileWaiting
+let turnstileAsked
 
 /** A clock time, HH:MM. */
 function clock(at) {
@@ -673,11 +677,16 @@ async function boot() {
   placeholder.focus()
   try {
     event('starting your sandbox…')
+    placeholder.line(waiting('Starting your sandbox'))
+    const asked = () => {
+      placeholder.line(waiting('One check that you are a person: bottom right'))
+      event('one check that you are a person: bottom right')
+    }
     let started
     for (
-      let check = await personCheck(config.turnstileSiteKey);
+      let check = await personCheck(config.turnstileSiteKey, asked);
       ;
-      check = await personCheck(config.turnstileSiteKey)
+      check = await personCheck(config.turnstileSiteKey, asked)
     ) {
       try {
         started = await call('start', { token: check })
