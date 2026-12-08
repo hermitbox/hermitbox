@@ -109,7 +109,9 @@ pub(super) async fn probe(
                 "--production-policy".into(),
                 "/data/network-fixture.json".into(),
             ],
-            Duration::from_secs(15),
+            // Two allowed requests to a public host, each up to three attempts of five seconds,
+            // then the local refusals.
+            Duration::from_secs(60),
             hermitbox_agent::contract::CAPTURE_BYTES,
         )
         .await
