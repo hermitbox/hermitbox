@@ -132,14 +132,17 @@ export const pageIcons: Record<string, TreeIcon> = {
   'guides/virtual-machines': 'chip',
   'guides/templates-from-code': 'stamp',
   'guides/webhooks': 'webhook',
-  showcases: 'bolt',
+  'guides/databases': 'memory',
+  showcases: 'files',
+  'showcases/get-a-preview-from-git-push': 'branch',
+  'showcases/get-your-own-app-builder': 'tool',
   'showcases/get-your-own-linux': 'terminal',
   'showcases/get-your-own-agent': 'agent',
   'showcases/get-your-own-mcp-url': 'plug',
-  'showcases/get-your-own-sandbox': 'box',
+  'showcases/get-your-own-sandbox': 'cube',
   'showcases/get-your-own-browser': 'browser',
   'showcases/get-your-own-postgres': 'cloud',
-  'showcases/run-linux-in-a-browser-tab': 'browser',
+  'showcases/run-linux-in-a-browser-tab': 'cpu',
   'guides/docker-clients': 'container',
   'guides/add-machines': 'server-plus',
   'guides/operate': 'metrics',
@@ -167,7 +170,7 @@ export const pageIcons: Record<string, TreeIcon> = {
   'sdk/python': 'py',
   'sdk/rust': 'crab',
   'reference/cli': 'terminal',
-  'reference/api': 'api',
+  'reference/api': 'link',
   'reference/mcp': 'tool',
   'reference/templates': 'layers',
   'reference/tiers': 'tiers',
@@ -202,8 +205,8 @@ export const pageIcon = (
 ) => (pages[route] as TreeIcon | undefined) ?? section
 
 /** Every group and every page the sidebar lists resolves to an icon of the design system's or a
- * product logo, and the map names nothing the sidebar doesn't list. The failure names each
- * entry. */
+ * product logo, no two entries under one section share a design icon (or its section's), and the
+ * map names nothing the sidebar doesn't list. The failure names each entry. */
 export function checkSidebarIcons(
   sidebar: Item[],
   map: { groups: Record<string, string>; pages: Record<string, string> } = {
@@ -233,14 +236,31 @@ export function checkSidebarIcons(
     }
   }
   walk(sidebar)
+  const repeats = (items: Item[], section?: TreeIcon) => {
+    const seen = new Map<string, string>()
+    if (section) seen.set(section, 'the section')
+    for (const item of items) {
+      const icon =
+        'items' in item
+          ? ((map.groups[item.label] as TreeIcon | undefined) ?? section)
+          : pageIcon(linkRoute(item.link), section, map.pages)
+      if ('items' in item) repeats(item.items, icon)
+      if (!icon || !Object.hasOwn(treeIcons, icon)) continue
+      const first = seen.get(icon)
+      if (first) problems.push(`"${item.label}" repeats ${first}'s ${icon}`)
+      else seen.set(icon, `"${item.label}"`)
+    }
+  }
+  for (const item of sidebar)
+    if ('items' in item)
+      repeats(item.items, map.groups[item.label] as TreeIcon | undefined)
   for (const route of Object.keys(map.pages))
     if (!routes.has(route))
       problems.push(`mapped page ${route} is not in the sidebar`)
   for (const label of Object.keys(map.groups))
     if (!labels.has(label))
       problems.push(`mapped section "${label}" is not in the sidebar`)
-  if (problems.length)
-    throw new Error(`Sidebar entries without an icon: ${problems.join(', ')}`)
+  if (problems.length) throw new Error(`Sidebar icons: ${problems.join(', ')}`)
 }
 
 /** An icon or a logo as inline SVG, drawn in the current colour like every other icon: a design
