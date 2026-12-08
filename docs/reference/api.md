@@ -130,8 +130,9 @@ Errors use the node envelope `{error:{code,message,details}}`:
 | 503 | Placement unavailable |
 
 A 503 `no_room` names the tier, what is missing and each node's reason. A create refused because no
-node offers what it asks for leaves no sandbox. A create refused only for room stays, and is placed
-when a node has room. API v1 changes only by addition.
+node offers what it asks for leaves no sandbox. A create refused only for room stays, and starts
+when a node has room: its refusal gives the sandbox id in `details.sandbox`, so you can wait for
+it or delete it. API v1 changes only by addition.
 
 ## Direct sandbox operations
 

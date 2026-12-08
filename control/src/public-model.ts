@@ -31,6 +31,7 @@ import {
 import type { MountSpec, NativeMounts } from './native-mounts.ts'
 import { complete, fingerprint, operation } from './operations.ts'
 import { UNIT_DEFAULTS, unitSpec } from './project-model.ts'
+import { RuntimeFull } from './runtime-model.ts'
 import {
   openedSpec,
   runtimeSpec,
@@ -681,6 +682,7 @@ export class PublicModel {
       if (body.mounts?.length) {
         await this.boxes.delete(id, project)
         await this.mounts?.remove(id)
+        if (error instanceof RuntimeFull) error.kept = undefined
       }
       throw error
     }

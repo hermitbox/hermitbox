@@ -273,6 +273,9 @@ export function createPublicApi(options: {
         error: {
           code,
           message: refusalMessage(error, code),
+          ...(error instanceof RuntimeFull && error.kept
+            ? { details: { sandbox: error.kept } }
+            : {}),
         },
       },
       status,

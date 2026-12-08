@@ -565,6 +565,7 @@ export class Sandboxes {
           // A refusal for room keeps the record for upkeep to place once a node has it.
           if (error.lasting && (await forgetUnplaced(this.db, this.engine, id)))
             throw error
+          error.kept = id
         }
         await this.state(id, 'failed')
         throw error

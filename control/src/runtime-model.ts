@@ -552,6 +552,12 @@ export class RuntimeFull extends Error {
     this.name = 'RuntimeFull'
   }
 
+  /**
+   * The sandbox a create refused for room keeps, for upkeep to start once a node has room. The
+   * caller is told its id in the refusal's details, so it can wait for it or delete it.
+   */
+  kept?: string
+
   /** What a caller is told: what is missing, on which tier, and why each node said no. */
   refusal(): string {
     const tier = this.missingIsolation
@@ -564,7 +570,11 @@ export class RuntimeFull extends Error {
         : this.missingIsolation
           ? `No node can serve the ${this.missingIsolation} tier for this request`
           : 'No node can complete this request'
-    return `${what} (${this.detail})`
+    // The id goes in the refusal's `details.sandbox`, so the message stays the same for every create.
+    const kept = this.kept
+      ? '. The sandbox is kept and starts once a node has room; delete it to cancel'
+      : ''
+    return `${what} (${this.detail})${kept}`
   }
 }
 
