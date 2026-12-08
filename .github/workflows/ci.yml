@@ -190,7 +190,6 @@ jobs:
           python3 scripts/build-artifact-cache-test.py
           python3 scripts/changed-suites-base-test.py
           python3 scripts/check-release-nightly-test.py
-          python3 scripts/nightly-version-test.py
           python3 -m unittest discover -s deploy -p 'bundle_test.py'
       - name: Rust from rust-toolchain.toml
         id: rust
@@ -274,11 +273,12 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP/hermitbox-actionlint" actionlint LICENSE.txt
           "$RUNNER_TEMP/hermitbox-actionlint/actionlint" -color
       - name: CI workflow regressions
-        run: >-
-          bun test scripts/worker-scope.test.ts scripts/ci-acceptance.test.ts scripts/ci-aggregate.test.ts
-          scripts/vm-job-time.test.ts scripts/changed-suites.test.ts scripts/rust-build-cache.test.ts
-          scripts/proof.test.ts scripts/public-tree.test.ts scripts/host-limits.test.ts
-          scripts/image-layer-cache.test.ts scripts/version-only.test.ts scripts/e2e-suites.test.ts
+        run: |
+          bun test scripts/worker-scope.test.ts scripts/ci-acceptance.test.ts scripts/ci-aggregate.test.ts \
+            scripts/vm-job-time.test.ts scripts/changed-suites.test.ts scripts/rust-build-cache.test.ts \
+            scripts/proof.test.ts scripts/public-tree.test.ts scripts/host-limits.test.ts \
+            scripts/image-layer-cache.test.ts scripts/version-only.test.ts scripts/e2e-suites.test.ts
+          python3 scripts/nightly-version-test.py
       - name: Licenses
         run: uvx reuse==6.2.0 lint
       - name: Values from elsewhere
