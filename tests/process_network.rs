@@ -275,6 +275,20 @@ async fn curl(manager: &Arc<Manager>, name: &str, url: &str) -> String {
     .await
 }
 
+/// `curl` from inside a sandbox for a host it must reach, tried up to three times: the host is on the
+/// public internet, and one dropped connection there says nothing about the sandbox's policy.
+async fn curl_reached(manager: &Arc<Manager>, name: &str, url: &str) -> String {
+    let mut code = String::new();
+    for _ in 0..3 {
+        code = curl(manager, name, url).await;
+        if code == "200" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    }
+    code
+}
+
 /// `curl` from inside a sandbox with the name pinned to an address (`--resolve`'s `host:port:address`).
 async fn curl_at(manager: &Arc<Manager>, name: &str, url: &str, pinned: &str) -> String {
     let command = [
@@ -545,7 +559,10 @@ async fn hostname_policy_reaches_only_the_named_host_through_the_gateway() {
         serde_json::json!({ "egress": { "allow": ["example.com"], "deny": [] } }),
     )
     .await;
-    assert_eq!(curl(&manager, "named", "https://example.com").await, "200");
+    assert_eq!(
+        curl_reached(&manager, "named", "https://example.com").await,
+        "200"
+    );
     for url in [
         "https://example.org",
         "http://example.org",
@@ -639,7 +656,10 @@ async fn public_internet_keeps_the_host_metadata_and_other_sandboxes_off() {
     start(&manager, "public", serde_json::json!({})).await;
     start(&manager, "neighbour", serde_json::json!({})).await;
     assert_reached(&manager, "public", "1.1.1.1", 443).await;
-    assert_eq!(curl(&manager, "public", "https://example.com").await, "200");
+    assert_eq!(
+        curl_reached(&manager, "public", "https://example.com").await,
+        "200"
+    );
     assert_reached(&manager, "public", &private, allowed).await;
     assert_refused(&manager, "public", "169.254.169.254", 80).await;
     assert_refused(&manager, "public", &private, 21301).await;

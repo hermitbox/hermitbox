@@ -31,7 +31,7 @@ async fn the_policy_outlives_a_daemon_restart_and_nothing_outlives_the_sandbox()
     );
     assert_refused(&manager, "kept", "127.0.0.1", service).await;
     assert_eq!(
-        curl(&manager, "kept", "https://example.com").await,
+        curl_reached(&manager, "kept", "https://example.com").await,
         "200",
         "the gateway is served again"
     );
