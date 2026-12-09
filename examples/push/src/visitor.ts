@@ -312,43 +312,27 @@ function form(path: string, label: string) {
 
 /** What the bar says. */
 export type Bar =
-  | { kind: 'own'; others: number; ends: string; moment: boolean }
+  | { kind: 'own' }
   | { kind: 'shared'; reason: Shared; cap: number }
   /** The shared preview while the page passes a person check and asks for
    * the visitor's own copy, of a moment when it names one. */
   | { kind: 'pending'; siteKey: string; moment?: string }
 
-const SHARED =
-  'this is the shared preview: what you change here, others see too.'
-
 export function barText(bar: Bar) {
-  if (bar.kind === 'pending')
-    return 'This is the shared preview for a moment, while your own copy is made.'
-  if (bar.kind === 'shared') {
-    if (bar.reason === 'full')
-      return `All ${bar.cap} private copies are in use right now, so ${SHARED}`
-    if (bar.reason === 'address')
-      return `You have made your copies for this hour, so ${SHARED}`
-    return `This version has no private copies, so ${SHARED}`
-  }
-  const others =
-    bar.others === 0
-      ? 'Nobody else has one yet.'
-      : bar.others === 1
-        ? '1 other person has their own.'
-        : `${bar.others} other people have their own.`
-  const from = bar.moment
-    ? 'This copy started from a moment someone passed on, and is yours.'
-    : 'This copy is yours.'
-  return `${from} ${others} It stops when you leave and is deleted ${bar.ends}.`
+  if (bar.kind === 'pending') return 'Making a copy…'
+  if (bar.kind === 'own') return 'A copy'
+  if (bar.reason === 'full')
+    return `Shared preview. All ${bar.cap} copies are in use.`
+  if (bar.reason === 'address')
+    return 'Shared preview. Copy limit reached for this hour.'
+  return 'Shared preview'
 }
 
 /** The bar, as HTML for the end of a page's body. */
 export function barHtml(bar: Bar) {
   const buttons =
     bar.kind === 'own'
-      ? form(MOMENT_PATH, 'Pass on this moment') +
-        form(START_OVER_PATH, 'Start over')
+      ? form(MOMENT_PATH, 'Share') + form(START_OVER_PATH, 'Reset')
       : ''
   const check = bar.kind === 'pending' ? pendingCheck(bar) : ''
   return `<div id="hermitbox-bar" style="${STYLE}"><span id="hermitbox-say" style="flex:1 1 20em">${escapeHtml(barText(bar))}</span>${buttons}${check}</div>`
@@ -379,7 +363,7 @@ function pendingCheck(bar: Extract<Bar, { kind: 'pending' }>) {
  * and crawlers out of the copies. */
 export function checkPage(siteKey: string, moment?: string) {
   const options = scriptValue({ siteKey, moment, path: COPY_PATH })
-  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Your own copy</title>
+  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Copy</title>
 <body style="margin:0;overflow:hidden;font:13px/1.4 system-ui,sans-serif;color:#eee;background:transparent">
 <div id="check"></div><span id="say"></span>
 <script>
@@ -402,20 +386,20 @@ function hermitboxCopy() {
           else if (a.to) parent.location.replace(a.to)
           else parent.location.reload()
         })
-        .catch(function () { say.textContent = 'Your own copy could not be made.' })
+        .catch(function () { say.textContent = "Couldn't make a copy." })
     },
   })
 }
 </script><script src="${TURNSTILE_SCRIPT}" async defer></script>`
 }
 
-/** The page a "pass on this moment" answers with: the link to hand on. */
+/** The page Share answers with: the link to hand on. */
 export function momentPage(link: string) {
   const safe = escapeHtml(link)
-  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pass on this moment</title>
+  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Share</title>
 <body style="font:16px/1.5 system-ui,sans-serif;max-width:40em;margin:3em auto;padding:0 16px">
-<h1 style="font-size:1.3em">Your copy, as it is now, is saved</h1>
-<p>Anyone who opens this link gets their own copy of it, data included. What they change stays theirs, and yours stays yours.</p>
+<h1 style="font-size:1.3em">Share this copy</h1>
+<p>The link opens a new copy of this one, as it is now.</p>
 <p><input readonly value="${safe}" style="width:100%;font:inherit;padding:6px" onclick="this.select()"></p>
-<p><a href="/">Back to your copy</a></p>`
+<p><a href="/">Back</a></p>`
 }

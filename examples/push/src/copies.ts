@@ -6,9 +6,9 @@
  * from the version's snapshot (or started from the pool made ahead of it),
  * with the app's data as the push left it, and opens it. A request with no
  * JavaScript, such as a link previewer's, never gets a copy.
- * Its pages carry a bar with two buttons: pass on this moment, which
+ * Its pages carry a bar with two buttons: share, which
  * snapshots the copy into a link whose every visitor gets a copy of that
- * moment, and start over. When every copy allowed is running, or the
+ * moment, and reset. When every copy allowed is running, or the
  * version has nothing to copy from, the visitor gets the shared preview and
  * a sentence saying why.
  *
@@ -19,7 +19,7 @@ import type { Hermitbox } from 'hermitbox'
 import { StatusCodes } from 'http-status-codes'
 import { MINUTE_S, SECOND_MS } from '../../../control/src/durations.ts'
 import type { Env } from './env.ts'
-import { deletedAfter, type Limits } from './limits.ts'
+import type { Limits } from './limits.ts'
 import {
   COPY_LABEL,
   copyFrom,
@@ -281,7 +281,7 @@ export async function visitCopy(
   const remote = remoteOf(env, visit.name)
   const seen = await remote.visit(visit.wanted, limits, visitor)
   if (!seen?.version) return shared()
-  const { state, version } = seen
+  const { version } = seen
   // The version's own sandbox is what copies are forked from and the
   // fallback, so visits keep it as long as they keep the remote.
   if (seen.extendS)
@@ -318,9 +318,6 @@ export async function visitCopy(
           env.TURNSTILE_SECRET,
         )
       : undefined
-  const ends = deletedAfter(limits, 'your last visit')
-  const others = () =>
-    Object.keys(state.copies ?? {}).filter((each) => each !== visitor).length
   if (!copy) {
     if (!isNavigation(request)) return shared()
     if (!visitor) {
@@ -368,11 +365,7 @@ export async function visitCopy(
     return redirect(url.pathname + url.search, cookie)
   }
   if (answer.webSocket) return answer
-  return withBar(
-    answer,
-    { kind: 'own', others: others(), ends, moment: Boolean(copy.moment) },
-    cookie,
-  )
+  return withBar(answer, { kind: 'own' }, cookie)
 }
 
 /** What asking for a copy came to: made (or already there), or the
@@ -471,7 +464,7 @@ async function askForCopy(visit: Visit, visitor: string | undefined) {
     return answer(
       {
         ok: false,
-        text: 'Your browser keeps no cookies here, so this is the shared preview.',
+        text: 'Shared preview. Cookies are blocked.',
       },
       StatusCodes.BAD_REQUEST,
     )
@@ -482,7 +475,7 @@ async function askForCopy(visit: Visit, visitor: string | undefined) {
     return answer(
       {
         ok: false,
-        text: 'The person check failed, so this is the shared preview.',
+        text: 'Shared preview. Check failed.',
       },
       StatusCodes.FORBIDDEN,
     )

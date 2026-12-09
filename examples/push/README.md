@@ -15,7 +15,7 @@ Everyone who opens a link in a browser gets their own running copy of the app, w
 push left it: the page opens on the shared preview, a person check runs in it (Turnstile, shown only
 when Cloudflare asks for an interaction), and the page switches to the visitor's copy once it is
 made. Link previewers and crawlers, which run no JavaScript, never get one. What they change stays theirs. A copy stops after a few minutes without a request, starts again
-on the next one, and is deleted a day after its owner's last visit. "Pass on this moment" saves a
+on the next one, and is deleted a day after its owner's last visit. "Share" saves a
 copy as it is into a new link, and everyone who opens that link gets their own copy of that moment.
 When every copy allowed is running, a visitor gets the shared preview and a sentence saying why.
 
