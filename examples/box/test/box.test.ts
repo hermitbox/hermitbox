@@ -32,9 +32,14 @@ import {
   record,
   rest,
 } from '../src/limits.ts'
-import type { Namespace } from '../src/runtime.ts'
+import type { Env, Namespace } from '../src/runtime.ts'
 import { HIGHEST_PORT, readPort, readServe } from '../src/serve.ts'
-import { computerId, cookie, fromPage, sameOrigin } from '../src/worker.ts'
+import worker, {
+  computerId,
+  cookie,
+  fromPage,
+  sameOrigin,
+} from '../src/worker.ts'
 
 const limits = { ...DEFAULT_LIMITS, awake: 2, kept: 3, startsPerWindow: 2 }
 const NOW = 1_000_000_000
@@ -348,5 +353,28 @@ describe('the Worker', () => {
         'terminal',
       ),
     ).toBe(false)
+  })
+
+  test('no other page may frame the page or an answer', async () => {
+    const env = {
+      COMPUTERS: computers,
+      CAPACITY: computers,
+      ASSETS: { fetch: async () => new Response('page') },
+    } as unknown as Env
+    for (const path of ['/', '/api/state']) {
+      const response = await worker.fetch(
+        new Request(`https://box.example${path}`),
+        env,
+      )
+      expect(response.headers.get('content-security-policy')).toBe(
+        "frame-ancestors 'none'",
+      )
+      expect(response.headers.get('x-frame-options')).toBe('DENY')
+    }
+    const headers = await Bun.file(
+      new URL('../public/_headers', import.meta.url),
+    ).text()
+    expect(headers).toContain("Content-Security-Policy: frame-ancestors 'none'")
+    expect(headers).toContain('X-Frame-Options: DENY')
   })
 })

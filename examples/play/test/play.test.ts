@@ -2,6 +2,7 @@
 /** The playground's limits, terminal frames, Turnstile check and origin and cookie rules. */
 
 import { describe, expect, test } from 'bun:test'
+import { StatusCodes } from 'http-status-codes'
 import { readPageFrame, toAgent } from '../src/frames.ts'
 import type { Fetch } from '../src/hermitbox.ts'
 import {
@@ -14,9 +15,9 @@ import {
   record,
   release,
 } from '../src/limits.ts'
-import type { Namespace } from '../src/runtime.ts'
+import type { Env, Namespace } from '../src/runtime.ts'
 import { verifyTurnstile } from '../src/turnstile.ts'
-import { sameOrigin, sessionId } from '../src/worker.ts'
+import worker, { sameOrigin, sessionId, unframed } from '../src/worker.ts'
 
 const limits = { ...DEFAULT_LIMITS, concurrent: 2, perSession: 2 }
 
@@ -192,24 +193,79 @@ describe('worker', () => {
     newUniqueId: () => ({ toString: () => 'f'.repeat(64) }),
   } as unknown as Namespace
 
-  test('a cookie names its session; a bad one starts another', () => {
-    const named = new Request('https://play.example/api/state', {
-      headers: { cookie: `x=1; play_session=${'a'.repeat(64)}` },
-    })
-    expect(sessionId(named, sessions)).toMatchObject({ fresh: false })
-    const bad = new Request('https://play.example/api/state', {
-      headers: { cookie: 'play_session=../../etc' },
-    })
-    expect(sessionId(bad, sessions)).toMatchObject({ fresh: true })
+  test('a host-only cookie names its session; a bad one or two start another', () => {
+    const named = 'a'.repeat(64)
+    const asked = (cookie: string) =>
+      sessionId(
+        new Request('https://play.example/api/state', { headers: { cookie } }),
+        sessions,
+      )
+    const cookie = `__Host-play_session=${named}`
+    expect(asked(`x=1; ${cookie}`).fresh).toBe(false)
+    expect(asked(cookie).id.toString()).toBe(named)
+    // A cookie a sibling site could set, with a Domain, has no `__Host-` name.
+    expect(asked(`play_session=${named}`).fresh).toBe(true)
+    expect(
+      asked(`${cookie}; __Host-play_session=${'b'.repeat(64)}`).fresh,
+    ).toBe(true)
+    expect(asked('__Host-play_session=../../etc').fresh).toBe(true)
+    expect(asked('').fresh).toBe(true)
   })
 
-  test('a call from another origin is refused', () => {
-    const from = (origin: string) =>
-      new Request('https://play.example/api/start', {
-        method: 'POST',
-        headers: { origin },
-      })
-    expect(sameOrigin(from('https://play.example'))).toBe(true)
-    expect(sameOrigin(from('https://elsewhere.example'))).toBe(false)
+  test('a call that names no origin, or another, is refused', () => {
+    const from = (verb: string, origin?: string) =>
+      sameOrigin(
+        new Request(`https://play.example/api/${verb}`, {
+          method: 'POST',
+          headers: origin ? { origin } : {},
+        }),
+        verb,
+      )
+    expect(from('delete', 'https://play.example')).toBe(true)
+    expect(from('delete', 'https://elsewhere.example')).toBe(false)
+    expect(from('delete', 'https://sibling.play.example')).toBe(false)
+    expect(from('delete')).toBe(false)
+    expect(from('run')).toBe(false)
+    expect(from('terminal')).toBe(false)
+    expect(from('state')).toBe(true)
+  })
+
+  test('a verb sent as a GET changes nothing', async () => {
+    const env = {
+      SESSIONS: sessions,
+      CAPACITY: sessions,
+      ASSETS: { fetch: async () => new Response('page') },
+    } as unknown as Env
+    const response = await worker.fetch(
+      new Request('https://play.example/api/delete', {
+        headers: { origin: 'https://play.example' },
+      }),
+      env,
+    )
+    expect(response.status).toBe(StatusCodes.METHOD_NOT_ALLOWED)
+    // No other page may frame an answer, so none can lay a decoy over the buttons.
+    expect(response.headers.get('content-security-policy')).toBe(
+      "frame-ancestors 'none'",
+    )
+    expect(response.headers.get('x-frame-options')).toBe('DENY')
+  })
+
+  test("only the Run button's frame may be framed by another page", async () => {
+    const answered = (path: string) =>
+      unframed(new Response('page'), path).headers.get(
+        'content-security-policy',
+      )
+    expect(answered('/')).toBe("frame-ancestors 'none'")
+    expect(answered('/embed')).toBeNull()
+    expect(answered('/embed.html')).toBeNull()
+    const headers = await Bun.file(
+      new URL('../public/_headers', import.meta.url),
+    ).text()
+    expect(headers).toContain("Content-Security-Policy: frame-ancestors 'none'")
+    expect(headers).toContain('X-Frame-Options: DENY')
+    for (const path of ['/embed', '/embed.html'])
+      expect(headers).toContain(
+        `${path}\n  ! Content-Security-Policy\n  ! X-Frame-Options`,
+      )
   })
 })

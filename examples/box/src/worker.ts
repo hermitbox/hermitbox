@@ -156,8 +156,18 @@ async function route(request: Request, env: Env): Promise<Response> {
   return answered
 }
 
+/** No other page may frame this one, so none can lay a decoy over its buttons; the page's own
+ * files say the same in `public/_headers`. A socket's answer is passed on as it is. */
+export function unframed(response: Response) {
+  if (response.status === StatusCodes.SWITCHING_PROTOCOLS) return response
+  const answered = new Response(response.body, response)
+  answered.headers.set('content-security-policy', "frame-ancestors 'none'")
+  answered.headers.set('x-frame-options', 'DENY')
+  return answered
+}
+
 export default {
-  fetch(request: Request, env: Env) {
-    return route(request, env)
+  async fetch(request: Request, env: Env) {
+    return unframed(await route(request, env))
   },
 }

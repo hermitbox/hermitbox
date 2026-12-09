@@ -1,0 +1,12 @@
+/*
+  Content-Security-Policy: frame-ancestors 'none'
+  X-Frame-Options: DENY
+
+# The Run button's frame, which any page may embed (run.js).
+/embed
+  ! Content-Security-Policy
+  ! X-Frame-Options
+
+/embed.html
+  ! Content-Security-Policy
+  ! X-Frame-Options

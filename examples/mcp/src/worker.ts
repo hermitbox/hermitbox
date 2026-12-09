@@ -56,43 +56,57 @@ async function makeUrl(request: Request, env: Env) {
   return Response.json({ url, secret }, { headers: noStore })
 }
 
+async function answer(request: Request, env: Env): Promise<Response> {
+  const url = new URL(request.url)
+  const found = route(url.pathname)
+  if (found?.kind === 'mcp' || found?.kind === 'live')
+    return (await visitor(env, found.secret)).fetch(request)
+  if (found?.kind === 'view') {
+    const view = await (await visitor(env, found.secret)).view()
+    return view
+      ? Response.json(view, { headers: noStore })
+      : Response.json(
+          { error: 'This URL has ended.' },
+          { status: StatusCodes.NOT_FOUND, headers: noStore },
+        )
+  }
+  if (url.pathname === '/api/urls' && request.method === 'POST')
+    return makeUrl(request, env)
+  if (url.pathname === '/api/config') {
+    const limits = readLimits(env)
+    return Response.json(
+      {
+        siteKey: env.TURNSTILE_SITE_KEY,
+        image: env.MCP_IMAGE,
+        limits: {
+          idleS: limits.idleS,
+          restS: limits.restS,
+          keepS: limits.keepS,
+          maxAgeS: limits.maxAgeS,
+          sandboxes: limits.sandboxes,
+          awake: limits.awake,
+          perAddress: limits.perAddress,
+        },
+        awake: await env.GATE.get(env.GATE.idFromName('gate')).counts(),
+      },
+      { headers: noStore },
+    )
+  }
+  return env.ASSETS.fetch(request)
+}
+
+/** No other page may frame this one, so none can lay a decoy over its buttons; the page's own
+ * files say the same in `public/_headers`. A socket's answer is passed on as it is. */
+export function unframed(response: Response) {
+  if (response.status === StatusCodes.SWITCHING_PROTOCOLS) return response
+  const answered = new Response(response.body, response)
+  answered.headers.set('content-security-policy', "frame-ancestors 'none'")
+  answered.headers.set('x-frame-options', 'DENY')
+  return answered
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    const url = new URL(request.url)
-    const found = route(url.pathname)
-    if (found?.kind === 'mcp' || found?.kind === 'live')
-      return (await visitor(env, found.secret)).fetch(request)
-    if (found?.kind === 'view') {
-      const view = await (await visitor(env, found.secret)).view()
-      return view
-        ? Response.json(view, { headers: noStore })
-        : Response.json(
-            { error: 'This URL has ended.' },
-            { status: StatusCodes.NOT_FOUND, headers: noStore },
-          )
-    }
-    if (url.pathname === '/api/urls' && request.method === 'POST')
-      return makeUrl(request, env)
-    if (url.pathname === '/api/config') {
-      const limits = readLimits(env)
-      return Response.json(
-        {
-          siteKey: env.TURNSTILE_SITE_KEY,
-          image: env.MCP_IMAGE,
-          limits: {
-            idleS: limits.idleS,
-            restS: limits.restS,
-            keepS: limits.keepS,
-            maxAgeS: limits.maxAgeS,
-            sandboxes: limits.sandboxes,
-            awake: limits.awake,
-            perAddress: limits.perAddress,
-          },
-          awake: await env.GATE.get(env.GATE.idFromName('gate')).counts(),
-        },
-        { headers: noStore },
-      )
-    }
-    return env.ASSETS.fetch(request)
+    return unframed(await answer(request, env))
   },
 } satisfies ExportedHandler<Env>

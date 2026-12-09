@@ -75,38 +75,52 @@ async function makeAgent(request: Request, env: Env): Promise<Response> {
   }
 }
 
+async function answer(request: Request, env: Env): Promise<Response> {
+  const url = new URL(request.url)
+  if (url.pathname === '/api/config') {
+    const { maxAgeDays } = bounds(env)
+    return json({
+      siteKey: env.TURNSTILE_SITE_KEY,
+      limits: { ...limits, maxAgeDays },
+    })
+  }
+  if (url.pathname === '/api/agents' && request.method === 'POST')
+    return makeAgent(request, env)
+  const route = url.pathname.match(/^\/api\/agents\/([^/]+)(\/socket)?$/)
+  if (route) {
+    const id = route[1] as string
+    // Only an agent the gate made and that hasn't ended is reached: an id
+    // nobody made leaves no Durable Object behind.
+    if (!ID.test(id) || !(await gate(env).known(id, Date.now())))
+      return json({ error: 'no such agent' }, StatusCodes.NOT_FOUND)
+    const stub = agent(env, id)
+    if (route[2]) return stub.fetch(request)
+    if (request.method === 'DELETE') {
+      await stub.remove()
+      return json({ deleted: id })
+    }
+    const status = await stub.status()
+    return status
+      ? json(status)
+      : json({ error: 'no such agent' }, StatusCodes.NOT_FOUND)
+  }
+  if (url.pathname.startsWith('/api/'))
+    return json({ error: 'not found' }, StatusCodes.NOT_FOUND)
+  return env.ASSETS.fetch(request)
+}
+
+/** No other page may frame this one, so none can lay a decoy over its buttons; the page's own
+ * files say the same in `public/_headers`. A socket's answer is passed on as it is. */
+export function unframed(response: Response) {
+  if (response.status === StatusCodes.SWITCHING_PROTOCOLS) return response
+  const answered = new Response(response.body, response)
+  answered.headers.set('content-security-policy', "frame-ancestors 'none'")
+  answered.headers.set('x-frame-options', 'DENY')
+  return answered
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    const url = new URL(request.url)
-    if (url.pathname === '/api/config') {
-      const { maxAgeDays } = bounds(env)
-      return json({
-        siteKey: env.TURNSTILE_SITE_KEY,
-        limits: { ...limits, maxAgeDays },
-      })
-    }
-    if (url.pathname === '/api/agents' && request.method === 'POST')
-      return makeAgent(request, env)
-    const route = url.pathname.match(/^\/api\/agents\/([^/]+)(\/socket)?$/)
-    if (route) {
-      const id = route[1] as string
-      // Only an agent the gate made and that hasn't ended is reached: an id
-      // nobody made leaves no Durable Object behind.
-      if (!ID.test(id) || !(await gate(env).known(id, Date.now())))
-        return json({ error: 'no such agent' }, StatusCodes.NOT_FOUND)
-      const stub = agent(env, id)
-      if (route[2]) return stub.fetch(request)
-      if (request.method === 'DELETE') {
-        await stub.remove()
-        return json({ deleted: id })
-      }
-      const status = await stub.status()
-      return status
-        ? json(status)
-        : json({ error: 'no such agent' }, StatusCodes.NOT_FOUND)
-    }
-    if (url.pathname.startsWith('/api/'))
-      return json({ error: 'not found' }, StatusCodes.NOT_FOUND)
-    return env.ASSETS.fetch(request)
+    return unframed(await answer(request, env))
   },
 } satisfies ExportedHandler<Env>

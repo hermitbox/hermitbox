@@ -196,6 +196,22 @@ export async function visitorCookie(
   return `${COOKIE}=${value}; Path=/; Max-Age=${maxAgeS}; HttpOnly; Secure; SameSite=Lax`
 }
 
+/** Whether a request comes from a page on its own preview host. Every
+ * preview shares the site, so another preview's form or fetch carries this
+ * host's cookie; it is told apart by Sec-Fetch-Site, which says so even when
+ * an app's page sends no referrer and turns its Origin into `null`, and by
+ * the Origin where a browser sends no Sec-Fetch-Site. */
+export function fromPage(request: Request) {
+  const site = request.headers.get('sec-fetch-site')
+  if (site !== null) return site === 'same-origin'
+  return request.headers.get('origin') === new URL(request.url).origin
+}
+
+/** Only this host's own pages may frame a page the bar is on, so another
+ * preview can't lay a decoy over its buttons; the app's own policy, if it
+ * has one, still holds beside it. */
+export const FRAMED_BY_SELF = "frame-ancestors 'self'"
+
 /** A browser opening a page, the one kind of request that makes a copy: a
  * picture or a script that comes without the cookie goes to the shared
  * preview instead of making a second copy beside the first. */
@@ -381,8 +397,7 @@ function hermitboxCopy() {
         .then(function (r) { return r.json() })
         .then(function (a) {
           if (!a.ok) return (say.textContent = a.text)
-          // The page the bar is on is this frame's parent, which may
-          // itself be framed by another site.
+          // The page the bar is on is this frame's parent.
           if (parent === self) location.replace(a.to || '/')
           else if (a.to) parent.location.replace(a.to)
           else parent.location.reload()
