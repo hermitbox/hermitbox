@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>hermitbox · postgres</title>
-<meta name="description" content="Your own PostgreSQL server. Connect with psql from your terminal or query it here. It sleeps when nobody is connected and wakes on the next connection with its data. Fork it to copy it as it is.">
+<meta name="description" content="Your own PostgreSQL server. It sleeps when nobody is connected and wakes on the next connection with its data.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://postgres.hermitbox.dev/">
 <meta property="og:title" content="hermitbox · postgres">
@@ -92,7 +92,7 @@
   <div id="first" hidden>
     <div class="door">
       <h1 class="one">Your own Postgres server.</h1>
-      <p class="two">A real PostgreSQL 18 server of your own. Connect with psql from your terminal, or query it here. It sleeps when nobody is connected and wakes on your next connection with its data. Fork it to copy it as it is.</p>
+      <p class="two">It sleeps when nobody is connected and wakes on your next psql connection.</p>
       <button type="button" class="go" id="get">get my database</button>
       <p class="or">or in your terminal, on any Linux:</p>
       <div class="cli">
@@ -105,8 +105,8 @@
     </div>
     <section id="how" hidden>
       <p class="hi">How it works</p>
-      <p>Your database is a sandbox on a Hermitbox server, made from a template that holds PostgreSQL 18 and an empty database. It has 512 MB of memory and no internet. The server's edge gives its port 5432 a public port, so psql reaches it from anywhere, over TLS with its own password and its own certificate, which the line you copy saves and psql checks.</p>
-      <p>After a minute with no connection, Hermitbox puts the sandbox to sleep: Postgres stops and its memory is freed, the data stays. Your next connection, from psql or this page, wakes it, and the page shows how long that took. Fork copies the database as it is into a second sandbox with its own password and port. Close the tab and come back to the same address, and your databases are still here.</p>
+      <p>Your database is a PostgreSQL 18 sandbox on a Hermitbox server, with 512 MB of memory and no internet. psql reaches it from anywhere on its own port, over TLS with its own password. The line you copy saves its certificate, and psql checks it.</p>
+      <p>Postgres stops after a minute with no connection, and the data stays. Your next connection from psql or this page wakes it, and the page shows how long that took. Fork copies the database into a second sandbox with its own password and port.</p>
       <p class="dim">The same with Hermitbox's SDK, on a Linux machine you own:</p>
 <pre>import { Hermitbox } from 'hermitbox'
 

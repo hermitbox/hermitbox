@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>hermitbox · mcp</title>
-<meta name="description" content="An MCP URL of your own with a Hermitbox sandbox behind it: your agent runs commands, keeps files and serves ports. It sleeps between calls and wakes with its files.">
+<meta name="description" content="An MCP URL of your own with a Hermitbox sandbox behind it, which sleeps between calls and wakes with its files.">
 <meta name="theme-color" content="#0a0a0a">
 <link rel="stylesheet" href="/console.css">
 <style>
@@ -76,7 +76,7 @@
 <main class="screen">
 <div id="first" class="door">
   <h1 class="one">A computer for your AI, at one URL.</h1>
-  <p class="two">Paste it into Claude, Cursor or VS Code. Your agent gets its own Linux sandbox to run commands, keep files and serve ports. It sleeps between calls and wakes with its files.</p>
+  <p class="two">Paste it into Claude, Cursor or VS Code to give your agent a Linux sandbox.</p>
   <button type="button" id="get" class="go" disabled>get my URL</button>
   <p id="err" class="err"></p>
   <p class="or">or in your terminal, on any Linux:</p>
@@ -121,8 +121,8 @@
 
 <section id="how" hidden>
 <h2>How it works</h2>
-<p>Your URL leads to Hermitbox's MCP server, the one <span class="hi">hermitbox mcp</span> runs, with a Hermitbox sandbox of your own behind it on a server we run. Your agent drives it through MCP: it runs commands, reads and writes files, serves a port at a public address, and can snapshot the sandbox and fork it. This page shows each call as it happens. It runs no model; your agent brings its own.</p>
-<p>When no call has used it for <span id="h-idle">a minute</span>, Hermitbox puts the sandbox to sleep: it frees its memory and CPU and keeps its files, which your agent can still read and write. The next command wakes it, and this page shows how long that took.</p>
+<p>Your URL leads to the MCP server <span class="hi">hermitbox mcp</span> runs, with a sandbox of your own behind it on a server we run. Your agent drives the sandbox with the tools listed below. This page shows each call as it happens. It runs no model; your agent brings its own.</p>
+<p>After <span id="h-idle">a minute</span> with no call, the sandbox sleeps with its files kept, and your agent can still read and write them. The next command wakes it, and this page shows how long that took.</p>
 <h2>The tools</h2>
 <p><span class="hi">sandbox_run</span>, <span class="hi">sandbox_start</span>, <span class="hi">sandbox_read</span>, <span class="hi">sandbox_write</span>, <span class="hi">sandbox_list_files</span>, <span class="hi">sandbox_search</span>, <span class="hi">sandbox_expose</span>, <span class="hi">sandbox_snapshot</span>, <span class="hi">sandbox_fork</span>, <span class="hi">sandbox_sleep</span>, <span class="hi">sandbox_wake</span>, <span class="hi">sandbox_create</span>, <span class="hi">sandbox_delete</span>, <span class="hi">sandbox_get</span> and <span class="hi">sandbox_list</span>.</p>
 

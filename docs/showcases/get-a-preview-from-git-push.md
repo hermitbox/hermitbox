@@ -18,9 +18,9 @@ Here a preview is one `git push`. The remote reads the commit, works out how to 
 Hermitbox's own detection (the one `hermitbox template from` uses), starts it in a sandbox on your
 Hermitbox host and prints the link while the push is still open. The first push of a repository
 takes under a minute, most of it installing packages. The next push forks the last preview, packages
-included, so it is ready in about 20 s. Every version keeps its own address. A preview with no
-visitors stops after five minutes, which frees its memory and keeps its files, and starts again on
-the next request when the host has room for it.
+included, so a small Node app is ready in about 8 s. Every version keeps its own address. A preview
+with no visitors stops after five minutes, which frees its memory and keeps its files, and starts
+again on the next request when the host has room for it.
 
 [Try it first](https://push.hermitbox.dev): the page gives you a remote name and the push line.
 The first push to a name prints a link to open once, so Hermitbox knows a person is pushing. On the demo, a

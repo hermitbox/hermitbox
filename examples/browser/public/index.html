@@ -103,7 +103,7 @@
 <div id="first" hidden>
   <div class="door">
     <h1 class="one">Your own web browser.</h1>
-    <p class="two">A Chromium of your own, live in this page: scroll, click, type, open tabs. Close the tab and it sleeps; come back and it wakes with everything as you left it.</p>
+    <p class="two">Close the tab and it sleeps; come back to your tabs as you left them.</p>
     <button type="button" class="go" id="get">get my browser</button>
     <p class="or">or in your terminal, on any Linux:</p>
     <div class="cli">
@@ -117,7 +117,7 @@
   <section id="how" hidden>
     <p class="hi">How it works</p>
     <p>Your browser is Chromium in a Hermitbox sandbox of its own, on the demo's Linux server. This page shows its screen as Chromium draws it, and sends it your clicks, scrolling and typing.</p>
-    <p>When you close the page, the sandbox sleeps with its memory: it uses no CPU, and your tabs, the pages in them and your logins stay as they were. When you come back, it wakes and you see how long that took. If the server needs the room, a browser that has slept the longest is stopped instead; it keeps its cookies and opens your tabs again on your next visit.</p>
+    <p>Close the page and the sandbox sleeps with its memory kept, using no CPU. Your tabs, the pages in them and your logins stay as they were, and the page shows how long the wake took. If the server needs room, the browser asleep longest is stopped; it keeps its cookies and reopens your tabs next time.</p>
     <p class="dim">The same with Hermitbox's TypeScript SDK, on a Linux machine you own:</p>
 <pre>import { Hermitbox } from 'hermitbox'
 
