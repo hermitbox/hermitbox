@@ -12,15 +12,19 @@ import {
 } from '../src/pages.ts'
 import { memorySql } from './sql.ts'
 
+class Base {
+  ctx: unknown
+  env: unknown
+  constructor(ctx: unknown, env: unknown) {
+    this.ctx = ctx
+    this.env = env
+  }
+}
+// Every export the other workspaces' tests import, since one bun test
+// process shares this mock with them.
 mock.module('cloudflare:workers', () => ({
-  DurableObject: class {
-    ctx: unknown
-    env: unknown
-    constructor(ctx: unknown, env: unknown) {
-      this.ctx = ctx
-      this.env = env
-    }
-  },
+  DurableObject: Base,
+  WorkerEntrypoint: Base,
 }))
 const { Gate } = await import('../src/gate.ts')
 
