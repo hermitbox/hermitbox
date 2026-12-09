@@ -4579,7 +4579,7 @@ var HermitboxContainer = class extends Container {
         "Sandbox is stopped; call start or wake before accessing exposed ports"
       );
     }
-    if (meta.state === "sleeping") {
+    if (meta.state === "sleeping" || meta.held) {
       const woke = await this.wakeIfSleeping(meta.generation);
       if (!woke) {
         return serviceUnavailable("Sandbox is not running");

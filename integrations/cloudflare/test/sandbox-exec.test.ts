@@ -672,6 +672,10 @@ describe('boot shell supervising the workload for sleep', () => {
       expect(held).toBe(true)
       expect(await readFile(join(dataDir, 'out'), 'utf8')).toBe('flushed\n')
       expect(await stillRunning(proc)).toBe(true)
+      // Whatever the held shell waits on ending must not end the container:
+      // its disk is the only copy of /data until the archive is in R2.
+      Bun.spawnSync(['pkill', '-TERM', '-P', String(proc.pid), 'sleep'])
+      expect(await stillRunning(proc)).toBe(true)
     } finally {
       stop()
     }

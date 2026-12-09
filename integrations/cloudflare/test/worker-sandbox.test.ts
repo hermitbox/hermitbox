@@ -160,13 +160,10 @@ function createContainerHarness(
 ) {
   const db = new Database(':memory:')
   const r2 = new Map<string, Uint8Array<ArrayBuffer>>()
-  let failingPuts = 0
+  const r2Control = { failPuts: false }
   const snapshotsBucket = {
     put: async (key: string, value: Uint8Array | ArrayBuffer | string) => {
-      if (failingPuts > 0) {
-        failingPuts -= 1
-        throw new Error('The bucket did not take the object.')
-      }
+      if (r2Control.failPuts) throw new Error('R2 is unavailable')
       r2.set(
         key,
         typeof value === 'string'
@@ -396,11 +393,8 @@ function createContainerHarness(
     portFetches,
     execCommands,
     r2,
+    r2Control,
     isRunning: () => running,
-    /** The next `count` R2 puts fail, as when R2 is unavailable. */
-    failR2Puts: (count: number) => {
-      failingPuts = count
-    },
     /** What `/data` holds on the running container's disk. */
     data: () => workloadData,
     /** How often the boot shell ran a held workload again. */
@@ -964,6 +958,33 @@ describe('HermitboxContainer Durable Object hardening', () => {
     expect(h.r2.size).toBe(0)
   })
 
+  test('a sleep whose R2 save fails keeps the container and /data for a retry', async () => {
+    const h = createContainerHarness('sbx-sleep-r2-down', {
+      envOverrides: { HERMITBOX_SCHEDULING_POLICY: 'durable_object' },
+    })
+    await h.instance.startWithGeneration(h.id, 1, sleepyConfig)
+
+    h.r2Control.failPuts = true
+    await expect(h.instance.sleepInstance(1)).rejects.toMatchObject({
+      code: 'backend_failed',
+      missing: 'SNAPSHOTS',
+    })
+    expect(h.isRunning()).toBe(true)
+    expect((await h.instance.readRecord())?.state).toBe('running')
+    expect(h.r2.size).toBe(0)
+    expect(h.data()).toBe('flushed on SIGTERM')
+
+    h.r2Control.failPuts = false
+    await h.instance.sleepInstance(1)
+    expect(h.isRunning()).toBe(false)
+    expect((await h.instance.readRecord())?.state).toBe('sleeping')
+    expect(h.r2.size).toBe(1)
+    expect((await h.instance.wakeInstance(1)).state).toBe('running')
+    expect(h.startConfigs).toHaveLength(2)
+    expect(h.data()).toBe('flushed on SIGTERM')
+    expect(h.r2.size).toBe(0)
+  })
+
   test('sleep saves what the workload writes on SIGTERM', async () => {
     const h = createContainerHarness('sbx-sleep-flush', {
       envOverrides: { HERMITBOX_SCHEDULING_POLICY: 'durable_object' },
@@ -1033,42 +1054,17 @@ describe('HermitboxContainer Durable Object hardening', () => {
     expect((await h.instance.readRecord())?.state).toBe('running')
   })
 
-  test('a sleep whose archive fails keeps the container and /data for a retry', async () => {
-    const h = createContainerHarness('sbx-sleep-r2-down', {
-      envOverrides: { HERMITBOX_SCHEDULING_POLICY: 'durable_object' },
-    })
-    await h.instance.startWithGeneration(h.id, 1, sleepyConfig)
-
-    h.failR2Puts(1)
-    await expect(h.instance.sleepInstance(1)).rejects.toMatchObject({
-      code: 'backend_failed',
-      missing: 'SNAPSHOTS',
-    })
-    expect(h.isRunning()).toBe(true)
-    expect(h.r2.size).toBe(0)
-    expect(h.data()).toBe('flushed on SIGTERM')
-
-    await h.instance.sleepInstance(1)
-    expect(h.isRunning()).toBe(false)
-    expect((await h.instance.readRecord())?.state).toBe('sleeping')
-    expect(h.r2.size).toBe(1)
-
-    await h.instance.wakeInstance(1)
-    expect(h.startConfigs).toHaveLength(2)
-    expect(h.data()).toBe('flushed on SIGTERM')
-    expect(h.r2.size).toBe(0)
-  })
-
   test('a wake after a failed sleep runs the workload again on the same disk', async () => {
     const h = createContainerHarness('sbx-sleep-r2-wake', {
       envOverrides: { HERMITBOX_SCHEDULING_POLICY: 'durable_object' },
     })
     await h.instance.startWithGeneration(h.id, 1, sleepyConfig)
 
-    h.failR2Puts(1)
+    h.r2Control.failPuts = true
     await expect(h.instance.sleepInstance(1)).rejects.toMatchObject({
       code: 'backend_failed',
     })
+    h.r2Control.failPuts = false
     const woke = await h.instance.wakeInstance(1)
     expect(woke.state).toBe('running')
     expect(h.resumes()).toBe(1)
@@ -1083,17 +1079,45 @@ describe('HermitboxContainer Durable Object hardening', () => {
     expect(h.r2.size).toBe(1)
   })
 
+  test('traffic to a port of a sandbox a failed sleep holds runs its workload again', async () => {
+    const h = createContainerHarness('sbx-sleep-r2-port', {
+      envOverrides: { HERMITBOX_SCHEDULING_POLICY: 'durable_object' },
+    })
+    await h.instance.startWithGeneration(h.id, 1, {
+      ...sleepyConfig,
+      ports: [3000],
+      publicPorts: [3000],
+    })
+    h.r2Control.failPuts = true
+    await expect(h.instance.sleepInstance(1)).rejects.toMatchObject({
+      code: 'backend_failed',
+    })
+    const res = await h.instance.forwardPort(
+      3000,
+      new Request('https://cf.test/after-failed-sleep'),
+    )
+    expect(res.status).toBe(StatusCodes.OK)
+    expect(h.resumes()).toBe(1)
+    expect(h.startConfigs).toHaveLength(1)
+    h.r2Control.failPuts = false
+    await h.instance.sleepInstance(1)
+    expect(h.isRunning()).toBe(false)
+    expect(h.r2.size).toBe(1)
+  })
+
   test('an inactivity sleep whose archive fails keeps the container and retries', async () => {
     const h = createContainerHarness('sbx-idle-r2-down', {
       envOverrides: { HERMITBOX_SCHEDULING_POLICY: 'durable_object' },
     })
     await h.instance.startWithGeneration(h.id, 1, sleepyConfig)
 
-    h.failR2Puts(1)
+    h.r2Control.failPuts = true
     await h.instance.onActivityExpired()
     expect(h.isRunning()).toBe(true)
     expect((await h.instance.readRecord())?.state).toBe('running')
     expect(h.r2.size).toBe(0)
+
+    h.r2Control.failPuts = false
 
     await h.instance.onActivityExpired()
     expect(h.isRunning()).toBe(false)
@@ -1114,7 +1138,7 @@ describe('HermitboxContainer Durable Object hardening', () => {
     expect(created.status).toBe(StatusCodes.CREATED)
     const { id: sandboxId } = (await created.json()) as { id: string }
 
-    h.failR2Puts(1)
+    h.r2Control.failPuts = true
     const failed = await callControl(
       'POST',
       `/v1/sandboxes/${sandboxId}/sleep`,
@@ -1128,6 +1152,7 @@ describe('HermitboxContainer Durable Object hardening', () => {
     expect(body.error.details?.missing).toBe('SNAPSHOTS')
     expect(h.isRunning()).toBe(true)
 
+    h.r2Control.failPuts = false
     const retried = await callControl(
       'POST',
       `/v1/sandboxes/${sandboxId}/sleep`,
