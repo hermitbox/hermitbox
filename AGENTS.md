@@ -98,6 +98,39 @@ CI's `Structure` step runs `scripts/check-structure.ts` from cubepals/cubepals, 
 `structure-baseline.json` (with `--rust` for the crate). It is a ratchet: the baseline only
 shrinks, and nobody adds an entry without saying why in it.
 
+## Screens and words
+
+Every page, demo, string and line of documentation is written with these in mind, not checked
+afterwards.
+
+**The test.** Every pixel and every word has a reason. If it doesn't tell the person where they
+are, what state things are in, or what to do next, cut it. If it only shows that we knew how to
+make it, cut it.
+
+Screens:
+
+- No eyebrows: no small uppercase or monospace labels, numbers or `//` above a heading.
+- No stack in the copy. Write about the person's task, never our build tool, our architecture or
+  the brief we were given ("runs in a Durable Object", "no mocks", "your upload is in the queue").
+- No fake status. A badge only for a state that is unusual and changing (error, disconnected,
+  syncing 3 left). Nothing pulses unless work is in flight.
+- No purple, gradients, glowing blobs or glass blur, and not the over-correction either (cream
+  paper, an editorial serif, terracotta).
+- No card in a card, no notched tabs, no grid of identical cards: spacing and type size make the
+  order.
+- No emoji in headings, buttons or bullets.
+- No marketing verbs (elevate, supercharge, unleash, streamline, empower, unlock, transform,
+  seamless, intuitive), no taglines, no hint that repeats its button, no disabled button labelled
+  with an instruction.
+
+Words (pages, docs, READMEs, commits and pull requests):
+
+- Short. Say what the person can do, then stop. A sentence that only qualifies the one before it
+  goes.
+- Like a person wrote it: plain, specific, casual where the place is casual. No "not X but Y", no
+  closing line that repeats the point, no "To be clear", no stacked caveats, no lists of three
+  for rhythm, no em dashes.
+
 ## Build, test, lint
 
 ```sh
