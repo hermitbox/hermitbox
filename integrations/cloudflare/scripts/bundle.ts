@@ -49,6 +49,8 @@ export async function renderCloudflareWorkerBundle(
     keepNames: true,
     legalComments: 'none',
     banner: { js: BANNER },
+    // The SDK's sources, as this repository's typechecks read them, so the bundle needs no SDK build.
+    conditions: ['hermitbox-source'],
     external: [
       'cloudflare:workers',
       '@cloudflare/containers',
