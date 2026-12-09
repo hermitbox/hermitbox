@@ -24,8 +24,6 @@ import { rows } from '../src/sql.ts'
 import { beat, hasDatabase, registryOptions } from './nodes.ts'
 import { publicContext } from './public-context.ts'
 
-/** The first port the test fleet's node gives a sandbox (flow-nodes.ts). */
-const FIRST_NODE_PORT = 40_000
 const token = 'edge-token-for-the-edge-roundtrip-test'
 
 async function until(check: () => Promise<boolean>, what: string) {
@@ -72,14 +70,16 @@ describe.skipIf(!hasDatabase)('a visitor through the edge', () => {
       }),
     )
     await ctx.boxes.engine.refreshRegistry()
+    // A port the system gives, not a fixed one, which another test's socket may already hold.
     sandbox = Bun.serve({
       hostname: '127.0.0.1',
-      port: FIRST_NODE_PORT,
+      port: 0,
       fetch: () => {
         visits++
         return new Response('hello from the sandbox')
       },
     })
+    ctx.nodes.portsFrom(Number(sandbox.port))
     const app = new Hono()
     app.route(
       '/edge/v1',

@@ -61,6 +61,11 @@ export class Nodes {
     this.#store = store
   }
 
+  /** Gives published ports host ports from `port` on, for a test that serves one it bound itself. */
+  portsFrom(port: number): void {
+    this.#port = port
+  }
+
   /** `run` before the next call `match` finds is answered: what it returns, if anything, is the answer. */
   once(match: RegExp, run: (answer: () => unknown) => Promise<unknown>): void {
     this.#hooks.push({ match, run })
