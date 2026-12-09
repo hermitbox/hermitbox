@@ -392,8 +392,23 @@ async fn terminal(
         .max_message_size(64 * 1024)
         .on_upgrade(move |socket| async move {
             let _active = active;
-            attached(socket, process).await
+            attached(socket, process.clone()).await;
+            hang_up(&process).await;
         }))
+}
+
+/// A terminal's shell belongs to its socket, as a shell belongs to a real terminal: when the
+/// socket ends, its process group is hung up, and killed if it still runs after the stop's grace.
+/// A process meant to outlive the terminal is started with `nohup` or `setsid`, or with an exec.
+/// A process attached through `/processes/{id}/ws` belongs to the agent and is never hung up.
+async fn hang_up(process: &Process) {
+    let _ = process.signal_awaited(libc::SIGHUP).await;
+    if tokio::time::timeout(crate::vm_shutdown::DEFAULT_GRACE, process.wait())
+        .await
+        .is_err()
+    {
+        let _ = process.signal_awaited(libc::SIGKILL).await;
+    }
 }
 
 #[derive(Deserialize)]

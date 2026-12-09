@@ -659,16 +659,22 @@ terminal.close().await?;
 | `terminal.stream()` | Reads its output |
 | `terminal.resize(cols, rows)` | Resizes it |
 | `terminal.signal(name)` | Signals what runs in it |
-| `terminal.close()` | Closes it |
+| `terminal.close()` | Closes it and hangs up its shell |
 
-To attach a terminal to a process you started with `pty: true`, call `process.terminal()`.
+The shell belongs to its terminal, as on a real one: when the terminal closes, or the page or
+program holding it goes away, the shell and what runs in its foreground get `SIGHUP`, and a shell
+that ignores it is killed five seconds later. To keep a program running after the terminal
+closes, start it with `nohup` or `setsid`, or with `box.spawn()`. To attach a terminal to a
+process you started with `pty: true`, call `process.terminal()`; closing that one leaves the
+process running.
 
 ## How it works
 
 Commands run inside the sandbox and start in its `workdir`. Each call goes from your program
 through the edge to an agent inside the sandbox. Processes belong to that agent, not to your
 connection, so they keep running when you disconnect, and any program can find them again with
-`box.processes()`.
+`box.processes()`. The one exception is the shell `box.terminal()` starts, which ends with its
+terminal.
 
 ## Next steps
 
