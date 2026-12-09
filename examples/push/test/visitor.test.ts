@@ -159,6 +159,8 @@ test('a pending bar frames the check page, which asks for the copy', () => {
   const html = barHtml({ kind: 'pending', siteKey: '0x4AAA', moment: 'ab12' })
   expect(html).toContain('<iframe src="/.hermitbox/check?moment=ab12"')
   expect(html).toContain('href="/.hermitbox/check?moment=ab12"')
+  // The link to the check's own page shows only once the frame had its time.
+  expect(html).toContain('visibility:hidden;animation:hermitbox-late 0s 8s')
   expect(html).not.toContain('<script')
   const page = checkPage('0x4AAA', '</script><script>alert(1)')
   expect(page).toContain('challenges.cloudflare.com/turnstile/v0/api.js')
