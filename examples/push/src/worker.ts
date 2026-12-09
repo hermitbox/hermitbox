@@ -19,8 +19,10 @@ import { type Limits, readLimits } from './limits.ts'
 import {
   previewUrl,
   readPreviewHost,
+  readPreviewPath,
   readRemotePath,
   suggestName,
+  usesPathPreviews,
 } from './names.ts'
 import {
   allowedHosts,
@@ -143,6 +145,7 @@ async function sharedPreview(
   ctx: ExecutionContext,
   base: string,
   target: { name: string; version: number },
+  mountPrefix = '',
 ) {
   const limits = readLimits(env)
   const remote = env.REMOTE.get(env.REMOTE.idFromName(target.name))
@@ -168,6 +171,7 @@ async function sharedPreview(
     ctx,
     version.origin,
     version.sandbox,
+    mountPrefix,
   )
   if (!answer) return missing(env, request, base)
   // A WebSocket (a dev server's reload channel) is handed over as it is.
@@ -186,6 +190,7 @@ async function preview(
   base: string,
   target: { name: string; version: number },
   address: string,
+  mountPrefix = '',
 ) {
   const url = new URL(request.url)
   return visitCopy(
@@ -196,6 +201,7 @@ async function preview(
       limits: readLimits(env),
       name: target.name,
       wanted: target.version,
+      mountPrefix,
       allowed: allowedHosts(env),
       newest: previewUrl(url.protocol, base, target.name),
       address,
@@ -204,7 +210,7 @@ async function preview(
         request.headers.get(CHECK_HEADER),
       ),
     },
-    () => sharedPreview(request, env, ctx, base, target),
+    () => sharedPreview(request, env, ctx, base, target, mountPrefix),
   )
 }
 
@@ -264,10 +270,32 @@ export default {
     const url = new URL(request.url)
     const base = env.PUSH_HOST ?? url.host
     const address = request.headers.get('cf-connecting-ip') ?? 'local'
-    const target = readPreviewHost(url.host, base)
-    if (target) return preview(request, env, ctx, base, target, address)
+    if (!usesPathPreviews(base)) {
+      const target = readPreviewHost(url.host, base)
+      if (target) return preview(request, env, ctx, base, target, address)
+    }
     if (url.host !== base)
       return new Response(null, { status: StatusCodes.NOT_FOUND })
+    if (usesPathPreviews(base)) {
+      const pathTarget = readPreviewPath(url.pathname)
+      if (pathTarget) {
+        if (!pathTarget.rest) {
+          return Response.redirect(
+            `${url.origin}${pathTarget.prefix}/${url.search}`,
+            StatusCodes.PERMANENT_REDIRECT,
+          )
+        }
+        return preview(
+          request,
+          env,
+          ctx,
+          base,
+          pathTarget,
+          address,
+          pathTarget.prefix,
+        )
+      }
+    }
 
     if (url.pathname === '/api/name') return json({ name: suggestName() })
     if (url.pathname === '/api/copies') return copiesNow(env)

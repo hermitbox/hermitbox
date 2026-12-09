@@ -3,7 +3,8 @@
  * A pushed commit, made into a running preview in a Hermitbox sandbox. The
  * first push of a remote makes a sandbox from the image Hermitbox's detection
  * chose; each push after it forks the last preview's snapshot, so installed
- * dependencies come with it, and rewrites the files. Either way the files go
+ * dependencies come with it, and rewrites the files, unless the commit now
+ * runs in another image, which makes a fresh sandbox. Either way the files go
  * to `/data/repo`, the install runs once, and the app starts when the sandbox's
  * entrypoint sees the build it waits for.
  *
@@ -357,6 +358,24 @@ export async function stillHere(hb: Pick<Hermitbox, 'sandbox'>, id: string) {
       return false
     throw error
   }
+}
+
+/** The version a push's preview forks, or none and why. A fork keeps its
+ * source's image, so the last version is forked only when it was made from
+ * the image this commit runs in, and only while this host still has it. */
+export async function forkSource<V extends { sandbox: string; image?: string }>(
+  hb: Pick<Hermitbox, 'sandbox'>,
+  previous: V | undefined,
+  plan: Pick<Plan, 'from'>,
+): Promise<{ last?: V; why?: string }> {
+  if (!previous) return {}
+  if (previous.image !== plan.from)
+    return { why: 'this commit runs in another image; making a fresh preview' }
+  if (!(await stillHere(hb, previous.sandbox)))
+    return {
+      why: 'the last preview is gone from this host; making a fresh one',
+    }
+  return { last: previous }
 }
 
 /** The next preview: a fork of the last one's snapshot, with the new files. */

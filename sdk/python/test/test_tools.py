@@ -19,7 +19,7 @@ class Peer:
             if not self.ssh_transport:value.pop('transport',None)
         elif path=='/_hermitbox/mounts':value={'mounts':[{'bucket':'s3://test','path':'/mnt/data','state':'mounted','backend':'rclone','readOnly':False}]}
         elif path.startswith('/_hermitbox/'):value={'url':'http://preview.test','expiresAt':123}
-        else:value={'id':'one','project':'default','state':'running','isolation':'container','node':None,'epoch':1,'agent':{'url':'http://agent.test'},'files':True,'endpoints':[],'usage':None,'issues':[],'createdAt':'','updatedAt':'','expiresAt':None}
+        else:value={'id':'one','project':'default','state':'running','isolation':'container','network':'internet','node':None,'epoch':1,'agent':{'url':'http://agent.test'},'files':True,'endpoints':[],'usage':None,'issues':[],'createdAt':'','updatedAt':'','expiresAt':None}
         return httpx.Response(HTTPStatus.OK,json=value)
 class Tools(unittest.TestCase):
     def test_sync_and_async_native_handles(self):

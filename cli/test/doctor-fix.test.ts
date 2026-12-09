@@ -30,10 +30,21 @@ test('fixes come only from what is off, and kvm only where the host has the devi
   ).toEqual([])
 })
 
+test('no group change where the account opens /dev/kvm and kvm is off for another reason', () => {
+  // An aarch64 host, or a guest that didn't run: the device is this account's already.
+  expect(
+    fixesFor(
+      { capabilities: { kvm: off, 'kvm-device': on } },
+      'someone',
+      () => true,
+    ),
+  ).toEqual([])
+})
+
 test('an ordinary account makes its own fixes and gets the sudo command for the rest', async () => {
   const ran: string[][] = []
   const fixes = fixesFor(
-    { capabilities: { linger: off, kvm: off } },
+    { capabilities: { linger: off, kvm: off, 'kvm-device': off } },
     'someone',
     () => true,
   )
@@ -55,7 +66,7 @@ test('an ordinary account makes its own fixes and gets the sudo command for the 
 
 test('a refused fix is offered with sudo; root runs everything', async () => {
   const fixes = fixesFor(
-    { capabilities: { linger: off, kvm: off } },
+    { capabilities: { linger: off, kvm: off, 'kvm-device': off } },
     'someone',
     () => true,
   )

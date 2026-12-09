@@ -7,9 +7,9 @@ import httpx
 from hermitbox import Hermitbox, HermitboxError
 from hermitbox.duration import seconds
 from hermitbox.generated.defaults import SDK_DEFAULTS
-from hermitbox.generated.models import MakeRequestIsolation, SandboxIsolation
+from hermitbox.generated.models import MakeRequestIsolation, SandboxIsolation, SandboxNetwork
 
-VIEW = dict(id='sbx_one', isolation='container', project='one', state='running', node=None, epoch=None, endpoints=[], usage=None, issues=[], createdAt='', updatedAt='', expiresAt=None)
+VIEW = dict(id='sbx_one', isolation='container', network='internet', project='one', state='running', node=None, epoch=None, endpoints=[], usage=None, issues=[], createdAt='', updatedAt='', expiresAt=None)
 EVENTS = [dict(type='stdout',data='hi\n',truncated=False),dict(type='stderr',data='warning',truncated=False),dict(type='exit',code=0,timedOut=False,killed=False,durationMs=1)]
 class Transport(Peer):
     def __init__(self):super().__init__();self.calls=[]
@@ -56,6 +56,16 @@ class Handles(unittest.TestCase):
             box = client.sandbox('sbx_one', wake=False)
             self.assertEqual(box.backend, {'engine': 'firecracker', 'rootless': True})
 
+    def test_network_mode(self):
+        def respond(request):
+            if request.url.path.endswith('/network'):
+                self.assertEqual(json.loads(request.content), {'network': 'none'})
+                return httpx.Response(HTTPStatus.OK, json=dict(VIEW, network='none'))
+            return httpx.Response(HTTPStatus.OK, json=VIEW)
+        with Hermitbox(url='http://api.test', key='test', transport=httpx.MockTransport(respond)) as client:
+            box = client.sandbox('sbx_one', wake=False)
+            self.assertEqual(box.network_mode, SandboxNetwork.INTERNET)
+            self.assertEqual(box.network('none').network_mode, SandboxNetwork.NONE)
 
     def test_sync(self):
         transport = Transport()

@@ -34,13 +34,19 @@ const STATE_TONE: Record<string, Tone> = {
 type Row = Record<string, unknown>
 const scalar = (value: unknown) =>
   value === null || ['string', 'number', 'boolean'].includes(typeof value)
+/** A control character escaped as JSON escapes it, so a record's text never reaches the terminal
+ * as a sequence it acts on (clearing the screen, moving the cursor) and keeps its width. */
+const escaped = (text: string) =>
+  text.replace(/\p{Cc}/gu, (control) => JSON.stringify(control).slice(1, -1))
 const shown = (value: unknown) =>
   value === null || value === undefined
     ? '–'
-    : // Postgres timestamps read to the minute.
-      String(value).replace(
-        /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}):\d{2}(\.\d+)?(\+00|Z)?$/,
-        '$1 $2',
+    : escaped(
+        // Postgres timestamps read to the minute.
+        String(value).replace(
+          /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}):\d{2}(\.\d+)?(\+00|Z)?$/,
+          '$1 $2',
+        ),
       )
 
 /** The records of a command's result, when it is a list of them or wraps exactly one. */
@@ -77,8 +83,17 @@ export function tableLines(result: unknown, style: Style, noun = 'records') {
     ...keys.filter((key) => !FIRST.includes(key)),
   ].slice(0, COLUMNS)
   if (!columns.length) return undefined
-  const width = (key: string) =>
-    Math.max(key.length, ...rows.map((row) => shown(row[key]).length))
+  // Each column's width, measured once over every row.
+  const widths = new Map(
+    columns.map((key) => [
+      key,
+      rows.reduce(
+        (most, row) => Math.max(most, shown(row[key]).length),
+        key.length,
+      ),
+    ]),
+  )
+  const width = (key: string) => widths.get(key) ?? key.length
   // Columns that do not fit the terminal go, from the last.
   while (
     columns.length > 1 &&

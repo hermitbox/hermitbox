@@ -697,7 +697,9 @@ With the node's clientAuth certificate, every `heartbeat_seconds` (5).
                   "lastFailureAt": null, "changedAt": "…", "ports": { "http": 42001 } }],
   "issues": [],
   "addresses": { "api": "10.0.0.5:7443", "edge": "10.0.0.5", "control": "10.0.0.5" },
-  "upgradeFailed": { "version": "0.3.0", "reason": "hermitboxd 0.3.0 exited with status 1 before it came up" }
+  "upgradeFailed": { "version": "0.3.0", "reason": "hermitboxd 0.3.0 exited with status 1 before it came up" },
+  "tiersOff": { "vm": { "reason": "VM requires working /dev/kvm: No such file or directory (os error 2)",
+                        "action": "Run on a host with KVM, and give this user read and write access to /dev/kvm (usually its kvm group)" } }
 }
 ```
 
@@ -714,6 +716,8 @@ With the node's clientAuth certificate, every `heartbeat_seconds` (5).
   not its IP.
 - `upgradeFailed` is the last upgrade this node gave up on, putting back the binary it had. It is
   sent in every beat until the node tries another, and left out when there is none (below).
+- `tiersOff` is each tier the node doesn't serve, with why and what would turn it on, as the node
+  found when it started. A refusal for that tier quotes both. Left out when every tier is on.
 - `capacity` includes `snapshotBytes` (what local snapshots hold) and `reflink` (whether they share
   blocks with the data). `usedMemoryBytes` and `usedCpuCores` add up the latest samples of the
   workloads running now; they are null only while workloads run and none has been sampled yet.

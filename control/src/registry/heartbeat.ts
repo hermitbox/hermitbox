@@ -306,7 +306,8 @@ async function apply(
       session_started_at = CASE WHEN ${switched} OR session_started_at IS NULL THEN now() ELSE session_started_at END,
       boot_id = ${request.bootId}, runtime_up = ${request.runtimeUp}, reconciled = ${request.reconciled},
       capacity = ${jsonb(request.capacity)}, daemon_version = ${request.daemonVersion},
-      features = ${jsonb(request.features)}, issues = ${jsonb(request.issues)},
+      features = ${jsonb(request.features)}, tiers_off = ${jsonb(request.tiersOff ?? {})},
+      issues = ${jsonb(request.issues)},
       api_address = ${addresses?.api ?? node.api_address}, edge_host = ${addresses?.edge ?? node.edge_host},
       control_host = ${addresses?.control ?? node.control_host}, updated_at = now()
     WHERE id = ${node.id}`)

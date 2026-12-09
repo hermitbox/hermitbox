@@ -7,6 +7,7 @@ import {
   DEFAULT_IMAGE,
   type Fetch,
   HermitboxApi,
+  OUTPUT_LIMIT,
   readExec,
 } from '../src/hermitbox.ts'
 import { admit, DEFAULT_LIMITS, emptyLedger, record } from '../src/limits.ts'
@@ -38,6 +39,41 @@ describe('exec events', () => {
       timedOut: false,
       truncated: true,
     })
+  })
+
+  test('output past the limit is dropped as it streams, and the exit still read', async () => {
+    const chunk = 'y\n'.repeat(32 * 1024)
+    const events = Math.ceil((3 * OUTPUT_LIMIT) / chunk.length)
+    const encoder = new TextEncoder()
+    let sent = 0
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent < events) {
+          sent++
+          const event = { type: 'stdout', data: chunk, truncated: false }
+          controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`))
+          return
+        }
+        const exit = { type: 'exit', code: null, timedOut: true, killed: true }
+        controller.enqueue(
+          encoder.encode(JSON.stringify({ ...exit, durationMs: 1 })),
+        )
+        controller.close()
+      },
+    })
+    const api = new HermitboxApi({
+      url: 'https://api',
+      key: 'k',
+      fetch: async () => new Response(body),
+    })
+    const ran = await api.exec('sbx', ['yes'], 20)
+    expect(ran.value.stdout.length).toBe(OUTPUT_LIMIT)
+    expect(ran.value).toMatchObject({
+      code: null,
+      timedOut: true,
+      truncated: true,
+    })
+    expect(sent).toBe(events)
   })
 
   test('an error event is thrown', () => {

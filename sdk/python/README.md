@@ -194,8 +194,8 @@ use snake_case (`timed_out`, `stdout_truncated`, `duration_ms`). Create and proc
 | `webhook.delete()` | Delete this registration. |
 | `webhook.deadletters()` | Inspect exhausted deliveries. |
 
-Handles expose `id`, `state`, `isolation`, `units` and `files`. Option and result models are
-exported alongside the seven handle and error classes. Models come from the committed OpenAPI.
+Handles expose `id`, `state`, `isolation`, `network_mode`, `units` and `files`. Option and result
+models are exported alongside the seven handle and error classes. Models come from the committed OpenAPI.
 See [agent security](../../docs/reference/sandbox-agent.md) and [tiers](../../docs/reference/tiers.md).
 
 Git works in `repo` by default, and a clone changes that handle's path. Tokens go through a

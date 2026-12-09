@@ -47,6 +47,12 @@ export const webhookViewSchema = webhookSchema.extend({
 export const webhookCreatedSchema = webhookViewSchema.extend({
   secret: z.string(),
 })
+/** Deliveries sent at once; each waits at most `deliver`'s own timeout. */
+const BATCH = 8
+/** How long one tick keeps taking batches while more are due, so a backlog drains within a tick
+ * or two instead of eight deliveries a minute. */
+export const DELIVERY_BUDGET_MS = 30 * SECOND_MS
+
 export class Webhooks {
   constructor(
     private db: Db,
@@ -91,7 +97,15 @@ export class Webhooks {
       sql`SELECT id,payload::jsonb,attempts,dead_at AS "deadAt",last_error AS "lastError" FROM webhook_deliveries WHERE webhook=${id} AND dead_at IS NOT NULL ORDER BY dead_at DESC LIMIT 100`,
     )
   }
-  async tick() {
+  /** Sends what is due, `BATCH` at a time, until none is due or `budgetMs` has passed. A failed
+   * delivery is moved to its next attempt, so it isn't taken again within the same tick. */
+  async tick(budgetMs = DELIVERY_BUDGET_MS) {
+    const until = Date.now() + budgetMs
+    let sent = BATCH
+    while (sent === BATCH && Date.now() < until) sent = await this.batch()
+  }
+
+  private async batch() {
     const due = await rows<{
       id: string
       webhook: string
@@ -100,7 +114,7 @@ export class Webhooks {
       attempts: number
     }>(
       this.db,
-      sql`WITH due AS(SELECT d.id FROM webhook_deliveries d WHERE delivered_at IS NULL AND dead_at IS NULL AND next_at<=now() AND (lease_until IS NULL OR lease_until<now()) ORDER BY next_at FOR UPDATE SKIP LOCKED LIMIT 8)
+      sql`WITH due AS(SELECT d.id FROM webhook_deliveries d WHERE delivered_at IS NULL AND dead_at IS NULL AND next_at<=now() AND (lease_until IS NULL OR lease_until<now()) ORDER BY next_at FOR UPDATE SKIP LOCKED LIMIT ${BATCH})
    UPDATE webhook_deliveries d SET lease_until=now()+interval '1 minute',attempts=attempts+1 FROM due,webhooks w WHERE d.id=due.id AND w.id=d.webhook RETURNING d.id,d.webhook,w.url,d.payload,d.attempts`,
     )
     await Promise.all(
@@ -147,5 +161,6 @@ export class Webhooks {
         )
       }),
     )
+    return due.length
   }
 }

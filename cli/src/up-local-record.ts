@@ -116,6 +116,7 @@ export function supervisor(record: LocalInstallation) {
     state: string
     ready: boolean
     controlPort?: number
+    operatorPort?: number
     processLimits?: ProcessLimits
   }>(join(record.paths.runtime, 'supervisor.json'))
   if (

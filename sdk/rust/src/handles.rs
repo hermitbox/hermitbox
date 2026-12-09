@@ -197,6 +197,11 @@ impl Sandbox {
         self.view.read().await.isolation
     }
 
+    /// The network policy it holds, as last read.
+    pub async fn network_mode(&self) -> NetworkMode {
+        self.view.read().await.network
+    }
+
     pub async fn guarantees(&self) -> Option<BTreeMap<Guarantee, bool>> {
         self.view.read().await.guarantees.clone()
     }

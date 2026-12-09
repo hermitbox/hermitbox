@@ -35,7 +35,12 @@ import {
   type StoredSandbox,
   type StoredSnapshot,
 } from '../src/index.ts'
-import { RESTORE_READY_MARKER } from '../src/sandbox-exec.ts'
+import {
+  RESTORE_READY_MARKER,
+  resolvePosixSignal,
+  SANDBOX_SHIM_PATH,
+  SLEEP_MARKERS,
+} from '../src/sandbox-exec.ts'
 
 ;(
   globalThis as { IdentityTransformStream?: typeof TransformStream }
@@ -147,18 +152,37 @@ function createContainerHarness(
     envOverrides?: Record<string, unknown>
     onGatewayLookup?: () => unknown
     onInterceptOutboundHttp?: (hostname: string) => void
-    shouldFailPortFetch?: () => boolean
-    onExec?: (
-      command: string[],
-      execOptions?: { stdin?: ReadableStream<Uint8Array> | 'pipe' },
-    ) => Promise<{
-      exitCode: number
-      stdout: Uint8Array
-      stderr: Uint8Array
-    }>
+    /** The image ships sandbox-shim (default true). */
+    shim?: boolean
+    /** The workload ignores SIGTERM: as PID 1 with no handler, or by trapping it. */
+    ignoreSigterm?: boolean
   },
 ) {
   const db = new Database(':memory:')
+  const r2 = new Map<string, Uint8Array<ArrayBuffer>>()
+  const r2Control = { failPuts: false }
+  const snapshotsBucket = {
+    put: async (key: string, value: Uint8Array | ArrayBuffer | string) => {
+      if (r2Control.failPuts) throw new Error('R2 is unavailable')
+      r2.set(
+        key,
+        typeof value === 'string'
+          ? new TextEncoder().encode(value)
+          : new Uint8Array(value),
+      )
+    },
+    get: async (key: string) => {
+      const bytes = r2.get(key)
+      if (!bytes) return null
+      return {
+        body: new Response(bytes).body,
+        json: async () => JSON.parse(new TextDecoder().decode(bytes)),
+      }
+    },
+    delete: async (key: string) => {
+      r2.delete(key)
+    },
+  }
   const kvStore = new Map<string, unknown>()
   const doStore = new Map<string, unknown>()
   const startConfigs: Array<Record<string, unknown>> = []
@@ -169,6 +193,12 @@ function createContainerHarness(
   const execCommands: string[][] = []
   let currentAlarm: number | null = null
   let running = false
+  let supervised = false
+  let sleepRequested = false
+  let quiesced = false
+  let resumes = 0
+  /** What `/data` holds on the running container's disk. */
+  let workloadData = 'before'
   let resolveMonitor: (() => void) | undefined
   let monitorPromise: Promise<void> = new Promise((resolve) => {
     resolveMonitor = resolve
@@ -201,8 +231,16 @@ function createContainerHarness(
       return running
     },
     start: (cfg: Record<string, unknown>) => {
+      if (running) {
+        throw new Error('The container is already up; it was started twice.')
+      }
       startConfigs.push(cfg)
       running = true
+      const entry = (cfg.entrypoint as string[] | undefined) ?? []
+      supervised = entry.includes(SLEEP_MARKERS.requested)
+      sleepRequested = false
+      quiesced = false
+      workloadData = 'before'
       monitorPromise = new Promise<void>((resolve) => {
         resolveMonitor = resolve
       })
@@ -210,6 +248,15 @@ function createContainerHarness(
     monitor: () => monitorPromise,
     signal: (sig: number) => {
       signals.push(sig)
+      if (options?.ignoreSigterm && sig === resolvePosixSignal('SIGTERM')) {
+        return
+      }
+      // The workload writes what it holds on its way out.
+      workloadData = 'flushed on SIGTERM'
+      if (supervised && sleepRequested) {
+        quiesced = true
+        return
+      }
       running = false
       resolveMonitor?.()
     },
@@ -228,12 +275,6 @@ function createContainerHarness(
     getTcpPort: (port: number) => ({
       fetch: async (urlOrReq: string | Request) => {
         const url = typeof urlOrReq === 'string' ? urlOrReq : urlOrReq.url
-        if (
-          !url.startsWith('http://containerstarthealthcheck') &&
-          options?.shouldFailPortFetch?.()
-        ) {
-          throw new Error('connection refused')
-        }
         if (!url.startsWith('http://containerstarthealthcheck')) {
           portFetches.push({ port, url })
         }
@@ -247,21 +288,47 @@ function createContainerHarness(
     }),
     exec: async (
       command: string[],
-      execOptions?: { stdin?: ReadableStream<Uint8Array> | 'pipe' },
+      execOptions?: { stdin?: ReadableStream<Uint8Array> | null },
     ) => {
       execCommands.push(command)
-      const result = options?.onExec
-        ? await options.onExec(command, execOptions)
-        : {
-            exitCode: 0,
-            stdout: new Uint8Array(),
-            stderr: new Uint8Array(),
-          }
+      if (command.includes('hermitbox-restore-tar') && execOptions?.stdin) {
+        const archived = await new Response(execOptions.stdin).text()
+        workloadData = archived.replace(/^tar of /, '')
+      }
+      const shim = options?.shim ?? true
+      if (command[0] === SANDBOX_SHIM_PATH && !shim) {
+        throw new Error(`No program at ${command[0]} in this image.`)
+      }
+      const probe = command.includes('hermitbox-shim-probe')
+      const archive = command.includes('hermitbox-snapshot-tar')
+      let exitCode = probe && !shim ? 1 : 0
+      if (command[3] === 'hermitbox-sleep') {
+        const script = command[2] ?? ''
+        if (script.includes('test -s')) {
+          sleepRequested = supervised
+          exitCode = supervised ? 0 : 1
+        } else if (command.includes(SLEEP_MARKERS.resume)) {
+          if (quiesced) resumes += 1
+          sleepRequested = false
+          quiesced = false
+        } else if (script.includes('kill -KILL')) {
+          if (supervised && sleepRequested) quiesced = true
+        } else if (script.includes('test -e')) {
+          exitCode = quiesced ? 0 : 1
+        }
+      }
+      const archived = `tar of ${workloadData}`
       return {
         stdin: null,
         stdout: null,
         stderr: null,
-        output: async () => result,
+        output: async () => ({
+          exitCode,
+          stdout: archive
+            ? new TextEncoder().encode(archived)
+            : new Uint8Array(),
+          stderr: new Uint8Array(),
+        }),
         monitor: async () => undefined,
         kill: async () => undefined,
       }
@@ -310,6 +377,7 @@ function createContainerHarness(
     HERMITBOX_TOKEN_SECRET: TOKEN_SECRET,
     HERMITBOX_API_KEY: API_KEY,
     HERMITBOX_EDGE_DOMAIN: 'cf.test',
+    SNAPSHOTS: snapshotsBucket,
     ...options?.envOverrides,
   }
 
@@ -324,7 +392,13 @@ function createContainerHarness(
     inactivityTimeouts,
     portFetches,
     execCommands,
+    r2,
+    r2Control,
     isRunning: () => running,
+    /** What `/data` holds on the running container's disk. */
+    data: () => workloadData,
+    /** How often the boot shell ran a held workload again. */
+    resumes: () => resumes,
     simulateCrash: async () => {
       running = false
       resolveMonitor?.()
@@ -434,6 +508,7 @@ describe('HermitboxContainer Durable Object hardening', () => {
       imageKey: 'default',
       instanceType: 'lite',
       workdir: '/workspace',
+      entrypoint: ['node', 'server.js'],
       ports: [3000],
       publicPorts: [3000],
       egress: {
@@ -842,405 +917,268 @@ describe('HermitboxContainer Durable Object hardening', () => {
     expect(gatewayLookups).toBeGreaterThan(0)
     expect(bucketWrites.has(`snapshots/${snap.id}.tar.gz`)).toBe(true)
   })
-})
 
-describe('HermitboxContainer R2 state persistence and recovery', () => {
-  test('persists and restores /data across stop, sleep, wake, and stopped snapshots while cleaning up backups', async () => {
-    const bucketObjects = new Map<string, Uint8Array>()
-    const bucketDeletes: string[] = []
-    let currentData = new TextEncoder().encode('sqlite-row-v1')
-    let lastRestored = new Uint8Array()
-    let restoreMarked = false
+  const sleepyConfig: CloudflareContainerBootConfig = {
+    image: CLOUDFLARE_MANAGED_IMAGE,
+    imageKey: 'default',
+    instanceType: 'lite',
+    workdir: '/data',
+    entrypoint: ['sleep', '300'],
+    egress: {
+      enableInternet: true,
+      interceptHttps: false,
+      hostFirewall: false,
+    },
+  }
 
-    const h = createContainerHarness('sbx-state-backup', {
-      envOverrides: {
-        HERMITBOX_SCHEDULING_POLICY: 'durable_object',
-        SNAPSHOTS: {
-          put: async (key: string, value: Uint8Array) => {
-            bucketObjects.set(key, new Uint8Array(value))
-          },
-          get: async (key: string) => {
-            const bytes = bucketObjects.get(key)
-            if (!bytes) return null
-            return {
-              body: new Blob([new Uint8Array(bytes)]).stream(),
-              arrayBuffer: async () =>
-                bytes.buffer.slice(
-                  bytes.byteOffset,
-                  bytes.byteOffset + bytes.byteLength,
-                ),
-            }
-          },
-          delete: async (key: string) => {
-            bucketDeletes.push(key)
-            bucketObjects.delete(key)
-          },
-        },
-      },
-      onExec: async (command, execOptions) => {
-        const tag = command[3]
-        if (tag === 'hermitbox-state-backup') {
-          return {
-            exitCode: 0,
-            stdout: new Uint8Array(currentData),
-            stderr: new Uint8Array(),
-          }
-        }
-        if (tag === 'hermitbox-state-restore') {
-          const stream = execOptions?.stdin
-          if (stream && typeof stream !== 'string') {
-            lastRestored = new Uint8Array(
-              await new Response(stream).arrayBuffer(),
-            )
-          }
-          return {
-            exitCode: 0,
-            stdout: new Uint8Array(),
-            stderr: new Uint8Array(),
-          }
-        }
-        if (tag === 'hermitbox-restore-ready') {
-          restoreMarked = true
-        }
-        return {
-          exitCode: 0,
-          stdout: new Uint8Array(),
-          stderr: new Uint8Array(),
-        }
-      },
-    })
-
-    const cfg: CloudflareContainerBootConfig = {
-      image: CLOUDFLARE_MANAGED_IMAGE,
-      imageKey: 'default',
-      instanceType: 'lite',
-      workdir: '/data',
-      entrypoint: ['node', 'server.js'],
-      ports: [8787],
-      publicPorts: [8787],
-      egress: {
-        enableInternet: true,
-        interceptHttps: false,
-        hostFirewall: false,
-      },
-    }
-
-    await h.instance.startWithGeneration(h.id, 1, cfg)
-    await h.instance.signalInstance('SIGTERM', 1)
-
-    const stateKeysAfterStop = [...bucketObjects.keys()].filter((k) =>
-      k.startsWith('snapshots/state/'),
-    )
-    expect(stateKeysAfterStop).toHaveLength(1)
-    const firstBackupKey = stateKeysAfterStop[0] as string
-
-    const stoppedSnap = await h.instance.snapshotData(h.id)
-    expect(bucketObjects.has(`snapshots/${stoppedSnap.id}.tar.gz`)).toBe(true)
-    expect(stoppedSnap.sizeBytes).toBe(currentData.byteLength)
-
-    await h.instance.startWithGeneration(h.id, 2, cfg)
-    expect(new TextDecoder().decode(lastRestored)).toBe('sqlite-row-v1')
-    expect(restoreMarked).toBe(true)
-    expect(
-      ((h.startConfigs.at(-1)?.entrypoint as string[] | undefined) ?? []).join(
-        ' ',
-      ),
-    ).toContain(RESTORE_READY_MARKER)
-
-    currentData = new TextEncoder().encode('sqlite-row-v2')
-    restoreMarked = false
-    await h.instance.sleepInstance(2)
-
-    const stateKeysAfterSleep = [...bucketObjects.keys()].filter((k) =>
-      k.startsWith('snapshots/state/'),
-    )
-    expect(stateKeysAfterSleep).toHaveLength(1)
-    const secondBackupKey = stateKeysAfterSleep[0] as string
-    expect(secondBackupKey).not.toBe(firstBackupKey)
-    expect(bucketDeletes).toContain(firstBackupKey)
-
-    await h.instance.wakeInstance(2)
-    expect(new TextDecoder().decode(lastRestored)).toBe('sqlite-row-v2')
-    expect(restoreMarked).toBe(true)
-
-    await h.instance.destroyInstance(2)
-    expect(bucketDeletes).toContain(secondBackupKey)
-    expect(bucketObjects.has(secondBackupKey)).toBe(false)
-    expect(bucketObjects.has(`snapshots/${stoppedSnap.id}.tar.gz`)).toBe(true)
-  })
-
-  test('returns 503 when forwardPort hits a container port before listening', async () => {
-    let failing = true
-    const h = createContainerHarness('sbx-boot-503', {
-      shouldFailPortFetch: () => failing,
-      envOverrides: {
-        HERMITBOX_SCHEDULING_POLICY: 'durable_object',
-      },
-    })
-
-    await h.instance.startWithGeneration(h.id, 1, {
-      image: CLOUDFLARE_MANAGED_IMAGE,
-      imageKey: 'default',
-      instanceType: 'lite',
-      workdir: '/data',
-      entrypoint: ['node', 'server.js'],
-      ports: [8787],
-      publicPorts: [8787],
-      egress: {
-        enableInternet: true,
-        interceptHttps: false,
-        hostFirewall: false,
-      },
-    })
-
-    const bootingRes = await h.instance.forwardPort(
-      8787,
-      new Request('https://cf.test/health'),
-    )
-    expect(bootingRes.status).toBe(StatusCodes.SERVICE_UNAVAILABLE)
-    expect(
-      ((await bootingRes.json()) as { error: { code: string } }).error.code,
-    ).toBe('not_running')
-
-    failing = false
-    const readyRes = await h.instance.forwardPort(
-      8787,
-      new Request('https://cf.test/health'),
-    )
-    expect(readyRes.status).toBe(StatusCodes.OK)
-    expect(await readyRes.text()).toBe('port-ok')
-  })
-
-  test('resolves HERMITBOX_CONTAINER_IMAGE_ALIASES JSON mapping in HermitboxControl', async () => {
-    const controlDb = new Database(':memory:')
-    const probe = createContainerHarness('__images__', {
+  test('sleep kills a workload that ignores SIGTERM and keeps /data for wake', async () => {
+    const h = createContainerHarness('sbx-sleep-sigterm', {
+      ignoreSigterm: true,
       envOverrides: { HERMITBOX_SCHEDULING_POLICY: 'durable_object' },
     })
-    const target = createContainerHarness('sbx-alias-ctrl', {
-      envOverrides: { HERMITBOX_SCHEDULING_POLICY: 'durable_object' },
-    })
+    ;(h.instance as unknown as { stopGraceMs: number }).stopGraceMs = 1
+    await h.instance.startWithGeneration(h.id, 1, sleepyConfig)
 
-    const control = new HermitboxControl(
-      {
-        id: { toString: () => 'control' },
-        exports: {},
-        storage: {
-          sql: {
-            exec: (query: string, ...args: unknown[]) => {
-              const norm = query.trimStart().toUpperCase()
-              const stmt = controlDb.query(query)
-              let rows: unknown[] = []
-              if (
-                norm.startsWith('SELECT') ||
-                norm.startsWith('PRAGMA') ||
-                norm.startsWith('WITH')
-              ) {
-                rows = stmt.all(...(args as never[]))
-              } else {
-                stmt.run(...(args as never[]))
-              }
-              return { toArray: () => rows }
-            },
-          },
-          setAlarm: async () => undefined,
-          deleteAlarm: async () => undefined,
-        },
-        waitUntil: () => undefined,
-      },
-      {
-        HERMITBOX_API_KEY: API_KEY,
-        HERMITBOX_TOKEN_SECRET: TOKEN_SECRET,
-        HERMITBOX_SCHEDULING_POLICY: 'durable_object',
-        HERMITBOX_CONTAINER_IMAGES: JSON.stringify({
-          preview: 'example/preview:latest',
-        }),
-        HERMITBOX_CONTAINER_IMAGE_ALIASES: JSON.stringify({
-          'mirror.gcr.io/library/node:24': 'preview',
-        }),
-        HERMITBOX_CONTAINER: {
-          idFromName: (name: string) => name,
-          get: (name: string) =>
-            name === '__images__' ? probe.instance : target.instance,
-        },
-      },
-    )
-
-    const created = await control.fetch(
-      new Request('https://cf.test/v1/sandboxes', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${API_KEY}`,
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({
-          image: 'mirror.gcr.io/library/node:24',
-          entrypoint: ['sleep', '60'],
-        }),
-      }),
-    )
-    expect(created.status).toBe(StatusCodes.CREATED)
-    expect(target.startConfigs[0]?.image).toBe('example/preview:latest')
-  })
-
-  test('stops container on failed restore rollback when prior state was stopped', async () => {
-    const bucketObjects = new Map<string, Uint8Array>()
-    let failRestore = false
-
-    const h = createContainerHarness('sbx-rollback-stop', {
-      envOverrides: {
-        HERMITBOX_SCHEDULING_POLICY: 'durable_object',
-        SNAPSHOTS: {
-          put: async (key: string, value: Uint8Array) => {
-            bucketObjects.set(key, new Uint8Array(value))
-          },
-          get: async (key: string) => {
-            if (failRestore) return null
-            const bytes = bucketObjects.get(key)
-            if (!bytes) return null
-            return {
-              body: new Blob([new Uint8Array(bytes)]).stream(),
-              arrayBuffer: async () =>
-                bytes.buffer.slice(
-                  bytes.byteOffset,
-                  bytes.byteOffset + bytes.byteLength,
-                ),
-            }
-          },
-          delete: async (key: string) => {
-            bucketObjects.delete(key)
-          },
-        },
-      },
-      onExec: async (command) => {
-        if (command[3] === 'hermitbox-state-backup') {
-          return {
-            exitCode: 0,
-            stdout: new TextEncoder().encode('state-v1'),
-            stderr: new Uint8Array(),
-          }
-        }
-        return {
-          exitCode: 0,
-          stdout: new Uint8Array(),
-          stderr: new Uint8Array(),
-        }
-      },
-    })
-
-    const cfg: CloudflareContainerBootConfig = {
-      image: CLOUDFLARE_MANAGED_IMAGE,
-      imageKey: 'default',
-      instanceType: 'lite',
-      workdir: '/data',
-      entrypoint: ['node', 'server.js'],
-      ports: [8787],
-      publicPorts: [8787],
-      egress: {
-        enableInternet: true,
-        interceptHttps: false,
-        hostFirewall: false,
-      },
-    }
-
-    await h.instance.startWithGeneration(h.id, 1, cfg)
-    await h.instance.signalInstance('SIGTERM', 1)
+    await h.instance.sleepInstance(1)
     expect(h.isRunning()).toBe(false)
+    expect((await h.instance.readRecord())?.state).toBe('sleeping')
+    const archives = [...h.r2.keys()]
+    expect(archives).toHaveLength(1)
+    expect(archives[0]).toMatch(/^snapshots\/.+\.tar\.gz$/)
 
-    failRestore = true
-    await expect(h.instance.startWithGeneration(h.id, 2, cfg)).rejects.toThrow(
-      /not found/i,
-    )
+    const woke = await h.instance.wakeInstance(1)
+    expect(woke.state).toBe('running')
+    expect(h.startConfigs).toHaveLength(2)
+    expect(h.startConfigs[1]?.entrypoint).toContain(RESTORE_READY_MARKER)
+    expect(
+      h.execCommands.some((command) =>
+        command.includes('hermitbox-restore-tar'),
+      ),
+    ).toBe(true)
+    expect(h.r2.size).toBe(0)
+  })
+
+  test('a sleep whose R2 save fails keeps the container and /data for a retry', async () => {
+    const h = createContainerHarness('sbx-sleep-r2-down', {
+      envOverrides: { HERMITBOX_SCHEDULING_POLICY: 'durable_object' },
+    })
+    await h.instance.startWithGeneration(h.id, 1, sleepyConfig)
+
+    h.r2Control.failPuts = true
+    await expect(h.instance.sleepInstance(1)).rejects.toMatchObject({
+      code: 'backend_failed',
+      missing: 'SNAPSHOTS',
+    })
+    expect(h.isRunning()).toBe(true)
+    expect((await h.instance.readRecord())?.state).toBe('running')
+    expect(h.r2.size).toBe(0)
+    expect(h.data()).toBe('flushed on SIGTERM')
+
+    h.r2Control.failPuts = false
+    await h.instance.sleepInstance(1)
+    expect(h.isRunning()).toBe(false)
+    expect((await h.instance.readRecord())?.state).toBe('sleeping')
+    expect(h.r2.size).toBe(1)
+    expect((await h.instance.wakeInstance(1)).state).toBe('running')
+    expect(h.startConfigs).toHaveLength(2)
+    expect(h.data()).toBe('flushed on SIGTERM')
+    expect(h.r2.size).toBe(0)
+  })
+
+  test('sleep saves what the workload writes on SIGTERM', async () => {
+    const h = createContainerHarness('sbx-sleep-flush', {
+      envOverrides: { HERMITBOX_SCHEDULING_POLICY: 'durable_object' },
+    })
+    await h.instance.startWithGeneration(h.id, 1, sleepyConfig)
+    expect(h.startConfigs[0]?.entrypoint).toContain(SLEEP_MARKERS.requested)
+
+    await h.instance.sleepInstance(1)
+    expect(h.isRunning()).toBe(false)
+    const [archive] = [...h.r2.values()]
+    expect(new TextDecoder().decode(archive)).toBe('tar of flushed on SIGTERM')
+  })
+
+  test('stop destroys a PID 1 that ignores SIGTERM', async () => {
+    const h = createContainerHarness('sbx-stop-sigterm', {
+      ignoreSigterm: true,
+      envOverrides: { HERMITBOX_SCHEDULING_POLICY: 'durable_object' },
+    })
+    ;(h.instance as unknown as { stopGraceMs: number }).stopGraceMs = 1
+    await h.instance.startWithGeneration(h.id, 1, {
+      ...sleepyConfig,
+      entrypoint: undefined,
+    })
+    await h.instance.signalInstance('SIGTERM', 1)
     expect(h.isRunning()).toBe(false)
     expect((await h.instance.readRecord())?.state).toBe('stopped')
-    expect((await h.instance.readRecord())?.generation).toBe(1)
   })
 
-  test('preserves prior state backup on SIGKILL and failed restore, and deletes it only after restore succeeds', async () => {
-    const bucketObjects = new Map<string, Uint8Array>()
-    const h = createContainerHarness('sbx-restore-safety', {
+  test('sleep of a sandbox on its image command refuses, naming the entrypoint', async () => {
+    const h = createContainerHarness('sbx-sleep-image-cmd', {
+      envOverrides: { HERMITBOX_SCHEDULING_POLICY: 'durable_object' },
+    })
+    await h.instance.startWithGeneration(h.id, 1, {
+      ...sleepyConfig,
+      entrypoint: undefined,
+    })
+    await expect(h.instance.sleepInstance(1)).rejects.toMatchObject({
+      code: 'unsupported_capability',
+      missing: 'entrypoint',
+    })
+    expect(h.isRunning()).toBe(true)
+  })
+
+  test('wake on a running sandbox answers its state without a second start', async () => {
+    const h = createContainerHarness('sbx-wake-running', {
+      envOverrides: { HERMITBOX_SCHEDULING_POLICY: 'durable_object' },
+    })
+    await h.instance.startWithGeneration(h.id, 1, sleepyConfig)
+    const woke = await h.instance.wakeInstance(1)
+    expect(woke.state).toBe('running')
+    expect(h.startConfigs).toHaveLength(1)
+  })
+
+  test('sleep without an R2 bucket refuses and leaves the sandbox running', async () => {
+    const h = createContainerHarness('sbx-sleep-no-r2', {
       envOverrides: {
         HERMITBOX_SCHEDULING_POLICY: 'durable_object',
-        SNAPSHOTS: {
-          put: async (key: string, value: Uint8Array) => {
-            bucketObjects.set(key, new Uint8Array(value))
-          },
-          get: async (key: string) => {
-            const bytes = bucketObjects.get(key)
-            if (!bytes) return null
-            return {
-              body: new Blob([new Uint8Array(bytes)]).stream(),
-              arrayBuffer: async () =>
-                bytes.buffer.slice(
-                  bytes.byteOffset,
-                  bytes.byteOffset + bytes.byteLength,
-                ),
-            }
-          },
-          delete: async (key: string) => {
-            bucketObjects.delete(key)
-          },
-        },
-      },
-      onExec: async (command) => {
-        if (command[3] === 'hermitbox-state-backup') {
-          return {
-            exitCode: 0,
-            stdout: new TextEncoder().encode('state-v1'),
-            stderr: new Uint8Array(),
-          }
-        }
-        return {
-          exitCode: 0,
-          stdout: new Uint8Array(),
-          stderr: new Uint8Array(),
-        }
+        SNAPSHOTS: undefined,
       },
     })
-    const cfg: CloudflareContainerBootConfig = {
-      image: CLOUDFLARE_MANAGED_IMAGE,
-      imageKey: 'default',
-      instanceType: 'lite',
-      workdir: '/data',
-      entrypoint: ['node', 'server.js'],
-      ports: [8787],
-      publicPorts: [8787],
-      egress: {
-        enableInternet: true,
-        interceptHttps: false,
-        hostFirewall: false,
-      },
+    await h.instance.startWithGeneration(h.id, 1, sleepyConfig)
+    await expect(h.instance.sleepInstance(1)).rejects.toMatchObject({
+      code: 'unsupported_capability',
+      missing: 'SNAPSHOTS',
+    })
+    expect(h.isRunning()).toBe(true)
+    expect((await h.instance.readRecord())?.state).toBe('running')
+  })
+
+  test('a wake after a failed sleep runs the workload again on the same disk', async () => {
+    const h = createContainerHarness('sbx-sleep-r2-wake', {
+      envOverrides: { HERMITBOX_SCHEDULING_POLICY: 'durable_object' },
+    })
+    await h.instance.startWithGeneration(h.id, 1, sleepyConfig)
+
+    h.r2Control.failPuts = true
+    await expect(h.instance.sleepInstance(1)).rejects.toMatchObject({
+      code: 'backend_failed',
+    })
+    h.r2Control.failPuts = false
+    const woke = await h.instance.wakeInstance(1)
+    expect(woke.state).toBe('running')
+    expect(h.resumes()).toBe(1)
+    expect(h.startConfigs).toHaveLength(1)
+    expect(h.isRunning()).toBe(true)
+    expect(h.data()).toBe('flushed on SIGTERM')
+
+    await h.instance.wakeInstance(1)
+    expect(h.resumes()).toBe(1)
+    await h.instance.sleepInstance(1)
+    expect(h.isRunning()).toBe(false)
+    expect(h.r2.size).toBe(1)
+  })
+
+  test('traffic to a port of a sandbox a failed sleep holds runs its workload again', async () => {
+    const h = createContainerHarness('sbx-sleep-r2-port', {
+      envOverrides: { HERMITBOX_SCHEDULING_POLICY: 'durable_object' },
+    })
+    await h.instance.startWithGeneration(h.id, 1, {
+      ...sleepyConfig,
+      ports: [3000],
+      publicPorts: [3000],
+    })
+    h.r2Control.failPuts = true
+    await expect(h.instance.sleepInstance(1)).rejects.toMatchObject({
+      code: 'backend_failed',
+    })
+    const res = await h.instance.forwardPort(
+      3000,
+      new Request('https://cf.test/after-failed-sleep'),
+    )
+    expect(res.status).toBe(StatusCodes.OK)
+    expect(h.resumes()).toBe(1)
+    expect(h.startConfigs).toHaveLength(1)
+    h.r2Control.failPuts = false
+    await h.instance.sleepInstance(1)
+    expect(h.isRunning()).toBe(false)
+    expect(h.r2.size).toBe(1)
+  })
+
+  test('an inactivity sleep whose archive fails keeps the container and retries', async () => {
+    const h = createContainerHarness('sbx-idle-r2-down', {
+      envOverrides: { HERMITBOX_SCHEDULING_POLICY: 'durable_object' },
+    })
+    await h.instance.startWithGeneration(h.id, 1, sleepyConfig)
+
+    h.r2Control.failPuts = true
+    await h.instance.onActivityExpired()
+    expect(h.isRunning()).toBe(true)
+    expect((await h.instance.readRecord())?.state).toBe('running')
+    expect(h.r2.size).toBe(0)
+
+    h.r2Control.failPuts = false
+
+    await h.instance.onActivityExpired()
+    expect(h.isRunning()).toBe(false)
+    expect((await h.instance.readRecord())?.state).toBe('sleeping')
+    await h.instance.wakeInstance(1)
+    expect(h.data()).toBe('flushed on SIGTERM')
+  })
+
+  test('a sleep whose archive fails answers the caller with a bad gateway', async () => {
+    const h = createContainerHarness('sbx-sleep-r2-http', {
+      envOverrides: { HERMITBOX_SCHEDULING_POLICY: 'durable_object' },
+    })
+    const { callControl } = createControlWithContainer(h)
+    const created = await callControl('POST', '/v1/sandboxes', {
+      image: 'node',
+      entrypoint: ['sleep', '300'],
+    })
+    expect(created.status).toBe(StatusCodes.CREATED)
+    const { id: sandboxId } = (await created.json()) as { id: string }
+
+    h.r2Control.failPuts = true
+    const failed = await callControl(
+      'POST',
+      `/v1/sandboxes/${sandboxId}/sleep`,
+      {},
+    )
+    expect(failed.status).toBe(StatusCodes.BAD_GATEWAY)
+    const body = (await failed.json()) as {
+      error: { code: string; details?: { missing?: string } }
     }
-    await h.instance.startWithGeneration(h.id, 1, cfg)
-    await h.instance.signalInstance('SIGTERM', 1)
-    const keysBeforeKill = [...bucketObjects.keys()]
-    expect(keysBeforeKill).toHaveLength(1)
-    const backupKey = keysBeforeKill[0]
-    if (!backupKey) throw new Error('Expected backupKey')
-    await h.instance.startWithGeneration(h.id, 2, cfg)
-    await h.instance.signalInstance('SIGKILL', 2)
-    expect([...bucketObjects.keys()]).toEqual([backupKey])
-    await h.instance.startWithGeneration(h.id, 3, {
-      ...cfg,
-      snapshotId: 'missing-snapshot',
-    })
-    await expect(h.instance.restoreData('missing-snapshot', 3)).rejects.toThrow(
-      /not found/i,
+    expect(body.error.code).toBe('backend_failed')
+    expect(body.error.details?.missing).toBe('SNAPSHOTS')
+    expect(h.isRunning()).toBe(true)
+
+    h.r2Control.failPuts = false
+    const retried = await callControl(
+      'POST',
+      `/v1/sandboxes/${sandboxId}/sleep`,
+      {},
     )
-    await h.instance.signalInstance('SIGKILL', 3)
-    expect([...bucketObjects.keys()]).toEqual([backupKey])
-    bucketObjects.set(
-      'snapshots/snap-ok.tar.gz',
-      new TextEncoder().encode('snap'),
-    )
-    await h.instance.startWithGeneration(h.id, 4, {
-      ...cfg,
-      snapshotId: 'snap-ok',
+    expect(retried.status).toBe(StatusCodes.OK)
+    expect(h.isRunning()).toBe(false)
+  })
+
+  test('snapshots an image without sandbox-shim through tar', async () => {
+    const h = createContainerHarness('sbx-no-shim', {
+      shim: false,
+      onGatewayLookup: () => () => ({
+        createUpload: async () => 'upload-1',
+        completeUpload: async () => 0,
+        abortUpload: async () => undefined,
+        deleteObject: async () => undefined,
+      }),
+      envOverrides: { HERMITBOX_SCHEDULING_POLICY: 'durable_object' },
     })
-    expect([...bucketObjects.keys()]).toContain(backupKey)
-    await h.instance.restoreData('snap-ok', 4)
-    expect(bucketObjects.has(backupKey)).toBe(false)
-    await h.instance.signalInstance('SIGTERM', 4)
-    expect([...bucketObjects.keys()]).toHaveLength(2)
+    await h.instance.startWithGeneration(h.id, 1, sleepyConfig)
+    const snap = await h.instance.snapshotData(h.id)
+    expect(h.r2.has(`snapshots/${snap.id}.tar.gz`)).toBe(true)
+    expect(
+      h.execCommands.some((command) => command[0] === SANDBOX_SHIM_PATH),
+    ).toBe(false)
   })
 
   test('deploy/platforms/cloudflare/generated/worker.mjs matches bundle output', async () => {

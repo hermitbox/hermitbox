@@ -10,6 +10,7 @@ import { Hermitbox, HermitboxError } from '../src/index.ts'
 const view = {
   id: 'sbx_one',
   isolation: 'container',
+  network: 'internet',
   backend: { engine: 'podman', rootless: true },
   state: 'running',
   endpoints: [],
@@ -76,6 +77,8 @@ function fixture(
       if (path.endsWith('/sleep'))
         return Response.json({ sandbox: { ...view, state: 'sleeping' } })
       if (path.endsWith('/wake')) return Response.json({ sandbox: view })
+      if (path.endsWith('/network'))
+        return Response.json({ ...view, network: 'none' })
       return Response.json(view)
     }) as typeof fetch,
   })
@@ -118,6 +121,10 @@ test('handles normalize durations and assign one command identity', async () => 
   expect(box.state).toBe('sleeping')
   await box.wake()
   expect(box.state).toBe('running')
+  expect(box.networkMode).toBe('internet')
+  await box.network('none')
+  expect(calls.at(-1)?.body).toEqual({ network: 'none' })
+  expect(box.networkMode).toBe('none')
   const snap = await box.snapshot()
   expect(JSON.parse(JSON.stringify(snap))).toEqual(snap.view)
   expect((await snap.fork({ idle: '5m' })).id).toBe(view.id)

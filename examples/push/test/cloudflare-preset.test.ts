@@ -24,7 +24,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { HermitboxError } from 'hermitbox'
 import { StatusCodes } from 'http-status-codes'
 import {
@@ -38,6 +38,12 @@ import {
 } from '../src/backend.ts'
 import { inferPushed } from '../src/infer.ts'
 import { DEFAULT_LIMITS } from '../src/limits.ts'
+import {
+  previewUrl,
+  readPreviewHost,
+  readPreviewPath,
+  usesPathPreviews,
+} from '../src/names.ts'
 import {
   allowedHosts,
   copyFrom,
@@ -80,12 +86,22 @@ const { forward, upstreamUrl } = (await import(proxyPath)) as {
     ctx: ExecutionContext,
     origin: string,
     sandbox: string,
+    mountPrefix?: string,
   ) => Promise<Response | undefined>
   upstreamUrl: (origin: string, pathname: string, search: string) => URL
 }
-const { HermitboxControl, HermitboxContainer } = (await import(
-  workerCfPath
-)) as {
+const {
+  default: pushCloudflareWorker,
+  HermitboxControl,
+  HermitboxContainer,
+} = (await import(workerCfPath)) as {
+  default: {
+    fetch(
+      request: Request,
+      env: Record<string, unknown>,
+      ctx: ExecutionContext,
+    ): Promise<Response>
+  }
   HermitboxControl: new (
     ctx: unknown,
     env: Record<string, unknown>,
@@ -218,10 +234,7 @@ function createPushCloudflareHarness(options?: { turnstileSecret?: string }) {
 
     const rewriteArg = (value: string) =>
       value
-        .replaceAll(
-          '/tmp/.hermitbox-restored',
-          join(markerDir, '.hermitbox-restored'),
-        )
+        .replaceAll('/tmp/.hermitbox-', join(markerDir, '.hermitbox-'))
         .replaceAll('/data', dataDir)
 
     const runShell = async (
@@ -331,11 +344,20 @@ function createPushCloudflareHarness(options?: { turnstileSecret?: string }) {
       },
       start: (cfg: Record<string, unknown>) => {
         resetDisk()
+        writeFileSync(join(markerDir, '.hermitbox-workload-pid'), '1234\n')
         activeEnv = { ...((cfg.env as Record<string, string>) ?? {}) }
         running = true
       },
       monitor: () => Promise.resolve(),
-      signal: () => {
+      signal: (sig?: number | string) => {
+        if (
+          sig !== 9 &&
+          sig !== 'SIGKILL' &&
+          existsSync(join(markerDir, '.hermitbox-sleep-requested'))
+        ) {
+          writeFileSync(join(markerDir, '.hermitbox-sleep-quiesced'), '')
+          return
+        }
         running = false
         resetDisk()
       },
@@ -644,7 +666,7 @@ describe('examples/push Cloudflare Containers preset', () => {
     await boxV1.stop()
     expect(
       [...harness.r2Objects.keys()].some((k) =>
-        k.startsWith('snapshots/state/'),
+        /^snapshots\/[^/]+\.tar\.gz$/.test(k),
       ),
     ).toBe(true)
 
@@ -796,5 +818,365 @@ describe('examples/push Cloudflare Containers preset', () => {
         fetcher,
       ),
     ).rejects.toThrow(HermitboxError)
+  })
+})
+
+describe('workers.dev /_preview/ path previews and custom-domain routing', () => {
+  test('parses wrangler.cloudflare.jsonc and handles path vs subdomain helpers', () => {
+    const raw = readFileSync(
+      resolve(import.meta.dir, '..', 'wrangler.cloudflare.jsonc'),
+      'utf8',
+    )
+    const parsed = Bun.JSON5.parse(raw) as {
+      name: string
+      workers_dev: boolean
+      vars: Record<string, string>
+    }
+    expect(parsed.name).toBe('hermitbox-push-cf')
+    expect(parsed.workers_dev).toBe(true)
+    expect(parsed.vars.HERMITBOX_SCHEDULING_POLICY).toBe('durable_object')
+
+    expect(usesPathPreviews('hermitbox-push-cf.alice.workers.dev')).toBe(true)
+    expect(usesPathPreviews('MY-PUSH.SUB.WORKERS.DEV')).toBe(true)
+    expect(usesPathPreviews('push.hermitbox.dev')).toBe(false)
+    expect(usesPathPreviews('localhost:8787')).toBe(false)
+    expect(usesPathPreviews('push.example.com')).toBe(false)
+
+    expect(
+      previewUrl('https:', 'hermitbox-push-cf.alice.workers.dev', 'my-app', 2),
+    ).toBe('https://hermitbox-push-cf.alice.workers.dev/_preview/my-app-v2/')
+    expect(
+      previewUrl('https:', 'hermitbox-push-cf.alice.workers.dev', 'my-app'),
+    ).toBe('https://hermitbox-push-cf.alice.workers.dev/_preview/my-app/')
+    expect(previewUrl('https:', 'push.example.com', 'my-app', 2)).toBe(
+      'https://my-app-v2.push.example.com',
+    )
+    expect(
+      readPreviewHost('my-app-v2.push.example.com', 'push.example.com'),
+    ).toEqual({
+      name: 'my-app',
+      version: 2,
+    })
+
+    expect(readPreviewPath('/_preview/quiet-otter-4821-v3/count')).toEqual({
+      name: 'quiet-otter-4821',
+      version: 3,
+      prefix: '/_preview/quiet-otter-4821-v3',
+      rest: '/count',
+    })
+    expect(readPreviewPath('/_preview/quiet-otter-4821')).toEqual({
+      name: 'quiet-otter-4821',
+      version: 0,
+      prefix: '/_preview/quiet-otter-4821',
+      rest: '',
+    })
+    expect(readPreviewPath('/_preview/bad_name/')).toBeUndefined()
+  })
+
+  test('routes /_preview/<label>/ on workers.dev end-to-end and keeps PUSH_HOST subdomains', async () => {
+    const harness = createPushCloudflareHarness({
+      turnstileSecret: '1x0000000000000000000000000000000AA',
+    })
+    const fetcher = sandboxFetch(harness.env)
+    const hb = createClient(harness.env)
+    const ctx = { waitUntil: () => undefined } as unknown as ExecutionContext
+
+    const project = mapFrom({
+      'wrangler.toml': 'name = "counter-do"\nmain = "src/index.ts"\n',
+      'package.json': JSON.stringify({
+        scripts: { dev: 'wrangler dev' },
+        devDependencies: { wrangler: '4.169.0' },
+      }),
+      'src/index.ts': 'export class Counter {} // v1-banner\n',
+    })
+    const plan = await inferPushed(project)
+    const testPlan = {
+      ...plan,
+      install: 'mkdir -p node_modules && echo kept > node_modules/.kept',
+      start: 'node -e "process.stdin.resume()"',
+    }
+    const built = await firstPreview(
+      hb,
+      'quiet-otter-4821',
+      'commit-v1',
+      testPlan,
+      project,
+      DEFAULT_LIMITS,
+      allowedHosts(harness.env),
+      () => undefined,
+      async () => undefined,
+      fetcher,
+    )
+    const versionSnap = await snapshotOf(hb, built.sandbox)
+
+    const copies = new Map<string, Record<string, unknown>>()
+    const moments = new Map<string, Record<string, unknown>>()
+    const versionRecord = {
+      n: 1,
+      sandbox: built.sandbox,
+      origin: built.origin,
+      stopped: false,
+      snapshot: versionSnap,
+      commit: 'commit-v1',
+      run: { port: testPlan.port, environment: testPlan.environment },
+    }
+    const remoteStub = {
+      state: async () => ({ copies: Object.fromEntries(copies) }),
+      visit: async (_wanted: number, _limits: unknown, visitor?: string) => ({
+        version: versionRecord,
+        state: { copies: Object.fromEntries(copies) },
+        copy: visitor ? copies.get(visitor) : undefined,
+        extendS: 0,
+        copyExtendS: 0,
+      }),
+      claim: async (visitor: string) => ({
+        kind: copies.has(visitor) ? ('have' as const) : ('make' as const),
+      }),
+      made: async (visitor: string, copy?: Record<string, unknown>) => {
+        if (copy) copies.set(visitor, copy)
+      },
+      started: async () => undefined,
+      drop: async (visitor: string) => {
+        const dropped = copies.get(visitor) as { sandbox?: string } | undefined
+        copies.delete(visitor)
+        return { remove: dropped?.sandbox }
+      },
+      addMoment: async (m: Record<string, unknown>) => {
+        const id = '0123456789abcdef'
+        moments.set(id, m)
+        return { id, dropped: [] }
+      },
+      moment: async (id: string) => moments.get(id),
+    }
+    const gateStub = {
+      place: async () => ({ place: 'ok' as const, token: 'gate-tok-1' }),
+      placed: async () => undefined,
+    }
+    const baseContainerNs = harness.env.HERMITBOX_CONTAINER
+    if (!baseContainerNs) throw new Error('Expected HERMITBOX_CONTAINER')
+    const wrappedContainerNs = {
+      idFromName: (name: string) => baseContainerNs.idFromName(name),
+      get: (id: unknown) => {
+        const inner = baseContainerNs.get(id)
+        return {
+          fetch: (req: Request) => inner.fetch(req),
+          forwardPort: async (port: number, req: Request) => {
+            const target = new URL(req.url)
+            if (target.pathname === '/login-redirect') {
+              return new Response(null, {
+                status: StatusCodes.MOVED_TEMPORARILY,
+                headers: { location: '/dashboard?next=1' },
+              })
+            }
+            if (target.pathname === '/prefixed-redirect') {
+              return new Response(null, {
+                status: StatusCodes.MOVED_TEMPORARILY,
+                headers: {
+                  location: '/_preview/quiet-otter-4821-v1/done',
+                },
+              })
+            }
+            if (target.pathname === '/proto-redirect') {
+              return new Response(null, {
+                status: StatusCodes.MOVED_TEMPORARILY,
+                headers: { location: '//other.example/x' },
+              })
+            }
+            if (req.headers.get('x-test-html') === '1') {
+              return new Response('<html><body><main>hi</main></body></html>', {
+                status: StatusCodes.OK,
+                headers: { 'content-type': 'text/html; charset=utf-8' },
+              })
+            }
+            return inner.forwardPort(port, req)
+          },
+        }
+      },
+    }
+
+    const workerEnv = {
+      ...harness.env,
+      HERMITBOX_CONTAINER: wrappedContainerNs,
+      REMOTE: { idFromName: (n: string) => n, get: () => remoteStub },
+      GATE: { idFromName: (n: string) => n, get: () => gateStub },
+      ASSETS: {
+        fetch: async () => new Response('gone', { status: StatusCodes.OK }),
+      },
+      PUSH_CHECK_KEY: 'push-check-secret',
+      TURNSTILE_SITE_KEY: '1x00000000000000000000AA',
+    }
+    const workersOrigin = 'https://hermitbox-push-cf.alice.workers.dev'
+
+    const canonical = await pushCloudflareWorker.fetch(
+      new Request(`${workersOrigin}/_preview/quiet-otter-4821-v1?foo=bar`),
+      workerEnv,
+      ctx,
+    )
+    expect(canonical.status).toBe(StatusCodes.PERMANENT_REDIRECT)
+    expect(canonical.headers.get('location')).toBe(
+      `${workersOrigin}/_preview/quiet-otter-4821-v1/?foo=bar`,
+    )
+
+    const apiRes = await pushCloudflareWorker.fetch(
+      new Request(`${workersOrigin}/_preview/quiet-otter-4821-v1/count?step=2`),
+      workerEnv,
+      ctx,
+    )
+    expect(apiRes.status).toBe(StatusCodes.OK)
+    expect(await apiRes.json()).toMatchObject({
+      path: '/count',
+      query: '?step=2',
+    })
+
+    const rewritten = await pushCloudflareWorker.fetch(
+      new Request(
+        `${workersOrigin}/_preview/quiet-otter-4821-v1/login-redirect`,
+      ),
+      workerEnv,
+      ctx,
+    )
+    expect(rewritten.headers.get('location')).toBe(
+      '/_preview/quiet-otter-4821-v1/dashboard?next=1',
+    )
+
+    const alreadyPrefixed = await pushCloudflareWorker.fetch(
+      new Request(
+        `${workersOrigin}/_preview/quiet-otter-4821-v1/prefixed-redirect`,
+      ),
+      workerEnv,
+      ctx,
+    )
+    expect(alreadyPrefixed.headers.get('location')).toBe(
+      '/_preview/quiet-otter-4821-v1/done',
+    )
+
+    const protoRelative = await pushCloudflareWorker.fetch(
+      new Request(
+        `${workersOrigin}/_preview/quiet-otter-4821-v1/proto-redirect`,
+      ),
+      workerEnv,
+      ctx,
+    )
+    expect(protoRelative.headers.get('location')).toBe('//other.example/x')
+
+    const nav = await pushCloudflareWorker.fetch(
+      new Request(`${workersOrigin}/_preview/quiet-otter-4821-v1/`, {
+        headers: {
+          accept: 'text/html',
+          'sec-fetch-mode': 'navigate',
+          'x-test-html': '1',
+        },
+      }),
+      workerEnv,
+      ctx,
+    )
+    expect(nav.status).toBe(StatusCodes.OK)
+    const setCookie = nav.headers.get('set-cookie') ?? ''
+    expect(setCookie).toContain('Path=/_preview/quiet-otter-4821-v1;')
+    const visitorMatch = /hermitbox-copy=([0-9a-f]{32})/.exec(setCookie)
+    expect(visitorMatch?.[1]).toBeDefined()
+    const visitorCookieHeader = `hermitbox-copy=${visitorMatch?.[1]}`
+    const navHtml = await nav.text()
+    expect(navHtml).toContain(
+      'src="/_preview/quiet-otter-4821-v1/.hermitbox/check"',
+    )
+
+    const checkRes = await pushCloudflareWorker.fetch(
+      new Request(
+        `${workersOrigin}/_preview/quiet-otter-4821-v1/.hermitbox/check?moment=0123456789abcdef`,
+      ),
+      workerEnv,
+      ctx,
+    )
+    const checkHtml = await checkRes.text()
+    expect(checkHtml).toContain(
+      '"path":"/_preview/quiet-otter-4821-v1/.hermitbox/copy"',
+    )
+    expect(checkHtml).toContain('"root":"/_preview/quiet-otter-4821-v1/"')
+
+    const makeCopyRes = await pushCloudflareWorker.fetch(
+      new Request(
+        `${workersOrigin}/_preview/quiet-otter-4821-v1/.hermitbox/copy`,
+        {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            cookie: visitorCookieHeader,
+            'x-push-check': 'push-check-secret',
+          },
+          body: JSON.stringify({}),
+        },
+      ),
+      workerEnv,
+      ctx,
+    )
+    expect(await makeCopyRes.json()).toEqual({
+      ok: true,
+      to: '/_preview/quiet-otter-4821-v1/',
+    })
+
+    const momentRes = await pushCloudflareWorker.fetch(
+      new Request(
+        `${workersOrigin}/_preview/quiet-otter-4821-v1/.hermitbox/moment`,
+        { method: 'POST', headers: { cookie: visitorCookieHeader } },
+      ),
+      workerEnv,
+      ctx,
+    )
+    const momentHtml = await momentRes.text()
+    expect(momentHtml).toContain(
+      `${workersOrigin}/_preview/quiet-otter-4821/.hermitbox/moment/0123456789abcdef`,
+    )
+    expect(momentHtml).toContain('href="/_preview/quiet-otter-4821-v1/"')
+
+    const openMoment = await pushCloudflareWorker.fetch(
+      new Request(
+        `${workersOrigin}/_preview/quiet-otter-4821-v1/.hermitbox/moment/0123456789abcdef`,
+      ),
+      workerEnv,
+      ctx,
+    )
+    expect(openMoment.status).toBe(StatusCodes.SEE_OTHER)
+    expect(openMoment.headers.get('location')).toBe(
+      '/_preview/quiet-otter-4821-v1/',
+    )
+    expect(openMoment.headers.getSetCookie().join('; ')).toContain(
+      'Path=/_preview/quiet-otter-4821-v1;',
+    )
+
+    const startOver = await pushCloudflareWorker.fetch(
+      new Request(
+        `${workersOrigin}/_preview/quiet-otter-4821-v1/.hermitbox/start-over`,
+        { method: 'POST', headers: { cookie: visitorCookieHeader } },
+      ),
+      workerEnv,
+      ctx,
+    )
+    expect(startOver.status).toBe(StatusCodes.SEE_OTHER)
+    expect(startOver.headers.get('location')).toBe(
+      '/_preview/quiet-otter-4821-v1/',
+    )
+
+    const customEnv = { ...workerEnv, PUSH_HOST: 'push.example.com' }
+    const subNav = await pushCloudflareWorker.fetch(
+      new Request('https://quiet-otter-4821-v1.push.example.com/', {
+        headers: {
+          accept: 'text/html',
+          'sec-fetch-mode': 'navigate',
+          'x-test-html': '1',
+        },
+      }),
+      customEnv,
+      ctx,
+    )
+    expect(subNav.headers.get('set-cookie')).toContain('Path=/;')
+    const subRedir = await pushCloudflareWorker.fetch(
+      new Request(
+        'https://quiet-otter-4821-v1.push.example.com/login-redirect',
+      ),
+      customEnv,
+      ctx,
+    )
+    expect(subRedir.headers.get('location')).toBe('/dashboard?next=1')
   })
 })

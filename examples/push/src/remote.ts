@@ -28,6 +28,8 @@ export type Version = {
   origin: string
   commit: string
   stack: string
+  /** The image its sandbox was first made from; a fork keeps it. */
+  image?: string
   /** From the push arriving to the preview answering. */
   ms: number
   at: number
@@ -38,6 +40,9 @@ export type Version = {
    * going quiet (its files kept, its memory freed). */
   usedAt?: number
   stopped?: boolean
+  /** When a visit last gave its sandbox more time, so a burst of requests
+   * asks Hermitbox once. */
+  extendedAt?: number
 }
 
 export type State = {
@@ -50,9 +55,6 @@ export type State = {
   /** When a push started building, while one is. */
   busy?: number
   versions: Version[]
-  /** When a visit last gave the sandbox more time, so a burst of requests
-   * asks Hermitbox once. */
-  extendedAt?: number
   /** The refs Artifacts holds for this remote, as pushes left them. */
   refs?: Record<string, string>
   /** Each visitor's own copy, by the visitor's cookie. */
@@ -231,14 +233,13 @@ export class Remote extends DurableObject<RemoteEnv> {
     const state = await this.#read()
     if (!state) throw new Error('No such remote')
     const n = (state.versions.at(-1)?.n ?? 0) + 1
-    state.versions.push({ ...version, n, usedAt: now })
+    state.versions.push({ ...version, n, usedAt: now, extendedAt: now })
     state.previewIdleS = limits.idleS
     const dropped = state.versions.splice(
       0,
       Math.max(0, state.versions.length - limits.versions),
     )
     state.expiresAt = this.#until(state, limits, now)
-    state.extendedAt = now
     await this.#write(state)
     return { n, dropped }
   }
@@ -252,7 +253,10 @@ export class Remote extends DurableObject<RemoteEnv> {
       ? state.versions.find((each) => each.n === n)
       : state.versions.at(-1)
     if (!version) return { state }
-    const extend = !state.extendedAt || state.extendedAt < now - EXTEND_EVERY_MS
+    // Each version's sandbox has its own lifetime, so each is extended on
+    // its own visits; the remote's end moves with any of them.
+    const extend =
+      !version.extendedAt || version.extendedAt < now - EXTEND_EVERY_MS
     let changed = extend
     // A visit to the shared preview keeps it from going quiet.
     if (!visitor && (version.usedAt ?? 0) < now - TOUCH_EVERY_MS) {
@@ -261,7 +265,7 @@ export class Remote extends DurableObject<RemoteEnv> {
       changed = true
     }
     if (extend) {
-      state.extendedAt = now
+      version.extendedAt = now
       state.expiresAt = this.#until(state, limits, now)
     }
     const copy = visitor ? state.copies?.[visitor] : undefined

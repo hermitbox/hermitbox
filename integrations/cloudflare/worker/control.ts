@@ -20,6 +20,7 @@ import { StatusCodes } from 'http-status-codes'
 import {
   CloudflareContainerBackend,
   type CloudflareContainerHost,
+  withBackendErrors,
 } from '../src/backend.ts'
 import { CLOUDFLARE_MANAGED_IMAGE } from '../src/capabilities.ts'
 import {
@@ -278,7 +279,7 @@ export class HermitboxControl extends DurableObject<
         this.containerStub('__images__').configuredInstanceType(),
       instance: (id) => {
         const stub = this.containerStub(id)
-        return {
+        return withBackendErrors({
           readRecord: () => stub.readRecord(),
           startWithGeneration: (generation, config) =>
             stub.startWithGeneration(id, generation, config),
@@ -310,7 +311,7 @@ export class HermitboxControl extends DurableObject<
           snapshot: (sandboxId) => stub.snapshotData(sandboxId),
           restore: (_sandboxId, snapshotId, generation) =>
             stub.restoreData(snapshotId, generation),
-        }
+        })
       },
       deleteSnapshot: async (snapshotId) => {
         const bucket = this.env.SNAPSHOTS

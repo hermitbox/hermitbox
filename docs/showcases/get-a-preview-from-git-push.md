@@ -102,13 +102,15 @@ The Cloudflare preset runs `HermitboxControl` and `HermitboxContainer` inside th
    bun run deploy:cloudflare
    ```
 
-   To bind your own hostname instead of `workers.dev`, add `routes` (`<host>` and `*.<host>`) and `PUSH_HOST` in `wrangler.cloudflare.jsonc`, plus an advanced edge certificate covering `*.<host>`.
+   Because `.workers.dev` has no wildcard subdomains, deploys on `.workers.dev` automatically serve each preview under `https://<worker>.workers.dev/_preview/<name>-v<n>/`. To use wildcard subdomain previews (`https://<name>-v<n>.<host>`), bind your own hostname with `routes` (`<host>` and `*.<host>`) plus `PUSH_HOST` in `wrangler.cloudflare.jsonc` and an advanced edge certificate covering `*.<host>`.
 
 3. Push a repository to it:
 
    ```sh
    git push https://<worker-host>/my-app main
    ```
+
+   To remove the deploy later without leaving the Container application billing, delete the Worker (`bunx wrangler delete --config wrangler.cloudflare.jsonc`), remove its container app (`bunx wrangler containers list`, then `bunx wrangler containers delete <id>`), and remove the R2 bucket (`hermitbox-push-snapshots`).
 
 ### Option B: Linux host (`wrangler.toml`)
 

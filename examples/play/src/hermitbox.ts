@@ -15,6 +15,7 @@ import type {
   SandboxView,
   SnapshotView,
 } from 'hermitbox'
+import { SDK_DEFAULTS } from '../../../sdk/typescript/src/generated/defaults.ts'
 import { entrypoint, environment } from './command.ts'
 
 export type { MakeRequest, SandboxView, SnapshotView }
@@ -49,9 +50,14 @@ export type ExecOutcome = {
   truncated: boolean
 }
 
-/** Reads `exec`'s NDJSON events (the API's `ExecEvent`) into what the command printed and how
- * it ended. An `error` event is thrown. */
-export function readExec(text: string): ExecOutcome {
+/** The most of each stream a run keeps: the API's own capture of a command's output. A command
+ * that prints without end (`yes`) would otherwise fill the Worker's memory before it timed out. */
+export const OUTPUT_LIMIT = SDK_DEFAULTS.captureBytes
+
+/** Takes `exec`'s NDJSON events (the API's `ExecEvent`) one line at a time into what the command
+ * printed, at most `limit` characters of each stream, and how it ended. Output past the limit is
+ * dropped and marked truncated. An `error` event is thrown. */
+function collector(limit: number) {
   const outcome: ExecOutcome = {
     stdout: '',
     stderr: '',
@@ -59,18 +65,49 @@ export function readExec(text: string): ExecOutcome {
     timedOut: false,
     truncated: false,
   }
-  for (const line of text.split('\n')) {
-    if (!line.trim()) continue
+  const take = (line: string) => {
+    if (!line.trim()) return
     const event = JSON.parse(line) as ExecEvent
     if (event.type === 'stdout' || event.type === 'stderr') {
-      outcome[event.type] += event.data
-      outcome.truncated ||= event.truncated
+      const room = Math.max(0, limit - outcome[event.type].length)
+      outcome[event.type] += event.data.slice(0, room)
+      outcome.truncated ||= event.truncated || event.data.length > room
     } else if (event.type === 'exit') {
       outcome.code = event.code
       outcome.timedOut = event.timedOut
     } else if (event.type === 'error')
       throw new HermitboxFailure(0, event.error.code, event.error.message)
   }
+  return { outcome, take }
+}
+
+/** Reads `exec`'s NDJSON events, all in `text`, into an outcome (`collector`). */
+export function readExec(text: string, limit = OUTPUT_LIMIT): ExecOutcome {
+  const { outcome, take } = collector(limit)
+  for (const line of text.split('\n')) take(line)
+  return outcome
+}
+
+/** Reads `exec`'s NDJSON events as they arrive (`collector`): only the output kept and the line
+ * being read are held, and the rest of the stream is read through to its exit. */
+export async function readExecStream(
+  body: ReadableStream<Uint8Array> | null,
+  limit = OUTPUT_LIMIT,
+): Promise<ExecOutcome> {
+  const { outcome, take } = collector(limit)
+  if (!body) return outcome
+  const reader = body.getReader()
+  const decoder = new TextDecoder()
+  let pending = ''
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    pending += decoder.decode(value, { stream: true })
+    const lines = pending.split('\n')
+    pending = lines.pop() ?? ''
+    for (const line of lines) take(line)
+  }
+  take(pending + decoder.decode())
   return outcome
 }
 
@@ -214,7 +251,7 @@ export class HermitboxApi {
         },
       )
       if (response.ok) {
-        const value = readExec(await response.text())
+        const value = await readExecStream(response.body)
         return { value, ms: Date.now() - started }
       }
       const failure = ((await response.json().catch(() => null)) ?? {}) as {

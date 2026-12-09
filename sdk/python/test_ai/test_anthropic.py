@@ -19,7 +19,7 @@ class Messages(unittest.IsolatedAsyncioTestCase):
         def control(request):
             if request.url.path == "/v1/sandboxes/box":
                 return httpx.Response(200, json={
-                    "id":"box", "project":"demo", "state":"sleeping", "isolation":"process",
+                    "id":"box", "project":"demo", "state":"sleeping", "isolation":"process", "network":"internet",
                     "node":None, "epoch":None, "endpoints":[], "usage":None, "issues":[],
                     "createdAt":"", "updatedAt":"", "expiresAt":None,
                 })

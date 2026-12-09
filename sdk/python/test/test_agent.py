@@ -14,7 +14,7 @@ from hermitbox.generated.defaults import SDK_DEFAULTS
 class Peer:
     def __init__(self): self.calls, self.data, self.state = [], b'', 'running'
     @property
-    def view(self): return dict(id='one',project='default',state=self.state,isolation='container',node=None,epoch=1,endpoints=[],usage=None,issues=[],createdAt='',updatedAt='',expiresAt=None,agent={'url':'http://agent.test'},files=True)
+    def view(self): return dict(id='one',project='default',state=self.state,isolation='container',network='internet',node=None,epoch=1,endpoints=[],usage=None,issues=[],createdAt='',updatedAt='',expiresAt=None,agent={'url':'http://agent.test'},files=True)
     def handle(self, request):
         self.calls.append((request.url.host, request.url.path, request.headers.get('authorization'), request.headers.get('idempotency-key')))
         path = request.url.path

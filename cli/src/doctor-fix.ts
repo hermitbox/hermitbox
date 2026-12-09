@@ -43,11 +43,12 @@ export function fixesFor(
       command: ['loginctl', 'enable-linger', user],
       root: false,
     })
-  const kvm = ['kvm', 'kvm-device'].filter(off)
-  // Without the device, no group gives access to it: the host has no virtualisation to share.
-  if (kvm.length && exists('/dev/kvm'))
+  // Only an account that can't open the device gains anything from the group: with the device
+  // open to it, kvm is off for another reason (an architecture, a guest that didn't run), which
+  // no group changes. Without the device, the host has no virtualisation to share.
+  if (off('kvm-device') && exists('/dev/kvm'))
     fixes.push({
-      names: kvm,
+      names: ['kvm', 'kvm-device'].filter(off),
       title: 'Giving you access to /dev/kvm',
       done: 'Gave you access to /dev/kvm',
       command: ['usermod', '--append', '--groups', 'kvm', user],

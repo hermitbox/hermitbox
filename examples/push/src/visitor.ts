@@ -89,15 +89,15 @@ export function readMoment(request: Request) {
 }
 
 /** The cookie a moment's link sets for ten minutes, or clears with 0. */
-export function momentCookie(moment: string, maxAgeS: number) {
-  return `${MOMENT_COOKIE}=${moment}; Path=/; Max-Age=${maxAgeS}; HttpOnly; Secure; SameSite=Lax`
+export function momentCookie(moment: string, maxAgeS: number, path = '/') {
+  return `${MOMENT_COOKIE}=${moment}; Path=${path}; Max-Age=${maxAgeS}; HttpOnly; Secure; SameSite=Lax`
 }
 
 export const newVisitor = () => crypto.randomUUID().replaceAll('-', '')
 
-/** The cookie that keeps a visitor's copy theirs, on this host only. */
-export function visitorCookie(visitor: string, maxAgeS: number) {
-  return `${COOKIE}=${visitor}; Path=/; Max-Age=${maxAgeS}; HttpOnly; Secure; SameSite=Lax`
+/** The cookie that keeps a visitor's copy theirs. */
+export function visitorCookie(visitor: string, maxAgeS: number, path = '/') {
+  return `${COOKIE}=${visitor}; Path=${path}; Max-Age=${maxAgeS}; HttpOnly; Secure; SameSite=Lax`
 }
 
 /** A browser opening a page, the one kind of request that makes a copy: a
@@ -232,13 +232,13 @@ export function barText(bar: Bar) {
 }
 
 /** The bar, as HTML for the end of a page's body. */
-export function barHtml(bar: Bar) {
+export function barHtml(bar: Bar, prefix = '') {
   const buttons =
     bar.kind === 'own'
-      ? form(MOMENT_PATH, 'Pass on this moment') +
-        form(START_OVER_PATH, 'Start over')
+      ? form(`${prefix}${MOMENT_PATH}`, 'Pass on this moment') +
+        form(`${prefix}${START_OVER_PATH}`, 'Start over')
       : ''
-  const check = bar.kind === 'pending' ? pendingCheck(bar) : ''
+  const check = bar.kind === 'pending' ? pendingCheck(bar, prefix) : ''
   return `<div id="hermitbox-bar" style="${STYLE}"><span id="hermitbox-say" style="flex:1 1 20em">${escapeHtml(barText(bar))}</span>${buttons}${check}</div>`
 }
 
@@ -248,15 +248,17 @@ const scriptValue = (value: unknown) =>
   JSON.stringify(value).replaceAll('<', '\\u003c')
 
 /** The check's own page, with the moment it asks for when there is one. */
-export const checkPath = (moment?: string) =>
-  moment ? `${CHECK_PATH}?moment=${encodeURIComponent(moment)}` : CHECK_PATH
+export const checkPath = (moment?: string, prefix = '') => {
+  const base = `${prefix}${CHECK_PATH}`
+  return moment ? `${base}?moment=${encodeURIComponent(moment)}` : base
+}
 
 /** What a pending bar adds: the person check in a frame of the Worker's
  * own page, so the app's own Content-Security-Policy and scripts don't
  * touch it, and a link to the same page in case the app's policy refuses
  * the frame. */
-function pendingCheck(bar: Extract<Bar, { kind: 'pending' }>) {
-  const src = escapeHtml(checkPath(bar.moment))
+function pendingCheck(bar: Extract<Bar, { kind: 'pending' }>, prefix = '') {
+  const src = escapeHtml(checkPath(bar.moment, prefix))
   return `<iframe src="${src}" title="Person check" style="border:0;width:300px;height:65px;background:transparent"></iframe><a href="${src}" style="color:#9cf">open it here</a>`
 }
 
@@ -265,8 +267,13 @@ function pendingCheck(bar: Extract<Bar, { kind: 'pending' }>) {
  * then the visitor's page (the frame's parent, or this page) opens it. A
  * request without JavaScript never gets a copy, which keeps link previewers
  * and crawlers out of the copies. */
-export function checkPage(siteKey: string, moment?: string) {
-  const options = scriptValue({ siteKey, moment, path: COPY_PATH })
+export function checkPage(siteKey: string, moment?: string, prefix = '') {
+  const options = scriptValue({
+    siteKey,
+    moment,
+    path: `${prefix}${COPY_PATH}`,
+    root: prefix ? `${prefix}/` : '/',
+  })
   return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Your own copy</title>
 <body style="margin:0;overflow:hidden;font:13px/1.4 system-ui,sans-serif;color:#eee;background:transparent">
 <div id="check"></div><span id="say"></span>
@@ -287,7 +294,7 @@ function hermitboxCopy() {
           if (!a.ok) return (say.textContent = a.text)
           // The page the bar is on is this frame's parent, which may
           // itself be framed by another site.
-          if (parent === self) location.replace(a.to || '/')
+          if (parent === self) location.replace(a.to || o.root)
           else if (a.to) parent.location.replace(a.to)
           else parent.location.reload()
         })
@@ -299,12 +306,12 @@ function hermitboxCopy() {
 }
 
 /** The page a "pass on this moment" answers with: the link to hand on. */
-export function momentPage(link: string) {
+export function momentPage(link: string, back = '/') {
   const safe = escapeHtml(link)
   return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pass on this moment</title>
 <body style="font:16px/1.5 system-ui,sans-serif;max-width:40em;margin:3em auto;padding:0 16px">
 <h1 style="font-size:1.3em">Your copy, as it is now, is saved</h1>
 <p>Anyone who opens this link gets their own copy of it, data included. What they change stays theirs, and yours stays yours.</p>
 <p><input readonly value="${safe}" style="width:100%;font:inherit;padding:6px" onclick="this.select()"></p>
-<p><a href="/">Back to your copy</a></p>`
+<p><a href="${escapeHtml(back)}">Back to your copy</a></p>`
 }

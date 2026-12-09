@@ -214,10 +214,10 @@ await box.wake()
 | `gvisor` | Images, under gVisor | Docker with gVisor's `runsc` |
 | `vm` | amd64 images with their own kernel | x86_64 with KVM |
 
-Ask for a tier and you get it, or a refusal that names it and the tiers the host offers;
-`hermitbox doctor` on the host says what would turn each one on. Process and container sandboxes
-share the host's kernel; for a kernel of its own, ask for `vm`. See the
-[tier comparison](docs/reference/tiers.md) and [VM requirements](docs/guides/virtual-machines.md).
+Ask for a tier and you get it, or a refusal that names it, the tiers the host offers, why it is
+off and what would turn it on. Process and container sandboxes share the host's kernel; for a
+kernel of its own, ask for `vm`. See the [tier comparison](docs/reference/tiers.md) and
+[VM requirements](docs/guides/virtual-machines.md).
 
 A container needs Docker or Podman on the host, or a server install:
 

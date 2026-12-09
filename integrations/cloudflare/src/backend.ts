@@ -87,6 +87,42 @@ export type CloudflareContainerHost = {
   deleteSnapshot?(snapshotId: string): Promise<boolean>
 }
 
+const BACKEND_ERROR_NAME = new ContainerBackendError('backend_failed', '').name
+
+/**
+ * The `ContainerBackendError` a Durable Object threw, as its RPC delivers it:
+ * workerd keeps an error's name and own properties across RPC
+ * (`enhanced_error_serialization`) but not its class. Anything else is
+ * answered unchanged.
+ */
+export function backendErrorFromRpc(error: unknown): unknown {
+  if (error instanceof ContainerBackendError) return error
+  if (!(error instanceof Error) || error.name !== BACKEND_ERROR_NAME) {
+    return error
+  }
+  const { code, missing, remediation } = error as Partial<ContainerBackendError>
+  if (typeof code !== 'string') return error
+  return new ContainerBackendError(code, error.message, missing, remediation)
+}
+
+/** `runtime` with each call's RPC error turned back into its backend error. */
+export function withBackendErrors(
+  runtime: CloudflareInstanceRuntime,
+): CloudflareInstanceRuntime {
+  return Object.fromEntries(
+    Object.entries(runtime).map(([name, call]) => [
+      name,
+      async (...args: unknown[]) => {
+        try {
+          return await (call as (...a: unknown[]) => Promise<unknown>)(...args)
+        } catch (error) {
+          throw backendErrorFromRpc(error)
+        }
+      },
+    ]),
+  ) as CloudflareInstanceRuntime
+}
+
 export class CloudflareContainerBackend implements ContainerBackend {
   readonly capabilities = CLOUDFLARE_CAPABILITIES
 

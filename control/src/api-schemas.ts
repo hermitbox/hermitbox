@@ -23,6 +23,9 @@ export const sandboxMetricsSchema = z.fromJSONSchema(
 export const networkSchema = z.fromJSONSchema(
   nodeSchemas.NetworkMode as Parameters<typeof z.fromJSONSchema>[0],
 ) as z.ZodType<NonNullable<WorkloadSpec['network']>>
+/** The network a sandbox has when its request named none: the node protocol's default. */
+export const DEFAULT_NETWORK = nodeSchemas.WorkloadSpec.properties.network
+  .default as NonNullable<WorkloadSpec['network']>
 export const resources = z.fromJSONSchema(
   nodeSchemas.Resources as Parameters<typeof z.fromJSONSchema>[0],
 ) as z.ZodType<WorkloadSpec['resources']>
@@ -108,11 +111,7 @@ export const makeSchema = z
       .nonnegative()
       .max(nodeSchemas.WorkloadSpec.properties.sparePorts.maximum)
       .optional(),
-    network: networkSchema.default(
-      nodeSchemas.WorkloadSpec.properties.network.default as NonNullable<
-        WorkloadSpec['network']
-      >,
-    ),
+    network: networkSchema.default(DEFAULT_NETWORK),
     env: map.default({}),
     secrets: map.default({}),
     ttl: z.number().positive().optional(),
@@ -229,6 +228,7 @@ export const sandboxSchema = z.object({
     })
     .optional(),
   isolation: z.enum(ISOLATIONS),
+  network: networkSchema,
   files: z.boolean().optional(),
   agent: z.object({ url: z.string() }).optional(),
   id: z.string(),

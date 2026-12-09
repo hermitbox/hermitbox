@@ -96,19 +96,26 @@ export function installProfiles(
   }
   return profiles
 }
+/** Takes the PATH block out of each profile `up` wrote it into: `removed` are the files `up` made
+ * that held nothing else, now deleted, and `edited` the ones that keep the rest of their lines. */
 export function removeProfiles(paths: LocalPaths, profiles: ProfileRecord[]) {
   if (!profiles.every((profile) => validProfile(profile, paths.home)))
     throw new Error('Invalid managed shell profile path')
   const removed: string[] = []
+  const edited: string[] = []
   for (const profile of profiles) {
     ownedPath(profile.path, paths.home)
     const saved = read(profile.path)
     if (saved.created) continue
     if (!saved.text.includes(BLOCK)) continue
     const text = saved.text.replace(BLOCK, '')
-    if (profile.created && !text) unlinkSync(profile.path)
-    else createPrivateFile(profile.path, text, true, saved.mode)
-    removed.push(profile.path)
+    if (profile.created && !text) {
+      unlinkSync(profile.path)
+      removed.push(profile.path)
+    } else {
+      createPrivateFile(profile.path, text, true, saved.mode)
+      edited.push(profile.path)
+    }
   }
-  return removed
+  return { removed, edited }
 }

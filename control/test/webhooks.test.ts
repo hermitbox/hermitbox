@@ -6,7 +6,7 @@ import { createHmac } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { StatusCodes } from 'http-status-codes'
 import { SECOND_MS } from '../src/durations.ts'
-import { one } from '../src/sql.ts'
+import { event, one } from '../src/sql.ts'
 import { deliver, publicAddress } from '../src/webhook-target.ts'
 import { Webhooks } from '../src/webhooks.ts'
 import { publicContext } from './public-context.ts'
@@ -133,6 +133,47 @@ test('created and deleted deliveries sign sanitized bytes and retry into dead le
       )?.count,
     ).toBe(2)
     expect(await hooks.delete('default', hook.id)).toEqual({ existed: true })
+  } finally {
+    server.stop(true)
+    await c.close()
+  }
+})
+
+test('one tick works through a backlog for a failing endpoint, not eight', async () => {
+  const c = await publicContext()
+  let hits = 0
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch: () => {
+      hits++
+      return new Response(null, { status: StatusCodes.METHOD_NOT_ALLOWED })
+    },
+  })
+  const hooks = new Webhooks(c.db, 'operator-seal-key-for-owned-test', [
+    '127.0.0.1',
+  ])
+  try {
+    await hooks.create('default', {
+      url: server.url.toString(),
+      kinds: ['created'],
+    })
+    const response = await c.request('/sandboxes', 'POST', {
+      image: 'alpine:3.22',
+    })
+    const box = (await response.json()) as { id: string }
+    const backlog = 30
+    for (let i = 1; i < backlog; i++)
+      await event(c.db, 'sandbox.created', { workload: box.id })
+    await hooks.tick()
+    expect(hits).toBe(backlog)
+    const waiting = await one<{ due: number; failed: number }>(
+      c.db,
+      sql`SELECT count(*) FILTER (WHERE next_at<=now())::int AS due,
+        count(*) FILTER (WHERE last_error='http_405')::int AS failed
+        FROM webhook_deliveries WHERE lease_until IS NULL`,
+    )
+    expect(waiting).toEqual({ due: 0, failed: backlog })
   } finally {
     server.stop(true)
     await c.close()

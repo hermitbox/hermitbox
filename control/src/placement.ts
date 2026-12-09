@@ -19,6 +19,7 @@ import {
   nodeIsolations,
 } from './isolation.ts'
 import type { RuntimeSpec } from './runtime-model.ts'
+import type { TierOff } from './wire.ts'
 
 type Policy = 'balanced' | 'binpack' | 'spread'
 export type Lifecycle = 'active' | 'draining' | 'lost' | 'retired'
@@ -60,6 +61,8 @@ export interface NodeView {
   /** Two hosts have beaten with this node's identity: nothing new goes there. */
   quarantined: boolean
   features: readonly string[]
+  /** Each tier the node doesn't serve, as it last reported: why, and what would turn it on. */
+  tiersOff?: Readonly<Record<string, TierOff>>
   /** As the node last reported it. */
   capacity: {
     allocatableMemoryMb: number
@@ -156,7 +159,10 @@ function refusal(
   // The tier first: a node without it has none of its guarantees, and naming those hides why.
   const tiers = nodeIsolations(node.features)
   if (!tiers.includes(request.isolation ?? 'container'))
-    return ['isolation', tierRefusal(request.isolation ?? 'container', tiers)]
+    return [
+      'isolation',
+      tierRefusal(request.isolation ?? 'container', tiers, node.tiersOff),
+    ]
   const guarantees = missingOn(node, request)
   if (guarantees.length)
     return ['guarantees', `lacks required guarantees: ${guarantees.join(', ')}`]
@@ -217,10 +223,19 @@ function refusal(
 }
 
 /** What a node without the requested tier announces instead: the tiers it offers. */
-function tierRefusal(tier: Isolation, offered: readonly Isolation[]): string {
-  return offered.length
+/** What a node says to a tier it doesn't serve: what it offers, and why the tier is off. */
+export function tierRefusal(
+  tier: Isolation,
+  offered: readonly Isolation[],
+  off: NodeView['tiersOff'],
+): string {
+  const offers = offered.length
     ? `offers ${offered.join(', ')}, not ${tier}`
     : `offers no tier, not ${tier}`
+  const why = off?.[tier]
+  if (!why) return offers
+  const reason = why.reason.replace(/\.$/, '')
+  return `${offers}. The ${tier} tier is off: ${reason}. ${why.action}`
 }
 
 /** The guarantees `request` needs that `node`'s tier for it doesn't announce. */

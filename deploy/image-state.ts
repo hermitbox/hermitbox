@@ -36,6 +36,34 @@ import { createPrivateFile } from './private-file.ts'
 export { createPrivateFile } from './private-file.ts'
 
 export const IMAGE_NODE_CONFIG = 'hermitboxd.toml'
+/** The `[capacity]` section of the node configuration each start writes again: the reserves it
+ * measured, where the tier has them, and the free-disk floor a person set in the file it replaces,
+ * which `hermitbox doctor` tells them to lower, so the next start doesn't undo it. */
+export function capacitySection(
+  previous: string | undefined,
+  reserved?: { memoryMb: number; cpuMillis: number },
+) {
+  let floor: unknown
+  try {
+    floor = (
+      Bun.TOML.parse(previous ?? '') as {
+        capacity?: { min_free_disk_mb?: unknown }
+      }
+    ).capacity?.min_free_disk_mb
+  } catch {}
+  const lines = [
+    ...(reserved
+      ? [
+          `reserved_memory_mb = ${reserved.memoryMb}`,
+          `reserved_cpu_millis = ${reserved.cpuMillis}`,
+        ]
+      : []),
+    ...(Number.isSafeInteger(floor) && (floor as number) >= 0
+      ? [`min_free_disk_mb = ${floor}`]
+      : []),
+  ]
+  return lines.length ? ['[capacity]', ...lines].join('\n') : ''
+}
 // Tini 0.19.0's -p option accepts a signal name, as its --help documents.
 export const PARENT_DEATH_SIGNAL = 'SIGTERM' satisfies NodeJS.Signals
 function serviceIds() {

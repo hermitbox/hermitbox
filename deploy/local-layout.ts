@@ -8,7 +8,9 @@ import { join } from 'node:path'
  * distribution default (src/config/wasm.rs). */
 export const DEFAULT_AGENTOS = '/usr/local/lib/hermitbox/agentos'
 
-const IMAGE_PORTS = {
+/** The image's and the server preset's loopback listeners; a user or container install picks free
+ * ports at each start instead. */
+export const IMAGE_PORTS = {
   fleet: 8443,
   operator: 8081,
   control: 8082,

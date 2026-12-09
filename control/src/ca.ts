@@ -14,7 +14,7 @@
  */
 
 // @peculiar/x509 needs a Reflect polyfill loaded before it, and since 2.0 leaves the choice to us.
-import 'reflect-metadata'
+import './reflect-polyfill.ts'
 import { createHash, X509Certificate as NodeX509, webcrypto } from 'node:crypto'
 import * as x509 from '@peculiar/x509'
 import { DAY_MS, MINUTE_MS } from './durations.ts'

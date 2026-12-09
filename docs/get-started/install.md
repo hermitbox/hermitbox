@@ -84,8 +84,9 @@ whether the managed service supports [process memory and CPU limits](../referenc
   [nightly channel](./nightly.md).
 - `hermitbox down` stops the service and its retained compute, and keeps data.
 - `hermitbox down --purge` also removes the managed bundle, configuration, state, cache,
-  bootstrap, CLI shortcut, exact `PATH` block and user unit. It prints the removed paths. It
-  reverses linger only when this installation enabled it. Save backups before purging.
+  bootstrap, CLI shortcut, exact `PATH` block and user unit. It prints the removed paths, and
+  under `edited` the shell profiles it only took its `PATH` block out of. It reverses linger only
+  when this installation enabled it. Save backups before purging.
 
 ## Server with root
 
@@ -144,7 +145,7 @@ or firewall coverage, so for image workloads use the server preset on the engine
 ## Platform that runs images
 
 ```sh
-docker run -p 8080:8080 -v hermitbox:/var/lib/hermitbox ghcr.io/hermitbox/hermitbox:0.3.4
+docker run -p 8080:8080 -v hermitbox:/var/lib/hermitbox ghcr.io/hermitbox/hermitbox:0.3.5
 ```
 
 The release image runs the same supervisor. The first key appears once in its log. Keep the named

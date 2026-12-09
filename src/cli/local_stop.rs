@@ -92,7 +92,7 @@ async fn owned_compute(
     config: &Config,
     runtime: &dyn ContainerRuntime,
     records: Vec<crate::store::WorkloadRecord>,
-    unavailable: &BTreeMap<&'static str, String>,
+    unavailable: &BTreeMap<&'static str, crate::capability::Capability>,
 ) -> anyhow::Result<Vec<(String, crate::protocol::StopSpec)>> {
     // Validate the complete set before any mutation. A reused name is never authority.
     let mut owned = Vec::new();
@@ -103,7 +103,7 @@ async fn owned_compute(
             "{tier} tier is unavailable; state was kept and no compute was stopped{}",
             unavailable
                 .get(tier)
-                .map(|reason| format!(": {reason}"))
+                .map(|off| format!(": {}", off.evidence))
                 .unwrap_or_default()
         );
         runtime.bind(&record.container_name, record.container_id.as_deref(), tier)?;

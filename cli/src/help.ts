@@ -41,8 +41,8 @@ const publicEnvironment: [string, string[]] = [
 const operatorEnvironment: [string, string[]] = [
   'Environment',
   [
-    'HERMITBOX_OPERATOR_TOKEN  The operator token (required)',
-    "HERMITBOX_OPERATOR_API  The operator API (default: this host's)",
+    "HERMITBOX_OPERATOR_TOKEN  The operator token (default: your running hermitbox up's; otherwise required)",
+    "HERMITBOX_OPERATOR_API  The operator API (default: your running hermitbox up's, else this host's)",
   ],
 ]
 const durations =

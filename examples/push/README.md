@@ -45,7 +45,8 @@ git push ──▶ Worker ──▶ Artifacts (the repository)
   writes the files, installs and starts the app. Its entrypoint waits until `/data/.push/built`
   holds this push's commit, then runs `/data/.push/start.sh`. A later push snapshots the last
   preview and forks it with the new commit in its environment, so `node_modules` and `.venv` come
-  with it. Sandboxes reach package registries only.
+  with it; a commit that now runs in another image gets a fresh sandbox instead. Sandboxes reach
+  package registries only.
 - **The address** (`src/worker.ts`, `src/proxy.ts`). A preview host sends each request to the
   visitor's copy or its version's sandbox. A preview, like a copy, is stopped by the remote's alarm
   after five minutes without a request (files kept, memory freed) and started on the next request
@@ -72,13 +73,22 @@ You need [Bun](https://bun.sh) and a Cloudflare Workers Paid account (for Artifa
 
 Every preview and visitor copy runs inside a `HermitboxContainer` Durable Object using [Cloudflare Containers](https://developers.cloudflare.com/containers/) and an R2 `SNAPSHOTS` bucket (`wrangler.cloudflare.jsonc` and `Dockerfile`, leaving `wrangler.toml` for the Linux host). `/data` (the app, `node_modules`, `.venv`, and local SQLite state) is archived to R2 when a container stops or sleeps and restored on the next start or wake, while Node, Wrangler, and Python come baked into `Dockerfile` (other languages are refused unless added there).
 
+On the default `.workers.dev` hostname (which has no wildcard subdomains), each preview runs under `https://<worker>.workers.dev/_preview/<name>-v<n>/` (and `/_preview/<name>/` for newest) with path-scoped visitor copy cookies. To use subdomain previews (`https://<name>-v<n>.<host>`), add wildcard `routes` and set `PUSH_HOST` in `wrangler.cloudflare.jsonc`.
+
 ```sh
 bun install
 bunx wrangler secret put TURNSTILE_SECRET --config wrangler.cloudflare.jsonc
 bun run deploy:cloudflare
 ```
 
-Use `bun run dev:cloudflare` for local development with `.dev.vars` (`TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET` test keys only; no `HERMITBOX_API_URL` required).
+Use `bun run dev:cloudflare` for local development with `.dev.vars` (`TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET` test keys only; no `HERMITBOX_API_URL` required). To remove a deployed Preset 1 worker and stop its Container application from billing:
+
+```sh
+bunx wrangler delete --config wrangler.cloudflare.jsonc
+bunx wrangler containers list
+bunx wrangler containers delete <container-app-id>
+bunx wrangler r2 bucket delete hermitbox-push-snapshots
+```
 
 ### Preset 2: Linux host (`wrangler.toml`, used by `push.hermitbox.dev`)
 

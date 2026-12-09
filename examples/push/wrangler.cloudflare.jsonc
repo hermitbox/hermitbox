@@ -5,6 +5,13 @@
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
+  // On `.workers.dev`, previews serve at `https://<worker>.workers.dev/_preview/<name>-v<n>/`.
+  // For subdomain previews (`https://<name>-v<n>.<host>`), set `"workers_dev": false`,
+  // configure custom-domain wildcard routes, and set `"PUSH_HOST": "<host>"` in `vars`:
+  // "routes": [
+  //   { "pattern": "push.example.com", "custom_domain": true },
+  //   { "pattern": "*.push.example.com/*", "zone_name": "example.com" }
+  // ],
   "rules": [
     {
       "type": "Text",
@@ -78,6 +85,7 @@
     }
   ],
   "vars": {
+    // Set "PUSH_HOST": "push.example.com" when using the custom-domain wildcard routes above.
     "HERMITBOX_PROJECT": "push",
     "HERMITBOX_SCHEDULING_POLICY": "durable_object",
     "TURNSTILE_SITE_KEY": "1x00000000000000000000AA"

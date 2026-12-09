@@ -84,9 +84,14 @@ export async function forward(
   ctx: ExecutionContext,
   origin: string,
   sandbox: string,
+  mountPrefix = '',
 ) {
   const url = new URL(request.url)
-  const upstream = upstreamUrl(origin, url.pathname, url.search)
+  const upstreamPath =
+    mountPrefix && url.pathname.startsWith(mountPrefix)
+      ? url.pathname.slice(mountPrefix.length) || '/'
+      : url.pathname
+  const upstream = upstreamUrl(origin, upstreamPath, url.search)
   const headers = new Headers(request.headers)
   for (const name of DROPPED) headers.delete(name)
   const fetcher = sandboxFetch(env)
@@ -119,6 +124,21 @@ export async function forward(
     await scheduler.wait(WAKE_POLL_MS)
     if (deleted) return undefined
     answer = await send()
+  }
+  const loc = mountPrefix ? answer.headers.get('location') : null
+  if (
+    loc?.startsWith('/') &&
+    !loc.startsWith('//') &&
+    loc !== mountPrefix &&
+    !loc.startsWith(`${mountPrefix}/`)
+  ) {
+    const rewrittenHeaders = new Headers(answer.headers)
+    rewrittenHeaders.set('location', `${mountPrefix}${loc}`)
+    return new Response(answer.body, {
+      status: answer.status,
+      statusText: answer.statusText,
+      headers: rewrittenHeaders,
+    })
   }
   return answer
 }
