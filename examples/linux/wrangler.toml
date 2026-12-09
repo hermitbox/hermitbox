@@ -22,6 +22,9 @@ run_worker_first = ["/api/*"]
 [vars]
 HERMITBOX_API_URL = "https://2-31-211-159.sslip.io"
 TURNSTILE_SITE_KEY = "0x4AAAAAAGhqXpGgNhVgppqX"
+# The host holds about 11 awake units and play, agent and mcp hold up to 9 of them; an awake
+# machine here is one unit.
+LINUX_RUNNING = "2"
 
 [[durable_objects.bindings]]
 name = "SESSIONS"

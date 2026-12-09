@@ -1,0 +1,6 @@
+# Copy to .dev.vars for `wrangler dev`: Turnstile's test keys, which always pass, and the Hermitbox
+# the agents' sandboxes run on (its API address and a project key).
+TURNSTILE_SITE_KEY="1x00000000000000000000AA"
+TURNSTILE_SECRET="1x0000000000000000000000000000000AA"
+HERMITBOX_API_URL="https://hermitbox.example.com"
+HERMITBOX_API_KEY="hermitbox_..."
