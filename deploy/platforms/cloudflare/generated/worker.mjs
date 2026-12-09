@@ -192,14 +192,8 @@ import {
 } from "@cloudflare/sandbox";
 import { StatusCodes as StatusCodes2 } from "http-status-codes";
 
-// sdk/typescript/dist/backend.js
+// sdk/typescript/src/backend.ts
 var ContainerBackendError = class extends Error {
-  static {
-    __name(this, "ContainerBackendError");
-  }
-  code;
-  missing;
-  remediation;
   constructor(code, message, missing, remediation) {
     super(message);
     this.code = code;
@@ -207,42 +201,76 @@ var ContainerBackendError = class extends Error {
     this.remediation = remediation;
     this.name = "ContainerBackendError";
   }
+  code;
+  missing;
+  remediation;
+  static {
+    __name(this, "ContainerBackendError");
+  }
 };
 var IPV4_OR_CIDR = /^(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2})?$/;
 var IPV6_LITERAL = /^\[?[0-9a-fA-F:]+:[0-9a-fA-F:]*(?:\/\d{1,3})?\]?$/;
 function isIpOrCidr(entry) {
   const trimmed = entry.trim();
-  if (!trimmed)
-    return false;
-  if (trimmed.includes("/"))
-    return true;
+  if (!trimmed) return false;
+  if (trimmed.includes("/")) return true;
   return IPV4_OR_CIDR.test(trimmed) || IPV6_LITERAL.test(trimmed);
 }
 __name(isIpOrCidr, "isIpOrCidr");
 function assertBackendSupports(capabilities, spec) {
   const tier = spec.isolation ?? capabilities.isolations[0];
   if (!tier || !capabilities.isolations.includes(tier)) {
-    throw new ContainerBackendError("unsupported_isolation", `Backend ${capabilities.engine} does not provide ${spec.isolation ?? "requested"} isolation (supports: ${capabilities.isolations.join(", ")})`, spec.isolation, `Use one of the supported tiers (${capabilities.isolations.join(", ")}) or place this sandbox on a host that announces ${spec.isolation ?? "that"} isolation.`);
+    throw new ContainerBackendError(
+      "unsupported_isolation",
+      `Backend ${capabilities.engine} does not provide ${spec.isolation ?? "requested"} isolation (supports: ${capabilities.isolations.join(", ")})`,
+      spec.isolation,
+      `Use one of the supported tiers (${capabilities.isolations.join(", ")}) or place this sandbox on a host that announces ${spec.isolation ?? "that"} isolation.`
+    );
   }
   for (const guarantee of spec.requiredGuarantees ?? []) {
     if (capabilities.guarantees[guarantee] !== true) {
-      throw new ContainerBackendError("unsupported_guarantee", `Backend ${capabilities.engine} cannot enforce required guarantee ${guarantee}`, guarantee, `Remove ${guarantee} from require or target a Hermitbox node that announces ${guarantee}.`);
+      throw new ContainerBackendError(
+        "unsupported_guarantee",
+        `Backend ${capabilities.engine} cannot enforce required guarantee ${guarantee}`,
+        guarantee,
+        `Remove ${guarantee} from require or target a Hermitbox node that announces ${guarantee}.`
+      );
     }
   }
   if (spec.localBinds?.length && !capabilities.localBinds) {
-    throw new ContainerBackendError("unsupported_capability", `Backend ${capabilities.engine} does not support host bind mounts`, "local-binds", "Copy or stream files into the sandbox workspace instead of binding local host paths.");
+    throw new ContainerBackendError(
+      "unsupported_capability",
+      `Backend ${capabilities.engine} does not support host bind mounts`,
+      "local-binds",
+      "Copy or stream files into the sandbox workspace instead of binding local host paths."
+    );
   }
   for (const tool of spec.requiredTools ?? []) {
     if (!capabilities.tools.includes(tool)) {
-      throw new ContainerBackendError("unsupported_capability", `Backend ${capabilities.engine} does not provide required tool ${tool}`, tool, `Run on a Hermitbox Linux host that provides ${tool} if this workload requires it.`);
+      throw new ContainerBackendError(
+        "unsupported_capability",
+        `Backend ${capabilities.engine} does not provide required tool ${tool}`,
+        tool,
+        `Run on a Hermitbox Linux host that provides ${tool} if this workload requires it.`
+      );
     }
   }
   if (spec.network === "none" && capabilities.egress === "none") {
-    throw new ContainerBackendError("unsupported_egress", `Backend ${capabilities.engine} cannot disable outbound network access`, "network:none");
+    throw new ContainerBackendError(
+      "unsupported_egress",
+      `Backend ${capabilities.engine} cannot disable outbound network access`,
+      "network:none"
+    );
   }
-  const hasEgressRules = Boolean(spec.egress?.allow !== void 0 || spec.egress?.deny?.length);
+  const hasEgressRules = Boolean(
+    spec.egress?.allow !== void 0 || spec.egress?.deny?.length
+  );
   if (hasEgressRules && capabilities.egress === "none") {
-    throw new ContainerBackendError("unsupported_egress", `Backend ${capabilities.engine} does not enforce outbound egress policies`, "egress");
+    throw new ContainerBackendError(
+      "unsupported_egress",
+      `Backend ${capabilities.engine} does not enforce outbound egress policies`,
+      "egress"
+    );
   }
   if (hasEgressRules && capabilities.egress === "hostname-proxy") {
     for (const rule of [
@@ -250,12 +278,21 @@ function assertBackendSupports(capabilities, spec) {
       ...spec.egress?.deny ?? []
     ]) {
       if (isIpOrCidr(rule)) {
-        throw new ContainerBackendError("unsupported_egress", `Backend ${capabilities.engine} enforces egress by hostname proxy only and cannot match IP or CIDR rule ${rule}`, rule, "Replace IP/CIDR rules with hostnames or run on a Linux host with cgroup/bridge firewall support.");
+        throw new ContainerBackendError(
+          "unsupported_egress",
+          `Backend ${capabilities.engine} enforces egress by hostname proxy only and cannot match IP or CIDR rule ${rule}`,
+          rule,
+          "Replace IP/CIDR rules with hostnames or run on a Linux host with cgroup/bridge firewall support."
+        );
       }
     }
   }
   if (spec.snapshotId && capabilities.snapshots === "none") {
-    throw new ContainerBackendError("unsupported_capability", `Backend ${capabilities.engine} does not support snapshots`, "snapshots");
+    throw new ContainerBackendError(
+      "unsupported_capability",
+      `Backend ${capabilities.engine} does not support snapshots`,
+      "snapshots"
+    );
   }
 }
 __name(assertBackendSupports, "assertBackendSupports");
