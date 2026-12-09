@@ -246,7 +246,17 @@ export class Database extends DurableObject<DatabaseEnv> {
       const full = await this.#room()
       if (full) return full
       const started = Date.now()
-      await found.box.wake()
+      try {
+        await found.box.wake()
+      } catch (error) {
+        // The host's own memory is shared with other demos, so it can be
+        // full while this demo is under its cap.
+        return {
+          refused: true,
+          status: StatusCodes.SERVICE_UNAVAILABLE,
+          reason: `The demo's server couldn't wake ${meta.name} right now (${error instanceof Error ? error.message : String(error)}). Its data is kept; try again in a minute.`,
+        }
+      }
       wokeMs = Date.now() - started
     }
     const answer = await query(found.box, text)

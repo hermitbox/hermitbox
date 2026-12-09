@@ -137,6 +137,8 @@ async function post(path, body) {
     body: JSON.stringify(body ?? {}),
   })
   const json = await answer.json().catch(() => ({}))
+  if (!answer.ok && typeof json.error !== 'string')
+    json.error = `The demo's server didn't answer (${answer.status}). Try again in a minute.`
   return { ok: answer.ok, status: answer.status, json }
 }
 
