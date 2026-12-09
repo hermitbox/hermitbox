@@ -134,7 +134,13 @@ export async function serve(
 export async function unserve(box: Sandbox, port: number) {
   const started = Date.now()
   try {
-    await box.run(forgetCommand(port))
+    const stopped = await box.run(forgetCommand(port))
+    if (stopped.code !== 0)
+      throw new HermitboxFailure(
+        StatusCodes.CONFLICT,
+        'not_stopped',
+        `The server on port ${port} did not stop; try hermitbox stop ${port} again`,
+      )
     await box.unexpose(port).catch((error: unknown) => {
       if (
         !(error instanceof HermitboxError) ||

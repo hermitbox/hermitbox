@@ -139,9 +139,16 @@ export function startCommand(port: number) {
   return `${stopLine(port)}; exec setsid -w sh ${RUNNER} ${port}`
 }
 
-/** Stops one port's server, every process it started with it. */
+/** Stops one port's server, every process it started with it: TERM to its process group, KILL
+ * after two seconds, and an exit of 1 if the group is still there. Written for dash, the image's
+ * `sh`, whose `kill` takes no `--`. */
 export function stopLine(port: number) {
-  return `pid=$(cat ${RUN}/${port}.pid 2>/dev/null) && kill -TERM -- -"$pid" 2>/dev/null; rm -f ${RUN}/${port}.pid`
+  const group = '-"$pid"'
+  return [
+    `pid=$(cat ${RUN}/${port}.pid 2>/dev/null)`,
+    `if [ -n "$pid" ]; then kill -TERM ${group} 2>/dev/null; i=0; while kill -0 ${group} 2>/dev/null && [ $i -lt 20 ]; do sleep 0.1; i=$((i + 1)); done; kill -KILL ${group} 2>/dev/null; sleep 0.1; ! kill -0 ${group} 2>/dev/null || exit 1; fi`,
+    `rm -f ${RUN}/${port}.pid`,
+  ].join('; ')
 }
 
 /** Stops one port's server and forgets its command and log. */

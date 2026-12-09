@@ -9,9 +9,10 @@ import {
   rmSync,
 } from 'node:fs'
 import { get } from 'node:https'
+import { connect } from 'node:net'
 import { dirname, join } from 'node:path'
 import { StatusCodes } from 'http-status-codes'
-import { SECOND_MS } from '../../control/src/durations.ts'
+import { MINUTE_MS, SECOND_MS } from '../../control/src/durations.ts'
 import { TLS_FRONT_PORT } from '../../control/src/edge-headers.ts'
 import { API_TLS_UNIT } from '../../control/src/managed-api.ts'
 import caddy from '../../deploy/caddy.json'
@@ -26,6 +27,14 @@ import {
 } from './up-acme-config.ts'
 import { writeChanged } from './up-files.ts'
 import type { InstallCommand } from './up-host.ts'
+
+/** CertMagic's first two waits between tries for a certificate (`retryIntervals` in its async.go,
+ * v0.25.6, which Caddy v2.11.9 pins; Caddy's log shows each as `retrying_in`). */
+const CERTMAGIC_RETRY_MS = [MINUTE_MS, 2 * MINUTE_MS]
+/** How long the installer waits for HTTPS: through a failed first try and two retries, with a
+ * minute for the last one to finish. */
+export const API_TLS_WAIT_MS =
+  CERTMAGIC_RETRY_MS.reduce((sum, wait) => sum + wait) + MINUTE_MS
 
 const hash = (data: Uint8Array) =>
   new Bun.CryptoHasher('sha512').update(data).digest('hex')
@@ -148,6 +157,20 @@ WantedBy=multi-user.target
     0o644,
   )
   return binaryChanged || trustChanged || configChanged || unitChanged
+}
+
+/** Whether the edge's TLS front accepts a connection on this host, as the ACME server reaches it. */
+export function edgeTlsFront() {
+  return new Promise<boolean>((resolve) => {
+    const socket = connect({ host: '127.0.0.1', port: TLS_FRONT_PORT })
+    socket.setTimeout(2 * SECOND_MS, () => socket.destroy())
+    socket.once('connect', () => {
+      socket.destroy()
+      resolve(true)
+    })
+    socket.once('close', () => resolve(false))
+    socket.once('error', () => resolve(false))
+  })
 }
 
 export function apiTlsReady(domain: string, ca?: string) {

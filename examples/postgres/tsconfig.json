@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "target": "es2023",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "lib": ["es2023", "esnext.disposable", "dom"],
+    "types": ["@cloudflare/workers-types", "bun"]
+  },
+  "include": ["src", "test", "scripts", "../../cli/src/assets.d.ts"]
+}

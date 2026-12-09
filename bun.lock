@@ -212,6 +212,19 @@
         "hermitbox": "workspace:*",
       },
     },
+    "examples/postgres": {
+      "name": "hermitbox-example-postgres",
+      "dependencies": {
+        "http-status-codes": "2.3.0",
+      },
+      "devDependencies": {
+        "@cloudflare/workers-types": "5.20261127.1",
+        "@types/bun": "1.4.5",
+        "hermitbox": "workspace:*",
+        "typescript": "6.0.3",
+        "wrangler": "4.169.0",
+      },
+    },
     "examples/push": {
       "name": "hermitbox-example-push",
       "dependencies": {
@@ -1211,6 +1224,8 @@
     "hermitbox-example-mcp": ["hermitbox-example-mcp@workspace:examples/mcp"],
 
     "hermitbox-example-play": ["hermitbox-example-play@workspace:examples/play"],
+
+    "hermitbox-example-postgres": ["hermitbox-example-postgres@workspace:examples/postgres"],
 
     "hermitbox-example-push": ["hermitbox-example-push@workspace:examples/push"],
 

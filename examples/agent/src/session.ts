@@ -17,6 +17,7 @@
 
 import { DurableObject } from 'cloudflare:workers'
 import { generateText, type ModelMessage, stepCountIs } from 'ai'
+import type { Sandbox } from 'hermitbox'
 import { StatusCodes } from 'http-status-codes'
 import { createWorkersAI } from 'workers-ai-provider'
 import { SECOND_MS } from '../../../control/src/durations.ts'
@@ -25,6 +26,7 @@ import {
   client,
   dataBytes,
   find,
+  full,
   type HermitboxEnv,
   make,
   wake,
@@ -93,8 +95,29 @@ export interface Status {
 }
 
 function show(value: unknown): string {
-  const text = typeof value === 'string' ? value : JSON.stringify(value)
+  return typeof value === 'string' ? cut(value) : JSON.stringify(shown(value))
+}
+
+function cut(text: string) {
   return text.length > SHOWN ? `${text.slice(0, SHOWN)}…` : text
+}
+
+/** `value` with each string in it cut, so its JSON stays whole for the page;
+ * a cut field brings the length it had, as `<field>Chars`. */
+function shown(value: unknown): unknown {
+  if (typeof value === 'string') return cut(value)
+  if (Array.isArray(value)) return value.map(shown)
+  if (!value || typeof value !== 'object') return value
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([key, item]) =>
+      typeof item === 'string' && item.length > SHOWN
+        ? [
+            [key, cut(item)],
+            [`${key}Chars`, item.length],
+          ]
+        : [[key, shown(item)]],
+    ),
+  )
 }
 
 /** The AI binding with every call cut after `limits.modelCallMs`. */
@@ -159,7 +182,12 @@ export class AgentSession extends DurableObject<SessionEnv> {
     if (await this.#meta()) throw new Error('this agent exists')
     const ttlS = Math.ceil((made.maxAt - Date.now()) / SECOND_MS)
     const started = Date.now()
-    const box = await make(this.#hb(), made.id, ttlS)
+    // The Worker gets the error's words alone, so a full host is said here.
+    const box = await make(this.#hb(), made.id, ttlS).catch((error) => {
+      throw full(error)
+        ? new Error('the host running the computers is full right now')
+        : error
+    })
     const ms = Date.now() - started
     await this.#save({
       ...made,
@@ -266,6 +294,17 @@ export class AgentSession extends DurableObject<SessionEnv> {
     })
   }
 
+  /** Ends the agent, saying why, when its files pass `limits.dataBytes` or
+   * can't be counted (`dataBytes`). */
+  async #overfull(box: Sandbox, end: (message: string) => Promise<void>) {
+    if ((await dataBytes(box)) <= limits.dataBytes) return false
+    await end(
+      `This agent's files passed ${limits.dataBytes / 1024 / 1024} MB, the most an agent keeps, or could not be counted, so it and its computer were deleted. Reload for a new one.`,
+    )
+    await this.remove()
+    return true
+  }
+
   async #turn(text: string) {
     let meta = (await this.#meta()) as Meta
     const gate = this.env.GATE.get(this.env.GATE.idFromName('gate'))
@@ -282,6 +321,7 @@ export class AgentSession extends DurableObject<SessionEnv> {
     await this.#save(meta)
     let steps = 0
     let tokens = 0
+    let box: Sandbox | undefined
     try {
       const hb = this.#hb()
       const found = await find(hb, meta.sandbox)
@@ -302,7 +342,7 @@ export class AgentSession extends DurableObject<SessionEnv> {
       // is the visitor's to send again.
       meta = { ...meta, turns: meta.turns + 1 }
       await this.#save(meta)
-      const box = found.box
+      box = found.box
       const history = await this.#history()
       history.push({ role: 'user', content: text })
       const tools = agentTools(box, {
@@ -337,18 +377,17 @@ export class AgentSession extends DurableObject<SessionEnv> {
       await this.#remember([...history, ...result.response.messages])
       const latest = (await this.#meta()) as Meta
       await this.#save({ ...latest, servers: meta.servers })
-      if ((await dataBytes(box)) > limits.dataBytes) {
-        await end(
-          `This agent's files passed ${limits.dataBytes / 1024 / 1024} MB, the most an agent keeps, so it and its computer were deleted. Reload for a new one.`,
-        )
-        return this.remove()
-      }
+      if (await this.#overfull(box, end)) return
       await end()
     } catch (error) {
+      // An answer that failed may have written as much as one that didn't.
+      if (box && (await this.#overfull(box, end))) return
       const why =
         error instanceof DOMException && error.name === 'TimeoutError'
           ? `This answer took over ${limits.turnMs / SECOND_MS} s and was stopped. Send the message again.`
-          : `The answer failed: ${String(clip(String(error)))}`
+          : full(error)
+            ? 'The host running the computers is full right now. Send your message again in a minute.'
+            : `The answer failed: ${String(clip(String(error)))}`
       await end(why)
     } finally {
       await gate.settle(reserved.id, limits.stepsPerTurn - steps, tokens)

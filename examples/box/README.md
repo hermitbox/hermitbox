@@ -17,6 +17,7 @@ still installed after a sleep. A `hermitbox` command talks to the page:
 
 ```
 hermitbox serve PORT COMMAND    run COMMAND and give PORT a URL; kept across sleeps
+hermitbox serve PORT 'A && B'   one quoted argument runs as a shell line
 hermitbox serve PORT            give PORT a URL now, for something you run yourself
 hermitbox ports                 the ports you serve and their URLs
 hermitbox stop PORT             stop serving PORT
