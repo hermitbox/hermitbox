@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
   <title>hermitbox · build</title>
-  <meta name="description" content="Type what you want; a coding agent builds it in a Hermitbox sandbox with a live preview, and every request is a snapshot you can go back to or fork.">
+  <meta name="description" content="Type what you want and a coding agent builds it in a Hermitbox sandbox. Every request is a snapshot you can go back to or fork.">
   <meta property="og:title" content="hermitbox · build">
   <meta property="og:description" content="A coding agent builds your app in a Hermitbox sandbox. Every request is a snapshot: back v2, fork v2.">
   <meta property="og:type" content="website">
@@ -23,7 +23,7 @@
 <body>
   <div class="door" id="door">
     <section class="first" aria-label="build">
-      <h1 class="one">Say what to build. An agent builds it in a sandbox while you watch.</h1>
+      <h1 class="one">Say what to build and watch an agent build it.</h1>
       <p class="two">9 s from your sentence to a live preview.</p>
       <button type="button" class="go" id="go">build it</button>
       <p class="or">or in your terminal, on any Linux:</p>
@@ -38,7 +38,7 @@
     <section class="how" id="how" aria-label="how it works">
       <h2>how it works</h2>
       <p>The button makes a Hermitbox sandbox on one server we run, from a React app template with its own Postgres database. An agent in the sandbox builds what you ask for, and the right half of the screen shows the app as it changes.</p>
-      <p>Each request ends in a snapshot. Type <b>versions</b> to list them, <b>back v1</b> to restore v1 into a fresh sandbox, or <b>fork v1</b> to start a second app from it beside the first. After <b>sleep</b> and <b>wake</b>, the app's files and database are as you left them.</p>
+      <p>Each request ends in a snapshot, and <b>versions</b> lists them. <b>back v1</b> restores v1 into a fresh sandbox, and <b>fork v1</b> starts a second app from it beside the first. After <b>sleep</b> and <b>wake</b>, the app's files and database are as you left them.</p>
       <p>Without a key, a scripted agent does the building. To use Claude or Codex, type <b>key</b> followed by your Anthropic or OpenAI key. The key stays in that browser tab and goes to the sandbox with each request; we don't store or log it.</p>
       <p>The sandbox can reach the npm registry and the two model APIs and nothing else. Type <b>isolation</b> to try the host, its neighbours and the cloud's metadata service from inside; each attempt is blocked.</p>
       <p>The terminal lines install Hermitbox on your own Linux as an ordinary user, without root, and start Claude Code in a sandbox there. Type <b>help</b> in the console to see every command.</p>

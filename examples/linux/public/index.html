@@ -10,12 +10,12 @@
     <title>hermitbox · rewind and fork a Linux machine</title>
     <meta
       name="description"
-      content="Your own Linux machine with a timeline beside its terminal: snapshot it, rewind it, fork it in two, and close the tab; the next key wakes it."
+      content="Your own Linux machine you can snapshot, rewind and fork, with a timeline beside its terminal."
     />
     <meta property="og:title" content="Rewind and fork a Linux machine" />
     <meta
       property="og:description"
-      content="Snapshot a Linux machine, break it, rewind it. Fork it and watch the two go their own ways. It sleeps when you leave and wakes on your next key."
+      content="A Linux machine you can break and rewind, or fork in two. It sleeps when you leave and wakes on your next key."
     />
     <meta property="og:image" content="https://linux.hermitbox.dev/og.png" />
     <meta property="og:url" content="https://linux.hermitbox.dev/" />
@@ -60,9 +60,8 @@
       <div class="door">
         <h1 class="one">A Linux machine you can rewind.</h1>
         <p class="two">
-          Snapshot it, break something, rewind. Fork it and the two copies go
-          their own ways. Close the tab and it sleeps; your next key wakes it
-          in <span id="wake-time">about 2 s</span>.
+          Close the tab and it sleeps; your next key wakes it in
+          <span id="wake-time">about 2 s</span>.
         </p>
         <button type="button" class="go" id="start">start my machine</button>
         <p class="or">or in your terminal, on any Linux:</p>
@@ -80,25 +79,22 @@
       <section id="how" class="how" hidden>
         <p class="hi">How it works</p>
         <p>
-          The button makes a Linux machine for you on a server we run: a
-          Hermitbox sandbox, with its terminal in this page and its timeline
-          beside it.
+          The button makes a Hermitbox sandbox on a server we run, with its
+          terminal in this page and its timeline beside it.
         </p>
         <p>
           <span class="hi">snapshot</span> saves the machine's files.
-          <span class="hi">rewind</span> puts a new machine in its place, made
-          from that snapshot, with the files as they were then.
-          <span class="hi">fork</span> makes a second machine from a snapshot,
-          beside the first; what you do in one never reaches the other.
-          <span class="hi">sleep</span> stops it and keeps its files, and your
-          next key wakes it. It also sleeps by itself a minute after you close
-          the tab. Each step shows how long Hermitbox took.
+          <span class="hi">rewind</span> replaces the machine with a new one
+          made from that snapshot. <span class="hi">fork</span> makes a second
+          machine from a snapshot; what you do in one never reaches the other.
+          <span class="hi">sleep</span> stops it with its files kept, and your
+          next key wakes it. It also sleeps a minute after you close the tab.
         </p>
         <p>
           On your own machine, after the three lines above:
-          <span class="hi">hermitbox sandbox snapshot &lt;id&gt;</span>,
+          <span class="hi">hermitbox sandbox snapshot &lt;id&gt;</span>, then
           <span class="hi">hermitbox sandbox fork &lt;snapshot-id&gt;</span>
-          and <span class="hi">hermitbox sandbox sleep &lt;id&gt;</span>.
+          or <span class="hi">hermitbox sandbox sleep &lt;id&gt;</span>.
         </p>
         <p id="how-limits" class="dim"></p>
         <p>

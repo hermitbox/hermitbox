@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>hermitbox · agent</title>
-<meta name="description" content="Your own AI agent with its own Linux computer. It runs commands, writes files and gives you a link to anything it serves. The computer sleeps between messages and wakes with its files.">
+<meta name="description" content="Your own AI agent with its own Linux computer, which sleeps between messages and wakes with its files.">
 <meta name="theme-color" content="#0a0a0a">
 <link rel="stylesheet" href="/console.css">
 <style>
@@ -76,7 +76,7 @@
   <div id="first" hidden>
     <div class="door">
       <h1 class="one">Your own AI agent, with its own computer.</h1>
-      <p class="two">Ask it for something and it does the work on its own Linux computer: it runs commands, writes files, starts a web server and gives you the link. The computer sleeps between messages and wakes with its files.</p>
+      <p class="two">Ask it for something and it does the work on its own Linux computer.</p>
       <button type="button" class="go" id="get">get my agent</button>
       <p class="or">or in your terminal, on any Linux:</p>
       <div class="cli">
@@ -89,8 +89,8 @@
     </div>
     <section id="how" hidden>
       <p class="hi">How it works</p>
-      <p>Your agent's computer is a sandbox on a Hermitbox server: Debian with Python, 512 MB of memory and no internet. The agent is GLM 4.7 Flash on Cloudflare Workers AI, and it uses the computer through Hermitbox's SDK: its tools run commands, read and write files, and start servers.</p>
-      <p>When the agent starts a server, Hermitbox gives its port a public URL once it answers. About a minute after its last command or visit, Hermitbox puts the computer to sleep: nothing runs, the files stay. Your next message, or a visit to one of its links, wakes it, and the page shows how long that took. Close the tab and come back to the same address, and your agent is still here.</p>
+      <p>Your agent's computer is a Debian sandbox with Python on a Hermitbox server, with 512 MB of memory and no internet. The agent is GLM 4.7 Flash on Cloudflare Workers AI, working through Hermitbox's SDK.</p>
+      <p>When the agent starts a server, its port gets a public URL. About a minute after the last command or visit, the computer sleeps with its files kept. Your next message or a visit to one of its links wakes it, and the page shows how long that took.</p>
       <p class="dim">The same with Hermitbox and the AI SDK, on a Linux machine you own:</p>
 <pre>import { Hermitbox } from 'hermitbox'
 import { hermitboxTools } from 'hermitbox/ai'
