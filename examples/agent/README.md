@@ -34,7 +34,8 @@ browser ──HTTPS/WebSocket──▶ Cloudflare Worker ──▶ one Durable O
 - **The tools** (`src/tools.ts`) are the SDK's own file tools (`hermitboxTools` from
   `hermitbox/ai`: read, write, list) and two of this example's: `sandbox_shell` runs a command in
   `/data` for at most 30 s, and `sandbox_serve` starts a server and gives its port a URL with the
-  SDK's `process.expose(port)`, which waits until the server answers. A sleeping sandbox's processes
+  SDK's `process.expose(port)`, which waits until the server answers; when the server's root is a
+  folder listing, the URL it returns is the page the listing leads to. A sleeping sandbox's processes
   stop, so `sandbox_serve` writes each server down under `/data/.agent/services`, and the sandbox's
   entrypoint starts them again on every wake: a link the agent gave works after a sleep, and the
   host's edge wakes the sandbox for it.
