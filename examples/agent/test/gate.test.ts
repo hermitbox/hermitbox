@@ -4,15 +4,19 @@ import { DAY_MS } from '../../../control/src/durations.ts'
 import { limits } from '../src/limits.ts'
 import { memorySql } from './sql.ts'
 
+// One `bun test` run shares this mock with every test file after it, so it
+// carries each export they import (integrations/cloudflare's WorkerEntrypoint).
+class Base {
+  ctx: unknown
+  env: unknown
+  constructor(ctx: unknown, env: unknown) {
+    this.ctx = ctx
+    this.env = env
+  }
+}
 mock.module('cloudflare:workers', () => ({
-  DurableObject: class {
-    ctx: unknown
-    env: unknown
-    constructor(ctx: unknown, env: unknown) {
-      this.ctx = ctx
-      this.env = env
-    }
-  },
+  DurableObject: Base,
+  WorkerEntrypoint: Base,
 }))
 const { Gate } = await import('../src/gate.ts')
 
