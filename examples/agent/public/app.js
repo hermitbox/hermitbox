@@ -80,6 +80,24 @@ function add(tag, className, text) {
   return el
 }
 
+/** The agent's answer, with the URLs of its own servers as links. */
+function said(text) {
+  const own = (status.servers ?? []).map((server) => server.url)
+  const box = $('log')
+  const stuck = box.scrollHeight - box.scrollTop - box.clientHeight < 60
+  const el = add('div', 'say')
+  let at = 0
+  for (const match of text.matchAll(/https:\/\/[^\s<>()`*"']+/g)) {
+    const url = match[0].replace(/[.,;:!?]+$/, '')
+    if (!own.some((root) => url === root || url.startsWith(`${root}/`)))
+      continue
+    el.append(text.slice(at, match.index), link(url))
+    at = match.index + url.length
+  }
+  el.append(text.slice(at))
+  if (stuck) box.scrollTop = box.scrollHeight
+}
+
 function part(className, text) {
   return Object.assign(document.createElement('span'), {
     className,
@@ -290,7 +308,7 @@ function draw(m, live) {
       break
     }
     case 'text':
-      add('div', 'say', m.text.trim())
+      said(m.text.trim())
       break
     case 'done':
       if (live) {

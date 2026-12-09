@@ -20,8 +20,16 @@ import { generateText, type ModelMessage, stepCountIs } from 'ai'
 import { StatusCodes } from 'http-status-codes'
 import { createWorkersAI } from 'workers-ai-provider'
 import { SECOND_MS } from '../../../control/src/durations.ts'
-import { awake, client, dataBytes, find, make, wake } from './computer.ts'
-import type { Env } from './env.ts'
+import {
+  awake,
+  client,
+  dataBytes,
+  find,
+  type HermitboxEnv,
+  make,
+  wake,
+} from './computer.ts'
+import type { Gate } from './gate.ts'
 import { trimmed } from './history.ts'
 import { bounds, limits, RENEW_STEP_MS } from './limits.ts'
 import { agentTools, clip } from './tools.ts'
@@ -118,8 +126,15 @@ function bounded(ai: Ai): Ai {
   })
 }
 
-export class AgentSession extends DurableObject<Env> {
-  constructor(ctx: DurableObjectState, env: Env) {
+/** The Worker's bindings an agent uses (`env.ts` has them all). */
+export type SessionEnv = HermitboxEnv & {
+  GATE: DurableObjectNamespace<Gate>
+  AI: Ai
+  AGENT_AWAKE?: string
+}
+
+export class AgentSession extends DurableObject<SessionEnv> {
+  constructor(ctx: DurableObjectState, env: SessionEnv) {
     super(ctx, env)
     ctx.storage.sql.exec(
       'CREATE TABLE IF NOT EXISTS log (n INTEGER PRIMARY KEY, event TEXT NOT NULL)',
