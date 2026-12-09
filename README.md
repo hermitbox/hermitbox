@@ -133,7 +133,7 @@ async fn main() -> hermitbox::Result<()> {
   (`hb.sandbox({ template: 'desktop' })`).
 - **Dev environment from any repo:** point it at a Git repository and get a box with its stack
   ready (`hermitbox template from <repo>`).
-- **Previews:** publish a port and get a URL for it (`box.expose(port)`).
+- **Previews:** start a server and get its URL once it answers (`process.expose(port)`).
 - **Code you didn't write:** a pull request, a customer's script, an agent's output, isolated up to
   a VM with its own kernel (`--isolation vm`).
 
@@ -163,8 +163,9 @@ console.log(notes) // remember this
 ### <img src=".github/assets/crab-preview.png" width="48" alt=""> Open a port
 
 ```ts
-// Publish port 3000 and get a URL for it.
-const url = await box.expose(3000)
+// Start a server and get its URL once it answers.
+const server = await box.spawn('python3 -m http.server 3000')
+const url = await server.expose(3000)
 ```
 
 ### <img src=".github/assets/crab-snapshot.png" width="48" alt=""> Snapshot and fork

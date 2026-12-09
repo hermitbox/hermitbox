@@ -95,6 +95,10 @@ class AsyncProcess:
     async def wait_for_port(self,port,*,mode='tcp',path='/',status=200,timeout=SDK_DEFAULTS['runTimeoutSeconds']):
         from .duration import seconds
         return await self._agent.request_v2(self.path('/ready'),'POST',{'kind':'port','port':port,'mode':mode,'path':path,'status':status,'timeout':seconds(timeout)})
+    async def expose(self,port,*,mode='tcp',path='/',status=200,timeout=SDK_DEFAULTS['runTimeoutSeconds']):
+        """Wait until this process listens on port, then give the port a URL and return it. Fails with process_exited as soon as the process exits first."""
+        await self.wait_for_port(port,mode=mode,path=path,status=status,timeout=timeout)
+        return await self._agent.expose(port)
     async def wait_for_log(self,pattern,timeout=SDK_DEFAULTS['runTimeoutSeconds']):
         from .duration import seconds
         return await self._agent.request_v2(self.path('/ready'),'POST',{'kind':'log','pattern':pattern,'timeout':seconds(timeout)})

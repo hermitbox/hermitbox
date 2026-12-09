@@ -45,6 +45,7 @@ println!("{:?} {}", result.code, result.stdout);
 | [`box.stream(command)`](#stream-its-output) | Runs a command and gives you its output as it comes |
 | [`box.spawn(command)`](#start-a-process) | Starts a process and returns at once |
 | [`process.waitForPort(port)`](#wait-until-it-is-ready) | Waits until the process listens on a port |
+| [`process.expose(port)`](ports.md#give-a-server-a-url) | Waits until it listens on a port, then gives the port a URL |
 | [`process.waitForLog(pattern)`](#wait-until-it-is-ready) | Waits until its output matches a pattern |
 | [`process.waitForExit()`](#wait-until-it-is-ready) | Waits for it to exit, with a deadline |
 | [`process.stdin.write(data)`](#write-to-its-input) | Sends input to it |
@@ -250,7 +251,8 @@ ID in `details` so you can decide whether to stop it.
 
 `process.waitForPort(port, options)` returns once the process listens on the port.
 `waitForLog(pattern)` returns once its output matches a regular expression, and `waitForExit()`
-once it exits, with its result.
+once it exits, with its result. To give the port a URL once it answers, call
+[`process.expose(port, options)`](ports.md#give-a-server-a-url) instead: it waits the same way.
 
 ```ts
 import { Hermitbox } from 'hermitbox'

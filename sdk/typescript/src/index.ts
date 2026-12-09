@@ -22,7 +22,7 @@ import {
 } from './transport.ts'
 import { Webhook, type WebhookOptions, type WebhookView } from './webhook.ts'
 
-export type { StartOptions } from './agent.ts'
+export type { PortWaitOptions, StartOptions } from './agent.ts'
 export { Process, Terminal } from './agent.ts'
 export type { ClientConfig } from './client-config.ts'
 export {

@@ -1,12 +1,12 @@
 ---
 title: Ports and previews
-description: Give a server in a sandbox a URL, list its addresses, get its MCP URL, wait for a template's preview, and cut it off the internet.
+description: Give a server in a sandbox a URL once it answers, list its addresses, get its MCP URL, wait for a template's preview, and cut it off the internet.
 ---
 
 # Ports and previews
 
-Give a server running in a sandbox a URL with `expose`, list the addresses a sandbox has, hand an
-agent its MCP URL, and turn its outbound internet on or off.
+Start a server in a sandbox and get its URL once it answers, list the addresses a sandbox has, hand
+an agent its MCP URL, and turn its outbound internet on or off.
 
 ```ts
 import { Hermitbox } from 'hermitbox'
@@ -15,8 +15,7 @@ const hb = new Hermitbox()
 const box = await hb.sandbox()
 
 const server = await box.spawn('python3 -m http.server 8000')
-await server.waitForPort(8000)
-const url = await box.expose(8000)
+const url = await server.expose(8000)
 console.log(url) // https://sb_…-8000.example.com
 ```
 
@@ -27,8 +26,7 @@ hb = Hermitbox()
 box = hb.sandbox()
 
 server = box.spawn('python3 -m http.server 8000')
-server.wait_for_port(8000)
-url = box.expose(8000)
+url = server.expose(8000)
 print(url)  # https://sb_…-8000.example.com
 ```
 
@@ -39,25 +37,88 @@ let hb = Hermitbox::new()?;
 let sandbox = hb.sandbox().await?;
 
 let server = sandbox.spawn("python3 -m http.server 8000").await?;
-server.wait_for_port(8000, PortWaitOptions::new()).await?;
-let url = sandbox.expose(8000).await?;
+let url = server.expose(8000, PortWaitOptions::new()).await?;
 println!("{url}"); // https://sb_…-8000.example.com
 ```
 
 | Method | What it does |
 | --- | --- |
-| [`box.expose(port)`](#give-a-port-a-url) | Gives a port in the sandbox a URL |
-| [`box.unexpose(port)`](#give-a-port-a-url) | Takes the URL away |
+| [`process.expose(port)`](#give-a-server-a-url) | Waits until a process listens on a port, then gives it a URL |
+| [`box.expose(port)`](#give-a-port-a-url-now) | Gives a port in the sandbox a URL at once |
+| [`box.unexpose(port)`](#give-a-port-a-url-now) | Takes the URL away |
 | [`box.endpoints()`](#list-its-addresses) | Lists the ports the sandbox was created with and their addresses |
 | [`box.previewUrl`](#wait-for-a-template-preview) | A template's preview URL, once it is ready |
 | [`box.preparePreview()`](#wait-for-a-template-preview) | Waits for a template's server, then gives it a URL |
 | [`box.mcpUrl()`](#get-its-mcp-url) | A URL an MCP client can use to work in this sandbox |
 | [`box.network(mode)`](#turn-the-internet-on-or-off) | Turns outbound internet on or off |
 
-## Give a port a URL
+## Give a server a URL
 
-`box.expose(port)` gives a port that a process in the sandbox listens on a URL, and returns it.
-`box.unexpose(port)` takes it away and closes the connections it carries.
+`process.expose(port, options)` waits until the process listens on the port, then gives the port a
+URL and returns it. If the process exits first, it fails at once with `process_exited` instead of
+waiting out the timeout.
+
+```ts
+import { Hermitbox } from 'hermitbox'
+
+const hb = new Hermitbox()
+const box = await hb.sandbox()
+
+const server = await box.spawn('npm run dev')
+const url = await server.expose(3000, {
+  mode: 'http',
+  path: '/health',
+  timeout: '1m',
+})
+```
+
+```python
+from hermitbox import Hermitbox
+
+hb = Hermitbox()
+box = hb.sandbox()
+
+server = box.spawn('npm run dev')
+url = server.expose(
+    3000,
+    mode='http',
+    path='/health',
+    timeout='1m',
+)
+```
+
+```rust
+use hermitbox::{Hermitbox, PortWaitMode, PortWaitOptions};
+
+let hb = Hermitbox::new()?;
+let sandbox = hb.sandbox().await?;
+
+let server = sandbox.spawn("npm run dev").await?;
+let url = server
+    .expose(
+        3000,
+        PortWaitOptions::new()
+            .mode(PortWaitMode::Http)
+            .path("/health")
+            .timeout(60),
+    )
+    .await?;
+```
+
+It takes the same options as [`waitForPort`](commands.md#wait-until-it-is-ready): `mode`, `path`,
+`status` and `timeout`, 30 seconds by default.
+
+| Error code | When |
+| --- | --- |
+| `process_exited` | The process exited before the port answered |
+| `wait_timeout` | The timeout passed first |
+| `no_spare_port` | The sandbox has no spare port left |
+
+## Give a port a URL now
+
+`box.expose(port)` gives a port a URL at once and returns it, whether or not anything listens on it
+yet, so you can hand the URL out before the server is up. `box.unexpose(port)` takes it away and
+closes the connections it carries.
 
 ```ts
 import { Hermitbox } from 'hermitbox'

@@ -769,3 +769,110 @@ async fn agent_processes_terminal_shell_files_logs_metrics_git_template_and_webh
         "kept"
     );
 }
+
+/// `Process::expose` waits on the process, then exposes the port; a process that exits before
+/// its port answers fails at once with the agent's `process_exited`, and nothing is exposed.
+#[tokio::test]
+async fn process_expose_waits_on_the_process_then_gives_the_port_a_url() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let origin = format!("http://{}", listener.local_addr().expect("addr"));
+    let calls = Arc::new(Mutex::new(Vec::<String>::new()));
+    let exited = Arc::new(Mutex::new(false));
+    let record = |path: &'static str, calls: &Arc<Mutex<Vec<String>>>| {
+        let calls = calls.clone();
+        async move { calls.lock().await.push(path.to_owned()) }
+    };
+    let app = Router::new()
+        .route("/v1/sandboxes/{id}", get(|| async { Json(sandbox_view("running")) }))
+        .route(
+            "/v1/sandboxes/{id}/token",
+            post({
+                let origin = origin.clone();
+                move || {
+                    let origin = origin.clone();
+                    async move {
+                        Json(json!({
+                            "token": "tok",
+                            "expiresAt": now_secs() + 600,
+                            "epoch": 1,
+                            "url": origin,
+                            "publicKey": "pub",
+                            "maxExecSeconds": 120
+                        }))
+                    }
+                }
+            }),
+        )
+        .route("/_hermitbox/health", get(|| async { Json(json!({ "apiVersion": 2 })) }))
+        .route(
+            "/_hermitbox/processes",
+            post(|| async {
+                Json(json!({ "id": "proc_1", "pid": 55, "running": true, "result": null }))
+            }),
+        )
+        .route(
+            "/_hermitbox/processes/{id}/ready",
+            post({
+                let (calls, exited) = (calls.clone(), exited.clone());
+                move |Json(body): Json<Value>| {
+                    let (calls, exited) = (calls.clone(), exited.clone());
+                    async move {
+                        record("ready", &calls).await;
+                        assert_eq!(body["kind"], "port");
+                        assert_eq!(body["port"], 3000);
+                        if *exited.lock().await {
+                            return (
+                                StatusCode::CONFLICT,
+                                Json(json!({ "error": {
+                                    "code": "process_exited",
+                                    "message": "Process exited before it became ready"
+                                } })),
+                            );
+                        }
+                        (StatusCode::OK, Json(json!({ "ready": true })))
+                    }
+                }
+            }),
+        )
+        .route(
+            "/_hermitbox/ports",
+            post({
+                let calls = calls.clone();
+                move |Json(body): Json<Value>| {
+                    let calls = calls.clone();
+                    async move {
+                        record("ports", &calls).await;
+                        let port = body["port"].as_u64().expect("port");
+                        Json(json!({ "port": port, "slot": 0, "url": format!("https://port-{port}.test") }))
+                    }
+                }
+            }),
+        );
+    tokio::spawn(async move { axum::serve(listener, app).await.expect("serve") });
+
+    let hb = Hermitbox::connect(origin, "secret").expect("hb");
+    let sandbox = hb.get_sandbox("sbx_a").await.expect("sandbox");
+    let server = sandbox
+        .spawn("python3 -m http.server 3000")
+        .await
+        .expect("spawn");
+
+    let url = server
+        .expose(
+            3000,
+            PortWaitOptions::new().mode(PortWaitMode::Http).timeout(2),
+        )
+        .await
+        .expect("expose");
+    assert_eq!(url, "https://port-3000.test");
+    assert_eq!(*calls.lock().await, ["ready", "ports"]);
+
+    calls.lock().await.clear();
+    *exited.lock().await = true;
+    let error = server
+        .expose(3000, PortWaitOptions::new())
+        .await
+        .expect_err("the process exited");
+    assert_eq!(error.code, "process_exited");
+    assert_eq!(*calls.lock().await, ["ready"]);
+}

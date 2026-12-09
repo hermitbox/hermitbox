@@ -195,7 +195,7 @@ impl TerminalOptions {
     }
 }
 
-/// Probe mode for `Process::wait_for_port`.
+/// Probe mode for `Process::wait_for_port` and `Process::expose`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PortWaitMode {
@@ -203,7 +203,7 @@ pub enum PortWaitMode {
     Tcp,
 }
 
-/// Options for `Process::wait_for_port`.
+/// Options for `Process::wait_for_port` and `Process::expose`.
 #[derive(Debug, Clone, Default)]
 pub struct PortWaitOptions {
     pub mode: Option<PortWaitMode>,
@@ -787,6 +787,14 @@ impl Process {
             .request_v2(&self.path("/ready"), Method::POST, Some(body))
             .await?;
         Ok(response.ready)
+    }
+
+    /// Wait until this process listens on `port`, then give the port a URL and return it. Fails
+    /// with `process_exited` as soon as the process exits first; `Sandbox::expose` gives a URL at
+    /// once, without waiting.
+    pub async fn expose(&self, port: u16, options: PortWaitOptions) -> Result<String> {
+        self.wait_for_port(port, options).await?;
+        Ok(self.agent.expose(port).await?.url)
     }
 
     /// Wait until output matches the regular expression `pattern`.

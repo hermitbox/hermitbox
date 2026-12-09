@@ -23,6 +23,13 @@ export type StartOptions = Omit<
   stdin?: boolean | string | Uint8Array
   idempotencyKey?: string
 }
+/** How `Process.waitForPort` and `Process.expose` tell that a port answers. */
+export type PortWaitOptions = {
+  mode?: 'http' | 'tcp'
+  path?: string
+  status?: number
+  timeout?: Duration
+}
 export class Agent {
   #credential?: SandboxToken
   #renewing?: Promise<SandboxToken>
@@ -419,21 +426,20 @@ export class Process {
   private path(suffix = '') {
     return `/_hermitbox/processes/${encodeURIComponent(this.id)}${suffix}`
   }
-  waitForPort(
-    port: number,
-    options: {
-      mode?: 'http' | 'tcp'
-      path?: string
-      status?: number
-      timeout?: Duration
-    } = {},
-  ) {
+  waitForPort(port: number, options: PortWaitOptions = {}) {
     return this.#agent.requestV2<{ ready: true }>(this.path('/ready'), 'POST', {
       kind: 'port',
       port,
       ...options,
       timeout: seconds(options.timeout ?? SDK_DEFAULTS.runTimeoutSeconds),
     })
+  }
+  /** Waits until this process listens on `port`, then gives the port a URL and returns it. It
+   * fails with `process_exited` as soon as the process exits first. `Sandbox.expose` gives a URL
+   * at once, without waiting. */
+  async expose(port: number, options: PortWaitOptions = {}) {
+    await this.waitForPort(port, options)
+    return (await this.#agent.expose(port)).url
   }
   waitForLog(
     pattern: string | RegExp,

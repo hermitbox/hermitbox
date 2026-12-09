@@ -239,7 +239,7 @@ Start, list, stop and wait for processes in a sandbox.
 
 ```txt
 hermitbox sandbox ps <sandbox-id>
-hermitbox sandbox spawn <sandbox-id> [--stdin] -- <command...>
+hermitbox sandbox spawn <sandbox-id> [--stdin] [--expose <port>] [--http] [--path <path>] [--timeout <duration>] -- <command...>
 hermitbox sandbox kill-all <sandbox-id>
 hermitbox sandbox wait-port <sandbox-id> <process-id> <port> [--http] [--path <path>] [--timeout <duration>]
 hermitbox sandbox wait-log <sandbox-id> <process-id> <pattern> [--timeout <duration>]
@@ -249,20 +249,19 @@ hermitbox sandbox wait-exit <sandbox-id> <process-id> [--timeout <duration>]
 | Verb | What it does |
 | --- | --- |
 | `ps` | List the sandbox's processes |
-| `spawn` | Start a command in the background and print the process |
+| `spawn` | Start a command in the background and print the process. `--expose` waits until it listens on the port, then gives the port a URL and prints it as `url`. |
 | `kill-all` | Stop every process in the sandbox |
 | `wait-port` | Wait until the process listens on a port. `--http` waits for an HTTP answer on `--path`. |
 | `wait-log` | Wait until the process logs a line that matches the pattern |
 | `wait-exit` | Wait until the process exits |
 
-The `wait-` verbs give up after `--timeout`, 30 seconds by default.
+The `wait-` verbs and `spawn --expose` give up after `--timeout`, 30 seconds by default. `spawn
+--expose` and `wait-port` fail at once with `process_exited` when the process exits before the port
+answers.
 
 ```sh
-# Start a server in the background and save its process ID.
-PROCESS_ID=$(hermitbox sandbox spawn "$SANDBOX_ID" -- python3 -m http.server 8000 | jq -r .id)
-
-# Wait until it answers HTTP.
-hermitbox sandbox wait-port "$SANDBOX_ID" "$PROCESS_ID" 8000 --http
+# Start a server and print its URL once it answers HTTP.
+hermitbox sandbox spawn "$SANDBOX_ID" --expose 8000 --http -- python3 -m http.server 8000 | jq -r .url
 ```
 
 ### Shells and terminals
@@ -381,7 +380,7 @@ hermitbox sandbox mcp-url <sandbox-id>
 
 | Verb | What it does |
 | --- | --- |
-| `expose` | Publish a port through the edge and print its URL |
+| `expose` | Publish a port through the edge and print its URL at once, whether or not anything listens on it yet. To wait for a server first, start it with `spawn --expose`. |
 | `unexpose` | Withdraw a published port |
 | `endpoints` | List the sandbox's published endpoints, as a JSON array |
 | `network` | Turn internet access on or off |

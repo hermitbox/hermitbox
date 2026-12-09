@@ -38,7 +38,7 @@ export const FIELD_VERBS = [
 ] as const
 /** The flags those verbs read, beyond their positional arguments. */
 export const FIELD_FLAGS = {
-  spawn: ['--stdin'],
+  spawn: ['--stdin', '--expose', '--http', '--path', '--timeout'],
   'wait-port': ['--http', '--path', '--timeout'],
   'wait-log': ['--timeout'],
   'wait-exit': ['--timeout'],
@@ -99,13 +99,29 @@ export async function field(
     case 'spawn': {
       const split = args.indexOf('--')
       const command = split < 0 ? args : args.slice(split + 1)
-      result = (
-        await box.spawn(command, {
-          ...(has(args.slice(0, split < 0 ? args.length : split), '--stdin')
-            ? { stdin: new Uint8Array(await Bun.stdin.arrayBuffer()) }
-            : {}),
-        })
-      ).view
+      // Its own flags come before `--`; without one, every argument is the command's.
+      const own = split < 0 ? [] : args.slice(0, split)
+      const port = flag(own, '--expose')
+      if (port !== undefined && !/^\d+$/.test(port))
+        throw usage('spawn <sandbox-id> --expose <port> -- <command...>')
+      const started = await box.spawn(command, {
+        ...(has(split < 0 ? args : own, '--stdin')
+          ? { stdin: new Uint8Array(await Bun.stdin.arrayBuffer()) }
+          : {}),
+      })
+      result =
+        port === undefined
+          ? started.view
+          : {
+              ...started.view,
+              url: await started.expose(Number(port), {
+                mode: has(own, '--http') ? 'http' : 'tcp',
+                path: flag(own, '--path'),
+                timeout: flag(own, '--timeout')
+                  ? duration(flag(own, '--timeout') as string)
+                  : SDK_DEFAULTS.runTimeoutSeconds,
+              }),
+            }
       break
     }
     case 'wait-port':

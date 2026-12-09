@@ -145,6 +145,13 @@ class Field(unittest.IsolatedAsyncioTestCase):
                 peer.failure=code
                 with self.assertRaises(HermitboxError) as error:await take(process.wait_for_port(1))
                 self.assertEqual(error.exception.code,code)
+            peer.failure=None;before=len(peer.calls)
+            self.assertEqual(await take(process.expose(3000,mode='http',timeout='2s')),'https://box-3000.test')
+            self.assertEqual([(c[0],c[2].get('kind'),c[2].get('port')) for c in peer.calls[before:]],[('/_hermitbox/processes/proc/ready','port',3000),('/_hermitbox/ports',None,3000)])
+            peer.failure='process_exited';before=len(peer.calls)
+            with self.assertRaises(HermitboxError) as error:await take(process.expose(3000))
+            self.assertEqual(error.exception.code,'process_exited')
+            self.assertNotIn('/_hermitbox/ports',[c[0] for c in peer.calls[before:]])
         await self.both(exercise)
     async def test_shell_and_version_gate(self):
         async def exercise(client,peer):
