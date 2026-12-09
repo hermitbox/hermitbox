@@ -68,52 +68,71 @@ const LIMIT_KIB = limits.dataBytes / 1024
 /** What a guard says when it stops a command or a server. */
 const STOPPED = `Stopped: the computer's files passed ${limits.dataBytes / 1024 / 1024} MB, or could not be counted.`
 
-/** Shell lines that watch the agent's files every `seconds` while `$pid`'s
- * process group runs, and kill the group when they pass `limitKib` or can't
- * be counted, saying so on standard error. The session counts them again
- * after every answer and ends the agent past the limit; this stops a command
- * or a server while it is still writing. `after` ends the group's line: how
- * it is started. */
+/** Shell lines that watch the agent's files every `seconds` while the
+ * process group `target` runs, and kill the group when they pass `limitKib`
+ * or can't be counted, saying so on standard error first. With `alive`, a
+ * process id, they also kill the group and end once that process is gone.
+ * The session counts the files again after every answer and ends the agent
+ * past the limit; this stops a command or a server while it is still
+ * writing. */
 function guard(
   target: string,
   seconds: number,
   limitKib: number,
-  after: string,
+  alive?: string,
 ) {
   return [
     COUNTED,
-    '(',
-    `  while sleep ${seconds} >/dev/null 2>&1; do`,
-    '    used=$(counted) || used=-1',
-    `    if [ "$used" -lt 0 ] || [ "$used" -gt ${limitKib} ]; then`,
-    `      kill -KILL "-${target}" 2>/dev/null`,
-    `      echo ${quoted(STOPPED)} >&2`,
-    '      exit',
-    '    fi',
-    '  done',
-    `) ${after}`,
+    `while sleep ${seconds} >/dev/null 2>&1; do`,
+    ...(alive
+      ? [
+          `  if ! kill -0 ${alive} 2>/dev/null; then`,
+          `    kill -KILL "-${target}" 2>/dev/null`,
+          '    exit',
+          '  fi',
+        ]
+      : []),
+    '  used=$(counted) || used=-1',
+    `  if [ "$used" -lt 0 ] || [ "$used" -gt ${limitKib} ]; then`,
+    `    echo ${quoted(STOPPED)} >&2`,
+    `    kill -KILL "-${target}" 2>/dev/null`,
+    '    exit',
+    '  fi',
+    'done',
   ]
 }
 
+/** The watcher a shell command runs beside it, as `sh -c watcher guard
+ * <command's shell> <file of the group's id> <file for its own id>`. */
+function shellWatcher(limitKib: number) {
+  return ['echo $$ > "$3"', ...guard('$(cat "$2")', 1, limitKib, '"$1"')].join(
+    '\n',
+  )
+}
+
 /** The command `sandbox_shell` runs: in `/data`, with a ceiling on the size
- * of any one file it writes, in a process group of its own that a guard kills
- * if the agent's files pass their limit (`limitKib`, for tests). */
+ * of any one file it writes, in a process group of its own that a watcher
+ * kills if the agent's files pass their limit (`limitKib`, for tests). The
+ * watcher runs in a session of its own and holds none of the command's
+ * pipes, so when Hermitbox kills the shell's group at the command's deadline
+ * the watcher outlives it and kills the command's group too. */
 export function shellCommand(command: string, limitKib = LIMIT_KIB) {
   const blocks = Math.floor(limits.fileBytes / 1024)
   const script = [
     `ulimit -f ${blocks}`,
     `cd ${DATA} || exit`,
-    // `setsid` forks when its caller leads a process group, so the group's
+    // `setsid` forks when its caller leads a process group, so each group's
     // id is the one its shell writes down, not `$!`.
-    'group=$(mktemp)',
+    'group=$(mktemp) watcher=$(mktemp) said=$(mktemp)',
     `setsid -w sh -c 'echo $$ > "$0"; exec sh -c "$1"' "$group" "$1" & pid=$!`,
-    ...guard('$(cat "$group")', 1, limitKib, '& watching=$!'),
+    'setsid sh -c "$2" guard "$$" "$group" "$watcher" </dev/null >/dev/null 2>"$said" &',
     'wait "$pid"; code=$?',
-    'kill "$watching" 2>/dev/null',
-    'rm -f "$group"',
+    'kill "$(cat "$watcher")" 2>/dev/null',
+    'cat "$said" >&2',
+    'rm -f "$group" "$watcher" "$said"',
     'exit "$code"',
   ].join('\n')
-  return ['sh', '-c', script, 'shell', command]
+  return ['sh', '-c', script, 'shell', command, shellWatcher(limitKib)]
 }
 
 /** The script that runs a server on `port`: it stops the server an earlier
@@ -135,12 +154,9 @@ export function serviceScript(
     `cd ${DATA}`,
     // The guard reads the group's id when it acts, so it stops whichever
     // server holds the port then.
-    ...guard(
-      `$(cat ${pid} 2>/dev/null)`,
-      2,
-      limitKib,
-      `>/dev/null 2>>${log} &`,
-    ),
+    '(',
+    ...guard(`$(cat ${pid} 2>/dev/null)`, 2, limitKib),
+    `) >/dev/null 2>>${log} &`,
     `exec setsid -w sh -c 'echo $$ > ${pid}; exec sh -c "$1"' service ${quoted(command)} >> ${log} 2>&1`,
   ].join('\n')
 }
