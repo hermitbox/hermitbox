@@ -2,15 +2,17 @@
   "name": "hermitbox-example-browser",
   "private": true,
   "type": "module",
-  "license": "Apache-2.0",
+  "license": "AGPL-3.0-only",
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
+    "template": "bun host/template.ts",
     "check": "tsc -p . && bun test test"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261127.1",
     "@types/bun": "1.4.5",
+    "hermitbox": "workspace:*",
     "typescript": "6.0.3",
     "wrangler": "4.169.0"
   }

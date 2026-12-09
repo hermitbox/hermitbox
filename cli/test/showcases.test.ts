@@ -14,7 +14,7 @@ const root = join(import.meta.dir, '../..')
 const pages = join(root, 'docs/showcases')
 
 /** Examples a showcase names while they are rebuilt on a Hermitbox host in a change of their own. */
-const REBUILDING = new Set(['browser', 'browser-worker'])
+const REBUILDING = new Set<string>()
 
 /** The examples a page names: `hermitbox example <name>` or a link into `examples/<name>`. */
 export function namedExamples(text: string) {

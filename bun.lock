@@ -177,6 +177,16 @@
         "hermitbox": "workspace:*",
       },
     },
+    "examples/browser": {
+      "name": "hermitbox-example-browser",
+      "devDependencies": {
+        "@cloudflare/workers-types": "5.20261127.1",
+        "@types/bun": "1.4.5",
+        "hermitbox": "workspace:*",
+        "typescript": "6.0.3",
+        "wrangler": "4.169.0",
+      },
+    },
     "examples/linux": {
       "name": "hermitbox-example-linux",
       "dependencies": {
@@ -1217,6 +1227,8 @@
     "hermitbox-example-app-builder": ["hermitbox-example-app-builder@workspace:examples/app-builder"],
 
     "hermitbox-example-box": ["hermitbox-example-box@workspace:examples/box"],
+
+    "hermitbox-example-browser": ["hermitbox-example-browser@workspace:examples/browser"],
 
     "hermitbox-example-linux": ["hermitbox-example-linux@workspace:examples/linux"],
 

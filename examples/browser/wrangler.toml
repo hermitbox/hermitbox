@@ -1,7 +1,6 @@
-# The browser demo: each visitor's browser is a Durable Object that loads the
-# pages they type through the engine Worker (examples/browser-worker) and keeps
-# their screenshots in its SQLite. Deploy with `bunx wrangler deploy` after
-# `bun install` (README.md).
+# The browser demo: each visitor's browser is a Durable Object that owns a Chromium in a Hermitbox
+# sandbox on the demo's host and carries the visitor's page to it. Deploy with
+# `bunx wrangler deploy` after `bun install` (README.md).
 name = "hermitbox-browse"
 main = "src/worker.ts"
 compatibility_date = "2026-11-01"
@@ -18,22 +17,18 @@ binding = "ASSETS"
 run_worker_first = ["/api/*"]
 
 [vars]
+# The Hermitbox host the browsers run on: the demo's Hetzner server, its API answering at its
+# address through sslip.io. Put your own host's API URL here; its key is the secret
+# HERMITBOX_API_KEY (`wrangler secret put HERMITBOX_API_KEY`).
+HERMITBOX_API_URL = "https://78-18-12-26.sslip.io"
 # The demo's own Turnstile widget; on your account, put your widget's site key
 # here. `.dev.vars` overrides it with Turnstile's always-passing test key for
 # local runs (README.md).
-# How many browsers are alive at once across every visitor and from one
-# address, how many days a browser lives at most, and how many pages the whole
-# demo loads in a day come from the secrets BROWSER_LIVE_BROWSERS,
-# BROWSER_ADDRESS_BROWSERS, BROWSER_MAX_AGE_DAYS and BROWSER_PAGES_PER_DAY
-# (src/limits.ts), or small defaults without them.
 TURNSTILE_SITE_KEY = "0x4AAAAAAGkJrEXi5qTUHG3V"
-
-# The engine Worker (examples/browser-worker), reached by service binding,
-# never a public fetch. Its shared secret is BROWSER_SECRET
-# (`wrangler secret put BROWSER_SECRET`), the same on both Workers.
-[[services]]
-binding = "ENGINE"
-service = "hermitbox-browser"
+# How many browsers are in the host's memory at once, how many are kept in all and from one
+# address, how many days a browser lives at most, and the units each is made with come from the
+# secrets BROWSER_LIVE_BROWSERS, BROWSER_KEPT_BROWSERS, BROWSER_ADDRESS_BROWSERS,
+# BROWSER_MAX_AGE_DAYS and BROWSER_UNITS (src/limits.ts), or small defaults without them.
 
 [[durable_objects.bindings]]
 name = "BROWSERS"
