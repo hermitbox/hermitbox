@@ -630,6 +630,7 @@ async function boot() {
   const config = await (await fetch('/api/config')).json()
   limits = config.limits
   $('reset').onclick = async () => {
+    if (!confirm('Delete your machines and all their snapshots?')) return
     await call('reset').catch(() => undefined)
     location.reload()
   }
