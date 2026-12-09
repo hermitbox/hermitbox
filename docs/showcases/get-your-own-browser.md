@@ -1,121 +1,120 @@
 ---
-title: Get your own browser on Cloudflare
-description: Give each visitor a web browser of their own, in a Cloudflare Durable Object, that loads pages in a browser engine running in Workers and keeps their screenshots in its own SQLite database.
+title: Get your own browser
+description: A Chromium of your own in a Hermitbox sandbox, live in the page, that sleeps with its memory when you leave and wakes with every tab as you left it.
 agent: >-
-  Rebuild Hermitbox's browser example in my own Cloudflare account, following
-  https://docs.hermitbox.dev/showcases/get-your-own-browser/. Check first that I have Bun and Docker
-  and that my account is on the Workers paid plan, ask me for the hostname the Turnstile widget is
-  for, and never print the Turnstile secret or the engine's shared secret: put them in with wrangler
-  secret put.
+  Read https://docs.hermitbox.dev/showcases/get-your-own-browser/ and set up the browser example
+  from hermitbox/hermitbox's examples/browser in my Cloudflare account, against my Hermitbox host.
+  Ask me for the hostname to use, and put the Hermitbox key and the Turnstile secret in Worker
+  secrets with wrangler, never in a file. Then open it and get a browser.
 ---
 
-# Get your own browser on Cloudflare
+# Get your own browser
 
-Try it: [browser.hermitbox.dev](https://browser.hermitbox.dev). Click **get my browser**, type an
-address, watch the page load, close the tab, come back: your pages are still there.
+Some work needs a real browser that someone can see and steer: a person checks what an agent did
+on a site, signs in to something once for an agent to use, or tries a page on a browser that isn't
+their own. A browser in a sandbox does that without lending anyone your machine, and it keeps its
+tabs, cookies and sign-ins for the next visit.
 
-## Who needs this
+Here each visitor gets Chromium in a Hermitbox sandbox of their own, shown live in the page. They
+scroll, click, type, open tabs and go back and forward as in any browser. When they close the
+page, Hermitbox puts the sandbox to sleep with its memory, so its CPU goes back to the host and
+nothing is lost. When they come back it wakes as it was, every tab in place, and the page says how
+long that took.
 
-- **An agent that has to look at the web.** Each agent, or each user of one, gets a browser of its
-  own that keeps what it saw, without a Chromium to host.
-- **Link previews and page checks.** A product shows a page as it renders, or checks that a page
-  still looks right, per user, with a record kept beside the user's other data.
-- **A record of what was seen.** Each visit keeps its address, time and screenshot in the user's own
-  database, so the user can go back to it later.
+[Try it first](https://browser.hermitbox.dev): click **get my browser**, open a site, close the
+tab, come back. On a phone, drag to scroll, tap to click, and **keys** opens your keyboard. A demo
+browser ends a day after your last visit, and two days after it was made however often you use
+it. The one you build below has the limits you give it.
 
-What makes it cheap enough to give one to everyone: the browser holds no running process. Between
-pages it is only rows in its database, and each page runs in a short-lived isolate.
+## What runs where
 
-## How it works
-
-Each visitor's browser is one [Durable Object](https://developers.cloudflare.com/durable-objects/):
-a small server Cloudflare runs on demand, with its own SQLite database. The pages are loaded by
-[Kitesurf](https://github.com/cloudflare/kitesurf), a browser engine compiled to WebAssembly that
-runs in Workers, with no Chromium. It runs in a Worker of its own, the engine, which the demo calls
-over a service binding.
-
-| Part | What it is |
+| Part | Where |
 | --- | --- |
-| The Worker | Serves the page, checks Turnstile, makes a browser on the click, and passes each address to it |
-| The browser | One Durable Object per visitor; its id is in the page's address, so coming back finds it |
-| The engine | [examples/browser-worker](https://github.com/hermitbox/hermitbox/tree/main/examples/browser-worker): Kitesurf behind a small API, reached by service binding with a shared secret; each page runs its scripts in a [Dynamic Worker](https://developers.cloudflare.com/dynamic-workers/), an isolate of its own |
-| The pages | Each visit's address, time and outcome, and its screenshot as rows in the browser's SQLite database |
+| The browser | A container sandbox on your Hermitbox host from the template `browser-demo`: Hermitbox's built-in `browser` template, Chromium behind the sandbox agent's DevTools access, its profile kept in the sandbox's files |
+| Each visitor's browser | A Durable Object. It makes the sandbox through the public API, wakes or starts it when the page opens, opens Chromium's DevTools socket through the host's edge, and puts the sandbox to sleep 20 seconds after the page closes, or after 10 minutes untouched |
+| The screen | Chromium's own screencast: the tab in front sends a JPEG each time it draws, at the page's size and pixel density, and the object passes each one to the page over a WebSocket |
+| Input | The page sends clicks, the wheel, touches and keys; the object turns them into DevTools input events. On a phone Chromium gets a phone's screen and user agent, so sites send their phone layout |
+| The limits | One more Durable Object: browsers in the host's memory at once, browsers kept, browsers an hour and per address |
 
-The code is [examples/browser](https://github.com/hermitbox/hermitbox/tree/main/examples/browser):
-`src/browser.ts` is the Durable Object, `src/pages.ts` the kept pages, `src/engine.ts` the call to
-the engine, `src/gate.ts` the caps.
+The Worker holds the Hermitbox key. The page sees frames, tab titles and addresses, never the key
+or the DevTools address.
 
-## Build it in your account
+A sleeping browser stays in the host's memory, so its wake is a resume. When the host has no room
+for one more, the browser asleep the longest is stopped instead: its files stay, cookies and
+sign-ins included, and on its next visit it starts again and opens the tabs it had, a little more
+slowly. On the demo's host a browser asleep in memory shows its tab again about 1.6 seconds after
+the page opens, and one that was stopped about 4 seconds after. Only when every browser in memory is in use is a visitor told the demo is full.
 
-You need [Bun](https://bun.sh), Docker (to fetch Kitesurf's build) and a Cloudflare account on the
-Workers paid plan (Durable Objects with SQLite, and Dynamic Workers for the engine).
+## Build it
 
-1. Deploy the engine, following
-   [its README](https://github.com/hermitbox/hermitbox/tree/main/examples/browser-worker), and give
-   it a shared secret:
+You need a Cloudflare account (the Workers Paid plan, for Durable Objects) and Hermitbox on a
+Linux server the Worker can reach.
+
+1. Install Hermitbox on the server as root, with the hostname its API will answer on
+   ([Hermitbox on a server](../hosting/server.md) has the details), and let sleeping sandboxes keep
+   their memory. Keep the API URL and project key it prints:
 
    ```sh
-   git clone https://github.com/hermitbox/hermitbox
-   cd hermitbox/examples/browser-worker
-   bun install && bun run fetch
-   bunx wrangler deploy
-   bunx wrangler secret put BROWSER_SECRET
+   curl -fsSL https://hbx.sh | sudo HERMITBOX_DOMAIN=<api host> sh
+   echo 'HERMITBOX_SUSPEND="on"' | sudo tee -a /etc/hermitbox/control.env
+   sudo systemctl restart hermitbox-control
+   hermitbox doctor
    ```
 
-2. In `examples/browser/wrangler.toml`, put your own hostname in `routes` in place of
-   `browser.hermitbox.dev`, or set `workers_dev = true` and remove `routes` to use your `workers.dev`
-   address.
-3. In the Cloudflare dashboard, make a Turnstile widget for that hostname and put its site key in
-   `wrangler.toml` as `TURNSTILE_SITE_KEY`.
-4. Deploy the demo, then give it the widget's secret key, the engine's secret, and, if you like, your
-   own bounds:
+2. Get the example on your own machine and make its template on the host:
 
    ```sh
-   cd ../browser
+   hermitbox example browser
+   cd browser
    bun install
-   bunx wrangler deploy
-   bunx wrangler secret put TURNSTILE_SECRET
-   bunx wrangler secret put BROWSER_SECRET          # the same as the engine's
-   bunx wrangler secret put BROWSER_PAGES_PER_DAY   # optional, each a whole number
-   bunx wrangler secret put BROWSER_LIVE_BROWSERS
-   bunx wrangler secret put BROWSER_ADDRESS_BROWSERS
-   bunx wrangler secret put BROWSER_MAX_AGE_DAYS
+   export HERMITBOX_API_URL=<api url> HERMITBOX_API_KEY=<key>
+   hermitbox template create browser
+   bun host/template.ts
    ```
 
-5. Open your hostname and click **get my browser**.
+3. In `wrangler.toml`, put your hostname in `routes`, your host's API URL in `HERMITBOX_API_URL`,
+   and the site key of a Turnstile widget for your hostname in `TURNSTILE_SITE_KEY`. Give the
+   Worker its secrets and deploy:
 
-## Limits and cost
+   ```sh
+   bunx wrangler secret put HERMITBOX_API_KEY
+   bunx wrangler secret put TURNSTILE_SECRET
+   bunx wrangler deploy
+   ```
 
-Every limit is in `src/limits.ts`; the day's pages, the maximum age and the counts of live browsers
-are the Worker's secrets, with small defaults without them:
+4. Open your hostname and click **get my browser**.
 
-| Limit | Value |
-| --- | --- |
-| A browser | The newest 20 pages and at most 32 MiB of screenshots; 30 pages an hour; one page at a time |
-| Lifetime | Deleted, with its rows, a day after its last use, and at its maximum age (`BROWSER_MAX_AGE_DAYS`) however often it is used |
-| The whole demo | `BROWSER_PAGES_PER_DAY` pages a day (UTC), then "come back tomorrow"; at most `BROWSER_LIVE_BROWSERS` browsers alive, and `BROWSER_ADDRESS_BROWSERS` from one address |
-| Who can make one | A Turnstile check, a cap on browsers an hour, and a cap per address |
+To try it first on your own machine, copy `.dev.vars.example` to `.dev.vars`, add your key
+(Turnstile's test keys are there already), and run `bunx wrangler dev`.
 
-It runs on Cloudflare's Workers paid plan. A browser is billed as Durable Object requests and its
-stored rows. Each page with a screenshot is two Dynamic Workers on the engine's side, the page and
-the renderer (measured: Kitesurf loads each without an id), so the day's page budget bounds them. See
-Cloudflare's [Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/)
-and [Dynamic Workers](https://developers.cloudflare.com/dynamic-workers/pricing/) pricing for the
-rates.
+## Limits
 
-The engine refuses private and local addresses, and a page's own requests to them. Use it for pages
-you would let a browser open, not to contain hostile code.
+Each limit is a Worker secret, and the default in `src/limits.ts` holds without one.
 
-## On a machine you own
+| Secret | Default | What it limits |
+| --- | --- | --- |
+| `BROWSER_LIVE_BROWSERS` | 2 | Browsers in the host's memory at once, awake or asleep |
+| `BROWSER_KEPT_BROWSERS` | 10 | Browsers kept at once, most of them stopped, holding only their files |
+| `BROWSER_ADDRESS_BROWSERS` | 2 | Browsers kept at once from one address |
+| `BROWSER_MAX_AGE_DAYS` | 2 | Days a browser lives from when it was made, however often it is used |
+| `BROWSER_UNITS` | 1 | The host's units each browser is made with |
 
-The same with Hermitbox on your own Linux host, where the browser is Chromium in a sandbox:
+A browser also ends a day after its last visit, a page holds at most 8 tabs, and making one needs
+a Turnstile check, with caps on browsers an hour overall and per address.
 
-```ts
-import { Hermitbox } from 'hermitbox'
+Chromium with a page or two open uses about 260 MiB of memory. Measure your host the way the demo
+did: make browser-sized sandboxes until the host refuses one, and set `BROWSER_LIVE_BROWSERS` to
+that count. A unit is 512 MiB unless the host sets `HERMITBOX_UNIT_MEMORY_MB`.
 
-const box = await new Hermitbox().sandbox()
-const png = await box.browser.screenshot('https://example.com')
-await box.sleep() // compute stops, the files stay
-```
+## What it costs
 
-See [Browser and desktop](../guides/browser-and-desktop.md) for the browser a sandbox gets.
+Cloudflare bills the Worker and the Durable Objects on your account, at
+[Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/). The browsers run on
+your own server; one that sleeps holds memory and no CPU, and one that was stopped holds only its
+files. Hermitbox adds nothing.
+
+The sandboxes reach the internet, as a browser must. Hermitbox refuses their connections to the
+host's own addresses and to link-local and cloud metadata addresses
+([threat model](../reference/threat-model.md)).
+
+The code is [examples/browser](https://github.com/hermitbox/hermitbox/tree/main/examples/browser).

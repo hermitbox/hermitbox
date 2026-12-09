@@ -1,8 +1,8 @@
 /** The address a visitor types, read the way an address bar reads it. */
 import { limits } from './limits.ts'
 
-/** An address as typed, as one the engine takes: `example.com` is `https://example.com/`.
- * One with a user name or password is refused before anything is stored: visits are kept. */
+/** An address as typed, as the browser opens it: `example.com` is `https://example.com/`.
+ * Only http and https; one with a user name or password is refused, so none reaches a log. */
 export function address(typed: unknown): URL | null {
   if (typeof typed !== 'string') return null
   const text = typed.trim()

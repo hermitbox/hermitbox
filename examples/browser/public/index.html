@@ -2,42 +2,51 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>hermitbox · browser</title>
-<meta name="description" content="Your own web browser. Type an address and the page opens. Close the tab; your pages are still there for a week.">
+<meta name="description" content="Your own Chromium, live in this page. Close the tab and it sleeps; come back and it wakes with your tabs as you left them.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://browser.hermitbox.dev/">
 <meta property="og:title" content="hermitbox · browser">
-<meta property="og:description" content="Your own web browser. Type an address and the page opens. Close the tab; your pages are still there for a week.">
+<meta property="og:description" content="Your own Chromium, live in this page. Close the tab and it sleeps; come back and it wakes with your tabs as you left them.">
 <meta name="twitter:card" content="summary">
 <meta name="twitter:title" content="hermitbox · browser">
-<meta name="twitter:description" content="Your own web browser. Type an address and the page opens. Close the tab; your pages are still there for a week.">
+<meta name="twitter:description" content="Your own Chromium, live in this page. Close the tab and it sleeps; come back and it wakes with your tabs as you left them.">
 <meta name="theme-color" content="#0a0a0a">
 <link rel="stylesheet" href="/console.css">
 <style>
-  body { grid-template-rows: auto 1fr auto; }
-  .bar { display: flex; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
-  .bar input { flex: 1; min-width: 0; font: inherit; color: var(--hi); background: var(--bar); border: 1px solid var(--line); padding: 4px 8px; }
+  body { grid-template-rows: auto auto auto 1fr auto; }
+  .bar { display: flex; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  .bar input { flex: 1; width: 0; min-width: 0; font: inherit; color: var(--hi); background: var(--bar); border: 1px solid var(--line); padding: 4px 8px; }
   .bar input:focus { outline: 1px solid var(--dim); }
-  .bar button, .status button { all: unset; cursor: pointer; padding: 0 10px; color: var(--dim); }
-  .bar button { border: 1px solid var(--line); color: var(--fg); padding: 3px 12px; }
+  .bar button, .tabs button, .status button { all: unset; cursor: pointer; }
+  .bar button { border: 1px solid var(--line); color: var(--fg); padding: 3px 10px; }
   .bar button:disabled { color: var(--dim); cursor: default; }
-  .status button:hover, .status a:hover, .bar button:not(:disabled):hover { color: var(--hi); }
-  .screen { position: relative; display: grid; grid-template-columns: 1fr 30ch; min-height: 0; }
-  .view { position: relative; overflow: auto; padding: 10px; border-right: 1px solid var(--line); }
-  .view img { display: block; max-width: 100%; border: 1px solid var(--line); }
-  .view img[hidden] { display: none; }
-  .view .note { color: var(--dim); margin: 0 0 8px; }
-  .view .err { color: var(--err); }
-  .pages { overflow-y: auto; padding: 8px 0; }
-  .pages p { margin: 0 10px 6px; color: var(--dim); }
-  .pages button { all: unset; cursor: pointer; display: block; padding: 4px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .pages button:hover, .pages button.on { color: var(--hi); background: var(--bar); }
-  .pages button .t { color: var(--dim); }
-  @media (max-width: 720px) { .screen { grid-template-columns: 1fr; grid-template-rows: 1fr auto; } .view { border-right: 0; border-bottom: 1px solid var(--line); } .pages { max-height: 30vh; } }
-  /* The first screen, laid out as every demo's (two doors, then the Hermitbox line). It covers the
-     address bar too, until the browser is made. */
-  #first { position: fixed; inset: 0 0 26px 0; overflow-y: auto; background: var(--bg); padding: 24px 16px; z-index: 1; }
+  .bar button:not(:disabled):hover, .tabs button:hover, .status button:hover, .status a:hover { color: var(--hi); }
+  #kbd { display: none; }
+  @media (pointer: coarse) { #kbd { display: inline-block; } }
+  .tabs { display: flex; gap: 0; overflow-x: auto; border-bottom: 1px solid var(--line); scrollbar-width: none; }
+  .tabs .tab { display: flex; align-items: center; max-width: 22ch; border-right: 1px solid var(--line); color: var(--dim); }
+  .tabs .tab.on { color: var(--hi); background: var(--bar); }
+  .tabs .tab .t { padding: 4px 4px 4px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tabs .tab .x { padding: 4px 8px; }
+  .tabs .add { padding: 4px 12px; color: var(--dim); }
+  .line { padding: 3px 10px; color: var(--dim); border-bottom: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .line b { color: var(--ok); font-weight: 400; }
+  .line.err { color: var(--err); }
+  .view { position: relative; min-height: 0; overflow: hidden; }
+  #shot { position: absolute; left: 0; top: 0; display: block; user-select: none; -webkit-user-drag: none; touch-action: none; cursor: default; }
+  #shot[hidden] { display: none; }
+  #keys { position: absolute; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; resize: none; font-size: 16px; }
+  #cover { position: absolute; inset: 0; display: grid; place-content: center; gap: 14px; text-align: center; background: rgba(10, 10, 10, 0.82); padding: 16px; }
+  #cover[hidden] { display: none; }
+  #cover p { margin: 0; max-width: 52ch; }
+  #cover button { all: unset; cursor: pointer; justify-self: center; padding: 8px 20px; border: 1px solid var(--ok); color: var(--ok); }
+  #cover button:hover, #cover button:focus-visible { background: var(--ok); color: #000; }
+  #cover button[hidden] { display: none; }
+  /* The first screen, laid out as every demo's (one door, then the terminal line, then the
+     Hermitbox line). It covers the browser until one is made. */
+  #first { position: fixed; inset: 0 0 23px 0; overflow-y: auto; background: var(--bg); padding: 24px 16px; z-index: 1; }
   #first[hidden] { display: none; }
   .door { min-height: 100%; display: grid; place-content: center; }
   .door > *, #how > * { max-width: 62ch; margin: 0; }
@@ -65,29 +74,36 @@
   #how pre { color: var(--fg); border: 1px solid var(--line); padding: 10px 12px; overflow-x: auto; max-width: 62ch; }
   @media (max-width: 640px) {
     /* The status line keeps the mark, the name and its buttons. */
-    #s-fill, #s-day { display: none; }
+    #s-fill { display: none; }
     .status > a:last-child { display: none; }
     .one { font-size: 24px; }
     .cli { grid-template-columns: 1fr; }
     .cli button { grid-row: auto; grid-column: 1; justify-self: end; }
+    .bar button { padding: 3px 8px; }
   }
-  #ts { position: fixed; right: 10px; bottom: 32px; }
+  #ts { position: fixed; right: 10px; bottom: 32px; z-index: 2; }
   #ts.shown { padding: 6px; background: var(--bg); border: 1px solid var(--line); }
 </style>
 </head>
 <body>
 <form class="bar" id="go-form">
-  <input id="addr" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="type an address, like example.com" disabled>
-  <button type="submit" id="go" disabled>go</button>
+  <button type="button" id="back" title="back" aria-label="back" disabled>&lt;</button>
+  <button type="button" id="forward" title="forward" aria-label="forward" disabled>&gt;</button>
+  <button type="button" id="reload" title="reload" aria-label="reload" disabled>reload</button>
+  <input id="addr" type="text" inputmode="url" enterkeyhint="go" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="type an address or a search" disabled>
+  <button type="button" id="kbd" title="keyboard" aria-label="keyboard" disabled>keys</button>
 </form>
-<main class="screen">
-  <section class="view" id="view"><p class="note" id="note"></p><img id="shot" alt="" hidden></section>
-  <nav class="pages" id="pages"></nav>
+<nav class="tabs" id="tabs"></nav>
+<p class="line" id="line"></p>
+<main class="view" id="view">
+  <img id="shot" alt="your browser" draggable="false" hidden>
+  <textarea id="keys" aria-label="typing into your browser" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+  <div id="cover" hidden><p id="cover-text"></p><button type="button" id="cover-go" hidden></button></div>
 </main>
 <div id="first" hidden>
   <div class="door">
     <h1 class="one">Your own web browser.</h1>
-    <p class="two">Type an address and it opens in 1.5 s. Close the tab; your pages are still there for a week.</p>
+    <p class="two">A Chromium of your own, live in this page: scroll, click, type, open tabs. Close the tab and it sleeps; come back and it wakes with everything as you left it.</p>
     <button type="button" class="go" id="get">get my browser</button>
     <p class="or">or in your terminal, on any Linux:</p>
     <div class="cli">
@@ -97,27 +113,26 @@
       <button type="button" id="copy-cli">copy</button>
     </div>
     <p class="is"><b>This is Hermitbox.</b> Install it on your own Linux machine and each of your AI agents gets a computer like this one. It sleeps between tasks, and you can copy it to try again.</p>
-    <p class="small">a demo · <span id="limits">yours for 24 h after your last visit, 7 days at most</span> · <a href="#how" id="how-link">how it works</a></p>
+    <p class="small">a demo · <span id="limits">yours for 24 h after your last visit</span> · <a href="#how" id="how-link">how it works</a></p>
   </div>
   <section id="how" hidden>
     <p class="hi">How it works</p>
-    <p>Your browser is a small server with its own database, made for you alone (a Cloudflare Durable Object). When you type an address, a browser engine loads the page and the screenshot goes into that database. It keeps your 20 newest pages.</p>
-    <p>Each page runs its scripts on its own, and they stop when the page is done. Between pages your browser holds nothing in memory, only its rows. The whole demo loads <span id="c-day">500</span> pages a day; after that, it asks you to come back tomorrow.</p>
-    <p class="dim">The same with Hermitbox's TypeScript SDK, in a sandbox on a Linux machine you own:</p>
+    <p>Your browser is Chromium in a Hermitbox sandbox of its own, on the demo's Linux server. This page shows its screen as Chromium draws it, and sends it your clicks, scrolling and typing.</p>
+    <p>When you close the page, the sandbox sleeps with its memory: it uses no CPU, and your tabs, the pages in them and your logins stay as they were. When you come back, it wakes and you see how long that took. If the server needs the room, a browser that has slept the longest is stopped instead; it keeps its cookies and opens your tabs again on your next visit.</p>
+    <p class="dim">The same with Hermitbox's TypeScript SDK, on a Linux machine you own:</p>
 <pre>import { Hermitbox } from 'hermitbox'
 
-const box = await new Hermitbox().sandbox()
-const png = await box.browser.screenshot('https://example.com')
-await box.sleep()  // compute stops, files stay</pre>
-    <p><a href="https://docs.hermitbox.dev/showcases/get-your-own-browser/">Build this in your own Cloudflare account</a> · <a href="https://github.com/hermitbox/hermitbox/tree/main/examples/browser">source</a></p>
+const hb = new Hermitbox()
+const box = await hb.sandbox({ template: 'browser' })
+const { url } = await box.browser()  // Chromium's DevTools, for Playwright or Puppeteer
+await box.sleep()                     // memory kept, CPU freed
+await box.wake()                      // the same tabs, the same pages</pre>
+    <p><a href="https://docs.hermitbox.dev/showcases/get-your-own-browser/">Build this on your own server</a> · <a href="https://github.com/hermitbox/hermitbox/tree/main/examples/browser">source</a></p>
   </section>
 </div>
-</main>
 <footer class="status">
   <span class="mark">hermitbox</span>
   <span class="seg" id="s-name">browser</span>
-  <span class="seg" id="s-kept" hidden></span>
-  <span class="seg wide" id="s-day" hidden></span>
   <span class="fill" id="s-fill"></span>
   <button type="button" id="s-code">how it works</button>
   <a class="seg" href="https://github.com/hermitbox/hermitbox/tree/main/examples/browser" style="border-right:0">source</a>
