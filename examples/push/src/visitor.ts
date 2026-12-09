@@ -335,7 +335,7 @@ export function barHtml(bar: Bar) {
       ? form(MOMENT_PATH, 'Share') + form(START_OVER_PATH, 'Reset')
       : ''
   const check = bar.kind === 'pending' ? pendingCheck(bar) : ''
-  return `<div id="hermitbox-bar" style="${STYLE}"><span id="hermitbox-say" style="flex:1 1 20em">${escapeHtml(barText(bar))}</span>${buttons}${check}</div>`
+  return `<div id="hermitbox-bar" style="${STYLE}"><span id="hermitbox-say" style="flex:1 1 auto">${escapeHtml(barText(bar))}</span>${buttons}${check}</div>`
 }
 
 /** A value for an inline script: JSON with `<` escaped, so no string can
