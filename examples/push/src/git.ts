@@ -388,10 +388,10 @@ async function pushed(
     say(`newest   ${previewUrl(push.protocol, push.base, push.name)}`)
     say(
       copyable
-        ? 'Everyone who opens it gets their own copy, data included.'
-        : 'It stops after a few minutes without a visit and starts again on the next one.',
+        ? 'copies   one per visitor'
+        : 'sleeps   after a few minutes without a visit',
     )
-    say(`It ends ${deletedAfter(push.limits, 'the last visit')}.`)
+    say(`ends     ${deletedAfter(push.limits, 'the last visit')}`)
     say('')
     return answer.frames
   } finally {

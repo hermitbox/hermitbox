@@ -347,13 +347,16 @@ const scriptValue = (value: unknown) =>
 export const checkPath = (moment?: string) =>
   moment ? `${CHECK_PATH}?moment=${encodeURIComponent(moment)}` : CHECK_PATH
 
+/** Seconds a pending bar waits before it offers the check's own page. */
+const RETRY_AFTER_S = 8
+
 /** What a pending bar adds: the person check in a frame of the Worker's
  * own page, so the app's own Content-Security-Policy and scripts don't
- * touch it, and a link to the same page in case the app's policy refuses
- * the frame. */
+ * touch it, and, once the frame has had time to swap the page, a link to
+ * the same page in case the app's policy refuses the frame. */
 function pendingCheck(bar: Extract<Bar, { kind: 'pending' }>) {
   const src = escapeHtml(checkPath(bar.moment))
-  return `<iframe src="${src}" title="Person check" style="border:0;width:300px;height:65px;background:transparent"></iframe><a href="${src}" style="color:#9cf">open it here</a>`
+  return `<style>@keyframes hermitbox-late{to{visibility:visible}}</style><iframe src="${src}" title="Person check" style="border:0;width:300px;height:65px;background:transparent"></iframe><a href="${src}" style="color:#9cf;visibility:hidden;animation:hermitbox-late 0s ${RETRY_AFTER_S}s forwards">Try again</a>`
 }
 
 /** The Worker's page that runs the person check: Turnstile, shown only
