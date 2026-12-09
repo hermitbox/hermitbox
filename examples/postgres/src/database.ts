@@ -23,6 +23,7 @@ import {
   type Answer,
   awake,
   type Cursor,
+  certificate,
   client,
   dataBytes,
   discard,
@@ -60,6 +61,8 @@ type Meta = Made & {
   wakes: Wake[]
   cursor?: Cursor
   dataBytes?: number
+  /** Its self-signed TLS certificate, which the page's `psql` line pins. */
+  certificate: string
 }
 
 export interface Status {
@@ -126,8 +129,9 @@ export class Database extends DurableObject<DatabaseEnv> {
     const ttlS = Math.ceil((made.maxAt - Date.now()) / SECOND_MS)
     const started = Date.now()
     const box = await make(this.#hb(), made.id, made.password, ttlS)
+    const pem = await certificate(box)
     const ms = Date.now() - started
-    await this.#begin(made, box.id, publicPort(box))
+    await this.#begin(made, box.id, pem, publicPort(box))
     return { refused: false, ms }
   }
 
@@ -146,21 +150,30 @@ export class Database extends DurableObject<DatabaseEnv> {
     const ttlS = Math.ceil((made.maxAt - Date.now()) / SECOND_MS)
     const started = Date.now()
     const box = await fork(found.box, made.id, ttlS)
+    let pem: string
     try {
       await setPassword(box, made.password)
+      pem = await certificate(box)
     } catch (error) {
       await box.delete()
       throw error
     }
     const ms = Date.now() - started
-    await this.#begin(made, box.id, publicPort(box), parent.name)
+    await this.#begin(made, box.id, pem, publicPort(box), parent.name)
     return { refused: false, ms }
   }
 
-  async #begin(made: Made, sandbox: string, port?: number, forkOf?: string) {
+  async #begin(
+    made: Made,
+    sandbox: string,
+    pem: string,
+    port?: number,
+    forkOf?: string,
+  ) {
     await this.#save({
       ...made,
       sandbox,
+      certificate: pem,
       port,
       forkOf,
       renewedAt: made.createdAt,
@@ -171,6 +184,11 @@ export class Database extends DurableObject<DatabaseEnv> {
 
   #nextCheck(expiresAt: number) {
     return Math.min(expiresAt, Date.now() + limits.checkMs)
+  }
+
+  /** The certificate `psql` pins for this database; null once it is gone. */
+  async certificate(): Promise<string | null> {
+    return (await this.#meta())?.certificate ?? null
   }
 
   /** What a fork needs of this database. */

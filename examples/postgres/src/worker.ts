@@ -162,6 +162,14 @@ async function one(
       ? json({ error: done.reason }, done.status)
       : json({ ms: done.ms })
   }
+  if (verb === 'certificate' && request.method === 'GET') {
+    const pem = await stub.certificate()
+    return pem
+      ? new Response(pem, {
+          headers: { 'content-type': 'application/x-pem-file' },
+        })
+      : json({ error: 'no such database' }, StatusCodes.NOT_FOUND)
+  }
   if (verb) return json({ error: 'not found' }, StatusCodes.NOT_FOUND)
   if (request.method === 'DELETE') {
     await stub.remove()

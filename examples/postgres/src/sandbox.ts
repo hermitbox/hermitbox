@@ -32,6 +32,12 @@ const SOCKET = '/data/socket'
  * the relay holds open for the edge. */
 const INNER_PORT = 5433
 export const PORT = 5432
+/** Bytes in the kibibyte `du -k` counts in. */
+const KIB = 1024
+/** What `start.sh` leaves when the data passed its limit, and the
+ * certificate its first start makes. */
+const FULL = '/data/.hermitbox-postgres/full'
+const CERTIFICATE = '/data/pgdata/server.crt'
 
 /** The label every database's sandbox carries, so the demo's awake ones can
  * be counted, and the one naming its database. */
@@ -66,6 +72,8 @@ function settings(id: string, ttlS: number) {
     ttl: ttlS,
     labels: { ...LABEL, [ID_LABEL]: id },
     idempotencyKey: id,
+    // start.sh stops Postgres past this much data: the host bounds no disk.
+    env: { POSTGRES_DATA_KB: String(Math.floor(limits.dataBytes / KIB)) },
   } satisfies SandboxOptions
 }
 
@@ -154,6 +162,7 @@ export function publicPort(box: Sandbox): number | undefined {
 /** Waits for `start.sh`'s mark that Postgres answers (at most 15 s), then
  * runs `psql` over its Unix socket with the SQL on its input. */
 const PSQL = [
+  `if [ -e ${FULL} ]; then cat >/dev/null; echo 'This database passed its ${limits.dataBytes / KIB / KIB} MB of data, so Postgres was stopped; the demo deletes it.'; exit 1; fi`,
   'i=0',
   'until [ -e /tmp/ready ] || [ $i -ge 300 ]; do sleep 0.05; i=$((i+1)); done',
   `exec ${PG}/bin/psql -X -v ON_ERROR_STOP=1 -P pager=off -h ${SOCKET} -p ${INNER_PORT} -U postgres -d postgres -f - 2>&1`,
@@ -180,6 +189,22 @@ export async function query(box: Sandbox, sql: string): Promise<Answer> {
     output: clip(output),
     ms: result.durationMs,
   }
+}
+
+/** The database's own self-signed TLS certificate, which `psql` pins: read
+ * once Postgres answers, so its first start has made it. */
+export async function certificate(box: Sandbox): Promise<string> {
+  const result = await box.run(
+    [
+      'sh',
+      '-c',
+      `i=0; until [ -e /tmp/ready ] || [ $i -ge 300 ]; do sleep 0.05; i=$((i+1)); done; cat ${CERTIFICATE}`,
+    ],
+    { timeout: limits.commandS },
+  )
+  if (result.code !== 0 || !result.stdout.includes('BEGIN CERTIFICATE'))
+    throw new Error("the database's certificate couldn't be read")
+  return result.stdout
 }
 
 /** Gives the database a password of its own: a fork starts with its

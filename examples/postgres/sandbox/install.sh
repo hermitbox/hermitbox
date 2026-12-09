@@ -51,13 +51,17 @@ here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 umask 077
 head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$stage/pwfile"
 rm -rf /data/pgdata
-"$root/bin/initdb" -D "$stage/pgdata" -U postgres --pwfile="$stage/pwfile" -A scram-sha-256 \
+"$root/bin/initdb" -D "$stage/pgdata" -U admin --pwfile="$stage/pwfile" -A scram-sha-256 \
   -E UTF8 --locale=C.UTF-8 >/dev/null
+# The visitor's role owns its database but isn't a superuser, so nothing it runs writes a file
+# outside the database's own (no COPY TO a file or a program, no server file functions).
+printf '%s\n' 'CREATE ROLE postgres LOGIN CREATEDB' 'ALTER DATABASE postgres OWNER TO postgres' |
+  "$root/bin/postgres" --single -D "$stage/pgdata" postgres >/dev/null
 # Every connection from outside comes through socat on 127.0.0.1 and needs the password, over
 # TLS. Inside the sandbox: its own socket, which the page's query box uses through Hermitbox's exec.
 cat > "$stage/pgdata/pg_hba.conf" <<'HBA'
 local   all  all                 trust
-hostssl all  all  127.0.0.1/32   scram-sha-256
+hostssl all  postgres  127.0.0.1/32   scram-sha-256
 HBA
 cat >> "$stage/pgdata/postgresql.conf" <<'CONF'
 listen_addresses = '127.0.0.1'
@@ -70,5 +74,6 @@ ssl_cert_file = 'server.crt'
 ssl_key_file = 'server.key'
 ssl_min_protocol_version = 'TLSv1.2'
 ssl_groups = 'X25519MLKEM768:X25519:prime256v1'
+temp_file_limit = '256MB'
 CONF
 mv "$stage/pgdata" /data/pgdata

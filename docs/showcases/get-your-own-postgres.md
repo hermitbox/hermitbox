@@ -109,8 +109,14 @@ await snapshot.delete()
 `psql` reaches the database over TLS 1.3, and Postgres takes nothing else from the network:
 `pg_hba.conf` allows only `hostssl` with SCRAM-SHA-256. The key exchange is the hybrid
 post-quantum X25519MLKEM768 when the client's OpenSSL offers it (3.5 and later), X25519 otherwise.
-The certificate is each database's own, self-signed with ECDSA, so the line the page gives uses
-`sslmode=require`, which encrypts without checking who answers.
+The certificate is each database's own, self-signed with ECDSA P-384. The line the page gives first
+saves it, over the page's HTTPS, and `psql` then connects with `sslmode=verify-ca` against it, so
+only the server that holds that database's key gets the password.
+
+The visitor's `postgres` role owns its database but isn't a superuser, so nothing it runs writes a
+file outside the database's own. Hermitbox doesn't bound a sandbox's disk on a server host, so the
+template's `start.sh` does: it counts the data every second while Postgres runs and stops Postgres
+for good past 512 MB, and `temp_file_limit` bounds a query's temporary files.
 
 ## Build it
 
@@ -160,7 +166,7 @@ the key and the host, and run `bun run dev`; the page answers at `http://localho
 | `POSTGRES_MAX_AGE_DAYS` | 3 | Days a database lasts from when it was made |
 
 A database also ends a day after its last use: a visit to its page, a query, or a connection that
-woke it. One whose data passes 512 MB, as Hermitbox measures it, is deleted. The rest are in
+woke it. One whose data passes 512 MB is stopped within a second and deleted. The rest are in
 `src/limits.ts`.
 
 Hermitbox reserves memory in units of 512 MB and 250 ms of CPU. An awake database takes one unit
