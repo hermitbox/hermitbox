@@ -4,13 +4,15 @@
   "main": "src/worker-cloudflare.ts",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
-  // Served on your custom domain and the preview subdomains under it alone,
-  // never on a `.workers.dev` address (`.workers.dev` has no wildcard subdomains,
-  // and each preview needs its own origin for browser isolation and root-relative paths).
+  // The hosted demo at push.hermitbox.dev. On your account, put your domain
+  // here and in PUSH_HOST below. Served on that domain and the preview
+  // subdomains under it alone, never on a `.workers.dev` address
+  // (`.workers.dev` has no wildcard subdomains, and each preview needs its own
+  // origin for browser isolation and root-relative paths).
   "workers_dev": false,
   "routes": [
-    { "pattern": "push.example.com", "custom_domain": true },
-    { "pattern": "*.push.example.com/*", "zone_name": "example.com" }
+    { "pattern": "push.hermitbox.dev", "custom_domain": true },
+    { "pattern": "*.push.hermitbox.dev/*", "zone_name": "hermitbox.dev" }
   ],
   "rules": [
     {
@@ -85,14 +87,26 @@
     }
   ],
   "vars": {
-    // Replace "push.example.com" above and here with your Cloudflare domain.
-    // For local `bun run dev:cloudflare`, set PUSH_HOST="localhost:8787" in .dev.vars.
-    // Put your Turnstile widget's site key in TURNSTILE_SITE_KEY: this one is
-    // Turnstile's test key, which only its test secret accepts.
-    "PUSH_HOST": "push.example.com",
+    // Replace "push.hermitbox.dev" above and here with your Cloudflare domain,
+    // and TURNSTILE_SITE_KEY with your Turnstile widget's site key.
+    // For local `bun run dev:cloudflare`, set PUSH_HOST="localhost:8787" and
+    // Turnstile's test keys in .dev.vars.
+    "PUSH_HOST": "push.hermitbox.dev",
     "HERMITBOX_PROJECT": "push",
     "HERMITBOX_SCHEDULING_POLICY": "durable_object",
-    "TURNSTILE_SITE_KEY": "1x00000000000000000000AA"
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAGkSUeoTqaSNgC2Q",
+    // The hosted demo's limits (src/limits.ts has the rest). Durable
+    // Object-managed containers take no max_instances, so these are what bound
+    // the bill: two previews (standard-1 containers) and six visitors' copies
+    // (basic) run at once,
+    // each stopping after two minutes without a request, and a remote with
+    // everything it made is deleted an hour after its first push.
+    "PUSH_LIVE": "2",
+    "PUSH_COPIES": "6",
+    "PUSH_IDLE_S": "120",
+    "PUSH_COPY_IDLE_S": "120",
+    "PUSH_KEEP_S": "3600",
+    "PUSH_MAX_AGE_S": "3600"
   },
   "observability": {
     "enabled": true

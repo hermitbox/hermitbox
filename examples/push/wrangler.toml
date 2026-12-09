@@ -1,4 +1,5 @@
-# The push demo: `git push https://push.hermitbox.dev/<name> main` and get a live preview.
+# The push demo on a Linux host: `git push https://push-linux.hermitbox.dev/<name> main` and get a
+# live preview. push.hermitbox.dev itself runs the Cloudflare preset (wrangler.cloudflare.jsonc).
 # Artifacts keeps each remote's repository; Hermitbox runs each preview; two Durable Objects
 # keep the remotes and the limits. Secrets, set with `wrangler secret put`: HERMITBOX_API_KEY,
 # TURNSTILE_SECRET and, for our own checks, PUSH_CHECK_KEY. The limits (PUSH_LIVE and the rest,
@@ -7,11 +8,11 @@ name = "hermitbox-push"
 main = "src/worker.ts"
 compatibility_date = "2026-11-01"
 compatibility_flags = ["nodejs_compat"]
-# Served on push.hermitbox.dev and the previews under it alone, not a workers.dev address.
+# Served on push-linux.hermitbox.dev and the previews under it alone, not a workers.dev address.
 workers_dev = false
 routes = [
-  { pattern = "push.hermitbox.dev", custom_domain = true },
-  { pattern = "*.push.hermitbox.dev/*", zone_name = "hermitbox.dev" },
+  { pattern = "push-linux.hermitbox.dev", custom_domain = true },
+  { pattern = "*.push-linux.hermitbox.dev/*", zone_name = "hermitbox.dev" },
 ]
 
 # The stack templates Hermitbox's detection imports carry their files as text.
@@ -34,7 +35,7 @@ run_worker_first = true
 # put your widget's site key and your host's API address here; `.dev.vars` overrides them.
 TURNSTILE_SITE_KEY = "0x4AAAAAAGkSUeoTqaSNgC2Q"
 HERMITBOX_API_URL = "https://5-222-93-248.sslip.io"
-PUSH_HOST = "push.hermitbox.dev"
+PUSH_HOST = "push-linux.hermitbox.dev"
 # The demo's remotes, their previews and their visitors' copies are deleted an hour after the
 # remote's first push, however much they are used.
 PUSH_KEEP_S = "3600"
