@@ -17,10 +17,10 @@ import { Hermitbox } from 'hermitbox'
 import { StatusCodes } from 'http-status-codes'
 import { mcpServer } from '../../../cli/src/mcp-tools.ts'
 import { MINUTE_MS, SECOND_MS } from '../../../control/src/durations.ts'
-import type { Env } from './env.ts'
 import { callEvents, type FeedEvent, toolCalls } from './feed.ts'
+import type { Gate } from './gate.ts'
 import { LEASE_MARGIN_MS } from './ledger.ts'
-import { type Limits, readLimits } from './limits.ts'
+import { type Limits, type LimitVars, readLimits } from './limits.ts'
 import { type MakeFields, type Owned, scopedFetch } from './scope.ts'
 
 /** The newest lines a URL keeps for its page. */
@@ -61,17 +61,27 @@ const FILE_TOOLS = new Set([
   'sandbox_list_files',
 ])
 
+/** What a URL's object reads from the Worker's bindings, variables and secrets. */
+export interface VisitorEnv extends LimitVars {
+  GATE: DurableObjectNamespace<Gate>
+  /** The Hermitbox host's public API address, and its project key (a secret). */
+  HERMITBOX_API_URL: string
+  HERMITBOX_API_KEY: string
+  /** The image every sandbox of the demo runs. */
+  MCP_IMAGE: string
+}
+
 const RECORD = 'record'
 const FEED = 'feed'
 
-export class Visitor extends DurableObject<Env> {
+export class Visitor extends DurableObject<VisitorEnv> {
   readonly #limits: Limits
   #record: UrlRecord | null = null
   #feed: FeedEvent[] = []
 
-  constructor(state: DurableObjectState, env: Env) {
+  constructor(state: DurableObjectState, env: VisitorEnv) {
     super(state, env)
-    this.#limits = readLimits(env as unknown as Record<string, unknown>)
+    this.#limits = readLimits(env)
     state.blockConcurrencyWhile(async () => {
       this.#record = (await state.storage.get<UrlRecord>(RECORD)) ?? null
       this.#feed = (await state.storage.get<FeedEvent[]>(FEED)) ?? []

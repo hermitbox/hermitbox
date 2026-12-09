@@ -74,7 +74,7 @@ export default {
     if (url.pathname === '/api/urls' && request.method === 'POST')
       return makeUrl(request, env)
     if (url.pathname === '/api/config') {
-      const limits = readLimits(env as unknown as Record<string, unknown>)
+      const limits = readLimits(env)
       return Response.json(
         {
           siteKey: env.TURNSTILE_SITE_KEY,

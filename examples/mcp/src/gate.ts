@@ -9,18 +9,17 @@
  * Its arithmetic is `ledger.ts`'s. Not for the sandboxes themselves: each URL's `Visitor` (`visitor.ts`) makes and wakes them.
  */
 import { DurableObject } from 'cloudflare:workers'
-import type { Env } from './env.ts'
 import { digest, type Ledger, prune, refuseAwake, refuseUrl } from './ledger.ts'
-import { type Limits, readLimits } from './limits.ts'
+import { type Limits, type LimitVars, readLimits } from './limits.ts'
 
 const LEDGER = 'ledger'
 
-export class Gate extends DurableObject<Env> {
+export class Gate extends DurableObject<LimitVars> {
   readonly #limits: Limits
 
-  constructor(state: DurableObjectState, env: Env) {
+  constructor(state: DurableObjectState, env: LimitVars) {
     super(state, env)
-    this.#limits = readLimits(env as unknown as Record<string, unknown>)
+    this.#limits = readLimits(env)
   }
 
   async #read(now: number) {

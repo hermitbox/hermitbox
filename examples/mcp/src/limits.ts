@@ -63,11 +63,14 @@ export const VARS: Record<keyof Limits, string> = {
   windowMs: 'MCP_WINDOW_MS',
 }
 
+/** The Worker variables the limits are read from (`VARS`). */
+export type LimitVars = { [name: `MCP_${string}`]: string | undefined }
+
 /** The limits from `env`: a positive whole number replaces a default; anything else is ignored. */
-export function readLimits(env: Record<string, unknown>): Limits {
+export function readLimits(env: LimitVars): Limits {
   const limits = { ...DEFAULT_LIMITS }
   for (const key of Object.keys(VARS) as (keyof Limits)[]) {
-    const value = Number(env[VARS[key]])
+    const value = Number(env[VARS[key] as `MCP_${string}`])
     if (Number.isInteger(value) && value > 0) limits[key] = value
   }
   limits.keepS = Math.min(limits.keepS, MAX_KEEP_S)
