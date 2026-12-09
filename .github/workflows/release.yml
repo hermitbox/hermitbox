@@ -1123,19 +1123,29 @@ jobs:
           if [ "${CHANNEL:-release}" = nightly ]; then
             tag_args=(--tag nightly)
           fi
-          if npm view "hermitbox@$version" version > /dev/null 2>&1; then
-            echo "npm already has hermitbox $version."
-          else
-            npx --yes npm@11.6.2 publish "./npm/hermitbox-$version.tgz" "${tag_args[@]}" --access public
-          fi
-          # Each platform's binary before @hermitbox/cli, whose optional dependencies name them.
-          for dir in cli-linux-x64 cli-linux-arm64 cli; do
-            name=$(jq -r .name "npm-cli/$dir/package.json")
+          # npm answers E409 for a version it already holds, published or still staged, which
+          # `npm view` doesn't show yet: the dispatched crates.io run must get past it.
+          publish() {
+            local name=$1 source=$2 log
             if npm view "$name@$version" version > /dev/null 2>&1; then
               echo "npm already has $name $version."
-            else
-              npx --yes npm@11.6.2 publish "./npm-cli/$dir" "${tag_args[@]}" --access public
+              return
             fi
+            log=$(mktemp)
+            npx --yes npm@11.6.2 publish "$source" "${tag_args[@]}" --access public 2>&1 | tee "$log"
+            status=${PIPESTATUS[0]}
+            if [ "$status" != 0 ]; then
+              if grep -q 'E409' "$log"; then
+                echo "npm already holds $name $version (E409)."
+                return
+              fi
+              return "$status"
+            fi
+          }
+          publish hermitbox "./npm/hermitbox-$version.tgz"
+          # Each platform's binary before @hermitbox/cli, whose optional dependencies name them.
+          for dir in cli-linux-x64 cli-linux-arm64 cli; do
+            publish "$(jq -r .name "npm-cli/$dir/package.json")" "./npm-cli/$dir"
           done
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
