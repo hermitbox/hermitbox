@@ -2930,7 +2930,11 @@ __name(handleAgentRequest, "handleAgentRequest");
 var DEFAULT_SANDBOX_DATA_DIR = "/data";
 var INTERCEPT_CA_PATH = "/etc/cloudflare/certs/cloudflare-containers-ca.crt";
 function interceptCaEnv(interceptHttps) {
-  return interceptHttps ? { NODE_EXTRA_CA_CERTS: INTERCEPT_CA_PATH } : {};
+  return interceptHttps ? {
+    NODE_EXTRA_CA_CERTS: INTERCEPT_CA_PATH,
+    PIP_CERT: INTERCEPT_CA_PATH,
+    REQUESTS_CA_BUNDLE: INTERCEPT_CA_PATH
+  } : {};
 }
 __name(interceptCaEnv, "interceptCaEnv");
 function withSandboxEnv(sandboxEnv, env) {

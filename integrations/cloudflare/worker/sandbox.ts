@@ -89,7 +89,7 @@ const MAX_INACTIVITY_TIMEOUT_MS =
 
 /**
  * A sandbox's environment: its own variables and secrets, over what makes
- * Node trust the CA that signs intercepted HTTPS when its egress has one.
+ * Node and pip trust the CA that signs intercepted HTTPS when its egress has one.
  */
 export function sandboxEnvOf(
   config: Pick<CloudflareContainerBootConfig, 'env' | 'egress'>,
