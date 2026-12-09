@@ -1,23 +1,33 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # A preview from git push
 
-A Git remote that answers each push with a link to your app running in a Hermitbox sandbox.
+Push an app and get a link to it running. Everyone who opens the link gets a private copy.
 
-Live at [push.hermitbox.dev](https://push.hermitbox.dev), on Cloudflare alone, and at
-[push-linux.hermitbox.dev](https://push-linux.hermitbox.dev), on a Linux server. How it works, and
-how to build it in your own Cloudflare account, is the showcase
-[Get a preview from git push](https://docs.hermitbox.dev/showcases/get-a-preview-from-git-push/).
+```sh
+git push https://push.hermitbox.dev/<name> main
+```
 
-Push a repository to `https://push.hermitbox.dev/<name>` and the push prints a link to the app
-running in a Hermitbox sandbox. The next push forks the last preview and gets its own link.
+Node or Python apps · gone an hour after the first push ·
+[how it works](https://docs.hermitbox.dev/showcases/get-a-preview-from-git-push/)
 
-Everyone who opens a link in a browser gets their own running copy of the app, with its data as the
-push left it: the page opens on the shared preview, a person check runs in it (Turnstile, shown only
-when Cloudflare asks for an interaction), and the page switches to the visitor's copy once it is
-made. Link previewers and crawlers, which run no JavaScript, never get one. What they change stays theirs. A copy stops after a few minutes without a request, starts again
-on the next one, and is deleted a day after its owner's last visit. "Share" saves a
-copy as it is into a new link, and everyone who opens that link gets their own copy of that moment.
-When every copy allowed is running, a visitor gets the shared preview and a sentence saying why.
+## What you get
+
+- The push prints a link to your app, running in a Hermitbox sandbox.
+- Each visitor gets a private copy, with the data as the push left it.
+- A copy sleeps after a few minutes without a request and wakes on the next one, files kept.
+- Share saves a copy as it is now into a new link.
+- The next push gets its own link.
+
+It runs in two places: [push.hermitbox.dev](https://push.hermitbox.dev) on Cloudflare alone, and
+[push-linux.hermitbox.dev](https://push-linux.hermitbox.dev) with the sandboxes on a Linux server.
+Both setups are below.
+
+## How it works
+
+The page opens on the shared preview while a person check runs (Turnstile, shown only when
+Cloudflare asks for a click), then switches to the visitor's copy. Link previewers and crawlers run
+no JavaScript, so they never get one. When every copy allowed is running, a visitor stays on the
+shared preview and the bar says why.
 
 Every copy starts from the same snapshot, so a secret the app made on its first start, such as a
 session key, is the same in every copy. An app that should keep visitors apart makes its keys when
@@ -69,12 +79,6 @@ git push ──▶ Worker ──▶ Artifacts (the repository)
   itself, a day after its last push or visit and a week after its first push at most.
 
 Every limit is a Worker variable with a small default in `src/limits.ts`; the showcase lists them.
-
-## Use the hosted one
-
-```sh
-git push https://push.hermitbox.dev/<name> main
-```
 
 ## Run it yourself
 
