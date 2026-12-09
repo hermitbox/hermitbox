@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+/** Which sandbox a push's preview starts from: the last version's, while
+ * this host still has it and it was made from the image the commit runs in,
+ * or a fresh one. */
 import { describe, expect, test } from 'bun:test'
 import { HermitboxError } from 'hermitbox'
 import { StatusCodes } from 'http-status-codes'
