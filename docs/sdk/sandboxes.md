@@ -72,6 +72,10 @@ println!("{} {:?}", sandbox.id(), sandbox.state().await); // sb_… Running
 host's default tier, which needs no image.
 
 ```ts
+import { Hermitbox } from 'hermitbox'
+
+const hb = new Hermitbox()
+
 // The host's default tier, with an environment variable and a label.
 const box = await hb.sandbox({
   env: { NODE_ENV: 'test' },
@@ -81,6 +85,10 @@ const box = await hb.sandbox({
 ```
 
 ```python
+from hermitbox import Hermitbox
+
+hb = Hermitbox()
+
 # The host's default tier, with an environment variable and a label.
 box = hb.sandbox(
     env={'NODE_ENV': 'test'},
@@ -90,6 +98,10 @@ box = hb.sandbox(
 ```
 
 ```rust
+use hermitbox::{Hermitbox, SandboxOptions};
+
+let hb = Hermitbox::new()?;
+
 // The host's default tier, with an environment variable and a label.
 let sandbox = hb
     .create_sandbox(
@@ -174,6 +186,10 @@ start fails, the sandbox is kept for you to inspect and the error's `details.san
 unless you pass `wake: false`.
 
 ```ts
+import { Hermitbox } from 'hermitbox'
+
+const hb = new Hermitbox()
+
 const box = await hb.sandbox('<sandbox-id>')
 
 // Look without waking it.
@@ -181,6 +197,10 @@ const asleep = await hb.sandbox('<sandbox-id>', { wake: false })
 ```
 
 ```python
+from hermitbox import Hermitbox
+
+hb = Hermitbox()
+
 box = hb.sandbox('<sandbox-id>')
 
 # Look without waking it.
@@ -188,6 +208,10 @@ asleep = hb.sandbox('<sandbox-id>', wake=False)
 ```
 
 ```rust
+use hermitbox::Hermitbox;
+
+let hb = Hermitbox::new()?;
+
 let sandbox = hb.get_sandbox("<sandbox-id>").await?;
 
 // Look without waking it.
@@ -201,14 +225,26 @@ Fails with `not_found` when your project has no sandbox with that ID.
 `hb.sandbox({ name })` returns the sandbox with that name, and wakes it like a lookup by ID.
 
 ```ts
+import { Hermitbox } from 'hermitbox'
+
+const hb = new Hermitbox()
+
 const box = await hb.sandbox({ name: 'build-42' })
 ```
 
 ```python
+from hermitbox import Hermitbox
+
+hb = Hermitbox()
+
 box = hb.sandbox(name='build-42')
 ```
 
 ```rust
+use hermitbox::Hermitbox;
+
+let hb = Hermitbox::new()?;
+
 let sandbox = hb.sandbox_by_name("build-42").await?;
 ```
 
@@ -220,6 +256,10 @@ A name alone looks a sandbox up; a name with any other option creates one. Fails
 `hb.sandboxes(filters)` lists your project's sandboxes. Each filter narrows the list.
 
 ```ts
+import { Hermitbox } from 'hermitbox'
+
+const hb = new Hermitbox()
+
 const boxes = await hb.sandboxes({
   labels: { team: 'ci' },
   state: 'running',
@@ -228,12 +268,18 @@ console.log(boxes.map((box) => box.id)) // [ 'sb_…', 'sb_…' ]
 ```
 
 ```python
+from hermitbox import Hermitbox
+
+hb = Hermitbox()
+
 boxes = hb.sandboxes(labels={'team': 'ci'}, state='running')
 print([box.id for box in boxes])  # ['sb_…', 'sb_…']
 ```
 
 ```rust
-use hermitbox::{SandboxFilters, SandboxState};
+use hermitbox::{Hermitbox, SandboxFilters, SandboxState};
+
+let hb = Hermitbox::new()?;
 
 let boxes = hb
     .sandboxes(
@@ -258,17 +304,27 @@ Listing never wakes a sandbox.
 sandbox, and returns the command's result.
 
 ```ts
+import { Hermitbox } from 'hermitbox'
+
+const hb = new Hermitbox()
+
 const result = await hb.run('alpine:3.22', ['cat', '/etc/alpine-release'])
 console.log(result.stdout) // 3.22.0
 ```
 
 ```python
+from hermitbox import Hermitbox
+
+hb = Hermitbox()
+
 result = hb.run('alpine:3.22', ['cat', '/etc/alpine-release'])
 print(result.stdout)  # 3.22.0
 ```
 
 ```rust
-use hermitbox::RunOptions;
+use hermitbox::{Hermitbox, RunOptions};
+
+let hb = Hermitbox::new()?;
 
 let result = hb
     .run("alpine:3.22", ["cat", "/etc/alpine-release"], RunOptions::new())
@@ -286,6 +342,11 @@ when the command fails.
 A sandbox's properties hold what it was when you last read it.
 
 ```ts
+import { Hermitbox } from 'hermitbox'
+
+const hb = new Hermitbox()
+const box = await hb.sandbox()
+
 console.log(box.id) // sb_…
 console.log(box.state) // running
 console.log(box.isolation) // container
@@ -294,6 +355,11 @@ console.log(box.labels) // { team: 'ci' }
 ```
 
 ```python
+from hermitbox import Hermitbox
+
+hb = Hermitbox()
+box = hb.sandbox()
+
 print(box.id)  # sb_…
 print(box.state)  # running
 print(box.isolation)  # container
@@ -301,6 +367,11 @@ print(box.network_mode)  # internet
 ```
 
 ```rust
+use hermitbox::Hermitbox;
+
+let hb = Hermitbox::new()?;
+let sandbox = hb.sandbox().await?;
+
 println!("{}", sandbox.id()); // sb_…
 println!("{:?}", sandbox.state().await); // Running
 println!("{:?}", sandbox.isolation().await); // Container
@@ -327,16 +398,31 @@ println!("{:?}", sandbox.network_mode().await); // Internet
 `box.refresh()` reads the sandbox again, so its properties show what it is now.
 
 ```ts
+import { Hermitbox } from 'hermitbox'
+
+const hb = new Hermitbox()
+const box = await hb.sandbox()
+
 await box.refresh()
 console.log(box.state) // sleeping
 ```
 
 ```python
+from hermitbox import Hermitbox
+
+hb = Hermitbox()
+box = hb.sandbox()
+
 box.refresh()
 print(box.state)  # sleeping
 ```
 
 ```rust
+use hermitbox::Hermitbox;
+
+let hb = Hermitbox::new()?;
+let sandbox = hb.sandbox().await?;
+
 let view = sandbox.refresh().await?;
 println!("{:?}", view.state); // Sleeping
 ```
@@ -348,16 +434,31 @@ To wait for a state, use `box.waitUntil(state)`.
 `box.delete()` deletes the sandbox, its data and its snapshots.
 
 ```ts
+import { Hermitbox } from 'hermitbox'
+
+const hb = new Hermitbox()
+const box = await hb.sandbox()
+
 const { existed } = await box.delete()
 console.log(existed) // true
 ```
 
 ```python
+from hermitbox import Hermitbox
+
+hb = Hermitbox()
+box = hb.sandbox()
+
 result = box.delete()
 print(result['existed'])  # True
 ```
 
 ```rust
+use hermitbox::Hermitbox;
+
+let hb = Hermitbox::new()?;
+let sandbox = hb.sandbox().await?;
+
 let existed = sandbox.delete().await?;
 println!("{existed}"); // true
 ```

@@ -51,6 +51,8 @@ println!("{}", project.usage.running); // 0
 `HERMITBOX_API_KEY` when both are set, and otherwise the file the installer saved for your user.
 
 ```ts
+import { Hermitbox } from 'hermitbox'
+
 // Connect to a Hermitbox on another machine.
 const hb = new Hermitbox({
   url: 'https://sandboxes.example.com',
@@ -61,6 +63,8 @@ const hb = new Hermitbox({
 ```python
 import os
 
+from hermitbox import Hermitbox
+
 # Connect to a Hermitbox on another machine.
 hb = Hermitbox(
     url='https://sandboxes.example.com',
@@ -69,6 +73,8 @@ hb = Hermitbox(
 ```
 
 ```rust
+use hermitbox::Hermitbox;
+
 // Connect to a Hermitbox on another machine.
 let hb = Hermitbox::connect(
     "https://sandboxes.example.com",
@@ -127,16 +133,28 @@ let hb = Hermitbox::with_options(
 defaults a new sandbox gets.
 
 ```ts
+import { Hermitbox } from 'hermitbox'
+
+const hb = new Hermitbox()
+
 const project = await hb.project()
 console.log(project.limits.maxUnits, project.usage.units) // 10 2
 ```
 
 ```python
+from hermitbox import Hermitbox
+
+hb = Hermitbox()
+
 project = hb.project()
 print(project['limits']['maxUnits'], project['usage']['units'])  # 10 2
 ```
 
 ```rust
+use hermitbox::Hermitbox;
+
+let hb = Hermitbox::new()?;
+
 let project = hb.project().await?;
 println!("{:?} {}", project.limits.max_units, project.usage.units); // Some(10) 2
 ```
@@ -152,7 +170,9 @@ Every call throws `HermitboxError` when Hermitbox refuses it or it can't finish.
 `code`; `status` is the HTTP status, or `0` (`None` in Rust) when the SDK itself raised it.
 
 ```ts
-import { HermitboxError } from 'hermitbox'
+import { Hermitbox, HermitboxError } from 'hermitbox'
+
+const hb = new Hermitbox()
 
 try {
   await hb.sandbox('<sandbox-id>')
@@ -164,7 +184,9 @@ try {
 ```
 
 ```python
-from hermitbox import HermitboxError
+from hermitbox import Hermitbox, HermitboxError
+
+hb = Hermitbox()
 
 try:
     hb.sandbox('<sandbox-id>')
@@ -175,6 +197,10 @@ except HermitboxError as error:
 ```
 
 ```rust
+use hermitbox::Hermitbox;
+
+let hb = Hermitbox::new()?;
+
 match hb.get_sandbox("<sandbox-id>").await {
     Err(error) if error.code == "not_found" => println!("No such sandbox"),
     other => {
