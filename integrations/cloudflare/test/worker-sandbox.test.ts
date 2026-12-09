@@ -1031,6 +1031,8 @@ describe('HermitboxContainer Durable Object hardening', () => {
     await h.instance.runExec({ command: ['npm', 'ci'], env: { CI: '1' } })
     expect(h.execEnvs.at(-1)).toEqual({
       NODE_EXTRA_CA_CERTS: INTERCEPT_CA_PATH,
+      PIP_CERT: INTERCEPT_CA_PATH,
+      REQUESTS_CA_BUNDLE: INTERCEPT_CA_PATH,
       NPM_CONFIG_CACHE: '/data/npm',
       TOKEN: 'kept',
       CI: '1',

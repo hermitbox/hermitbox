@@ -27,11 +27,23 @@ export const DEFAULT_SANDBOX_DATA_DIR = '/data'
 export const INTERCEPT_CA_PATH =
   '/etc/cloudflare/certs/cloudflare-containers-ca.crt'
 
-/** Makes Node (npm, npx, Wrangler) add the intercept CA to its own roots. */
+/**
+ * Makes package tools trust the intercept CA in every command: Node (npm,
+ * npx, Wrangler) adds it to its roots, and pip and Python's requests use it.
+ * The boot entrypoint's copy into the system bundle didn't reach pip on a live
+ * container. Every HTTPS request out of a container with `interceptHttps` is
+ * signed by it.
+ */
 export function interceptCaEnv(
   interceptHttps: boolean,
 ): Record<string, string> {
-  return interceptHttps ? { NODE_EXTRA_CA_CERTS: INTERCEPT_CA_PATH } : {}
+  return interceptHttps
+    ? {
+        NODE_EXTRA_CA_CERTS: INTERCEPT_CA_PATH,
+        PIP_CERT: INTERCEPT_CA_PATH,
+        REQUESTS_CA_BUNDLE: INTERCEPT_CA_PATH,
+      }
+    : {}
 }
 
 /** A command's environment: the sandbox's, under the command's own. */
