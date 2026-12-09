@@ -6,6 +6,10 @@
  * files are written to the request's in-memory `/tmp` (`node:fs`) and `Bun`
  * is the small reader below over it. Under Bun itself the real one is used.
  *
+ * One choice is the demo's own (`production`): a Next.js app is built and
+ * served as it would be in production, because its dev server needs more
+ * memory than a visitor's copy has.
+ *
  * It is not for building or starting the app: `preview.ts` does that in the
  * sandbox, with the plan this returns.
  */
@@ -23,7 +27,62 @@ import picomatch from 'picomatch'
 import { parse as parseToml } from 'smol-toml'
 import { inferRepository } from '../../../cli/src/repo-inference.ts'
 
-export type Plan = Awaited<ReturnType<typeof inferRepository>>
+export type Plan = Awaited<ReturnType<typeof inferRepository>> & {
+  /** A command that builds the app after its install, and the one that
+   * serves what it built; `start` stays the fallback when the build fails. */
+  build?: string
+  serve?: string
+}
+
+/** The Next.js config files `next build` reads, by its documentation. */
+const NEXT_CONFIGS = [
+  'next.config.js',
+  'next.config.mjs',
+  'next.config.cjs',
+  'next.config.ts',
+  'next.config.mts',
+]
+
+/** The plan for a Next.js app whose scripts build it and serve the build:
+ * `npm run build`, then `next start`. Its dev server compiles each page in a
+ * process of several hundred MiB, more than a visitor's copy has, where the
+ * built app answers from about a hundred. A static export (`output:
+ * 'export'`), which `next start` doesn't serve, keeps the dev server. */
+export function production(plan: Plan, files: Map<string, Uint8Array>): Plan {
+  const manifest = files.get('package.json')
+  if (plan.stack !== 'next' || !plan.install || !manifest || plan.workdir)
+    return plan
+  let scripts: Record<string, unknown> | undefined
+  try {
+    scripts = JSON.parse(new TextDecoder().decode(manifest))?.scripts
+  } catch {
+    return plan
+  }
+  const build = scripts?.build
+  const start = scripts?.start
+  if (typeof build !== 'string' || typeof start !== 'string') return plan
+  if (!/^next start(?:\s|$)/.test(start.trim())) return plan
+  const decoder = new TextDecoder()
+  const exported = NEXT_CONFIGS.some((name) => {
+    const config = files.get(name)
+    return (
+      config !== undefined &&
+      /output\s*:\s*['"`]export['"`]/.test(decoder.decode(config))
+    )
+  })
+  if (exported) return plan
+  return {
+    ...plan,
+    build: 'npm run build',
+    // npm's own process would stay beside the app for its whole life, in a
+    // copy's small memory, so the plain `next start` runs without it.
+    serve:
+      start.trim() === 'next start'
+        ? './node_modules/.bin/next start'
+        : 'npm run start',
+    environment: { ...plan.environment, NEXT_TELEMETRY_DISABLED: '1' },
+  }
+}
 
 /** Every regular file under `root`, as paths relative to it. */
 function walk(root: string, at = root): string[] {
@@ -89,7 +148,7 @@ export async function inferPushed(
     }
     const global = globalThis as { Bun?: unknown }
     if (global.Bun === undefined) global.Bun = reader
-    return await inferRepository(root)
+    return production(await inferRepository(root), files)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

@@ -40,13 +40,16 @@ git push ──▶ Worker ──▶ Artifacts (the repository)
   the end. Progress goes to Git on side band 2, so it shows as `remote:` lines.
 - **The stack** (`src/infer.ts`). Hermitbox's CLI decides how to run the commit, with the same
   `inferRepository` that `hermitbox template from` runs. The Worker writes the files to its
-  in-memory `/tmp` and gives the CLI the few calls of Bun's file API it uses.
+  in-memory `/tmp` and gives the CLI the few calls of Bun's file API it uses. One choice is the
+  demo's: a Next.js app whose scripts run `next build` and `next start` is built and served as in
+  production, since its dev server needs more memory than a visitor's copy has; when the build
+  fails, the dev server runs instead.
 - **The preview** (`src/preview.ts`). A first push makes a container sandbox from the stack's image,
   writes the files, installs and starts the app. Its entrypoint waits until `/data/.push/built`
   holds this push's commit, then runs `/data/.push/start.sh`. A later push snapshots the last
   preview and forks it with the new commit in its environment, so `node_modules` and `.venv` come
   with it; a commit that now runs in another image gets a fresh sandbox instead. Sandboxes reach
-  package registries only.
+  package registries and Google Fonts (which a Next.js build downloads) only.
 - **The address** (`src/worker.ts`, `src/proxy.ts`). A preview host sends each request to the
   visitor's copy or its version's sandbox. A preview, like a copy, is stopped by the remote's alarm
   after five minutes without a request (files kept, memory freed) and started on the next request

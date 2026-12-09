@@ -127,3 +127,69 @@ describe("the Worker's reader", () => {
     }
   })
 })
+
+describe('a Next.js app', () => {
+  /** create-next-app's scripts and dependencies, with a lockfile. */
+  const next = (scripts: Record<string, string>, extra = {}) =>
+    files({
+      'package.json': JSON.stringify({
+        scripts,
+        dependencies: { next: '16.0.0', react: '19.0.0' },
+      }),
+      'package-lock.json': '{}',
+      ...extra,
+    })
+  const created = {
+    dev: 'next dev',
+    build: 'next build',
+    start: 'next start',
+  }
+
+  test('is built and served as in production, without npm beside it', async () => {
+    const plan = await inferPushed(next(created))
+    expect(plan.stack).toBe('next')
+    expect(plan.build).toBe('npm run build')
+    expect(plan.serve).toBe('./node_modules/.bin/next start')
+    expect(plan.start).toBe('npm run dev')
+    expect(plan.environment.NEXT_TELEMETRY_DISABLED).toBe('1')
+  })
+
+  test('runs its own start script when it says more', async () => {
+    const plan = await inferPushed(
+      next({ ...created, start: 'next start --keepAliveTimeout 70000' }),
+    )
+    expect(plan.serve).toBe('npm run start')
+  })
+
+  test('keeps the dev server for a static export, a custom server or no build', async () => {
+    const exported = await inferPushed(
+      next(created, {
+        'next.config.ts': "export default { output: 'export' }\n",
+      }),
+    )
+    const custom = await inferPushed(
+      next({ ...created, start: 'node server.js' }),
+    )
+    const unbuilt = await inferPushed(
+      next({ dev: 'next dev', start: 'next start' }),
+    )
+    for (const plan of [exported, custom, unbuilt]) {
+      expect(plan.build).toBeUndefined()
+      expect(plan.serve).toBeUndefined()
+      expect(plan.start).toBe('npm run dev')
+    }
+  })
+
+  test('changes nothing for another stack', async () => {
+    const plan = await inferPushed(
+      files({
+        'package.json': JSON.stringify({
+          scripts: { dev: 'vite', build: 'vite build', start: 'vite preview' },
+          dependencies: { react: '19.0.0', vite: '6.0.0' },
+        }),
+      }),
+    )
+    expect(plan.build).toBeUndefined()
+    expect(plan.serve).toBeUndefined()
+  })
+})

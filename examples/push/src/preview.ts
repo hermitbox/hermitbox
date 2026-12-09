@@ -5,8 +5,8 @@
  * chose; each push after it forks the last preview's snapshot, so installed
  * dependencies come with it, and rewrites the files, unless the commit now
  * runs in another image, which makes a fresh sandbox. Either way the files go
- * to `/data/repo`, the install runs once, and the app starts when the sandbox's
- * entrypoint sees the build it waits for.
+ * to `/data/repo`, the install runs once, a build where the plan has one, and
+ * the app starts when the sandbox's entrypoint sees the build it waits for.
  *
  * It is not for limits, names or Git: the caller has admitted the push and
  * holds the commit's files.
@@ -61,6 +61,10 @@ export const REGISTRIES = [
   'api.nuget.org',
 ]
 
+/** The font hosts a Next.js build reaches: `next/font/google`, which
+ * create-next-app's layout uses, downloads its fonts while it builds. */
+export const FONTS = ['fonts.googleapis.com', 'fonts.gstatic.com']
+
 /** The longest an install may take. */
 const INSTALL_S = 10 * MINUTE_S
 /** The longest an app may take to answer after its install. */
@@ -83,7 +87,13 @@ export type Built = {
   sandbox: string
   /** The sandbox's own public address at the host's edge. */
   origin: string
-  ms: { sandbox: number; files: number; install: number; ready: number }
+  ms: {
+    sandbox: number
+    files: number
+    install: number
+    build: number
+    ready: number
+  }
 }
 
 /** The entrypoint: wait until the build this sandbox was made for is in
@@ -149,7 +159,7 @@ function running(build: string, plan: Run, allowedHosts: string) {
   return {
     entrypoint: ENTRYPOINT,
     workdir: DATA,
-    egress: { allow: REGISTRIES },
+    egress: { allow: [...REGISTRIES, ...FONTS] },
     ports: [
       {
         name: 'web',
@@ -172,18 +182,28 @@ function running(build: string, plan: Run, allowedHosts: string) {
   }
 }
 
-/** The commands that install and start the app, as `template from` runs
- * them: Python's in a virtual environment of the sandbox's own. */
+/** The commands that install, build and start the app, as `template from`
+ * runs them: Python's in a virtual environment of the sandbox's own. `serve`
+ * starts what the build made, `start` the app without it. */
 function commands(plan: Plan) {
   const activate = plan.python ? '. /data/.venv/bin/activate && ' : ''
   const setup = plan.python
     ? 'test -x /data/.venv/bin/python || python -m venv /data/.venv'
     : 'true'
   const workdir = shellWord(plan.workdir ?? REPO)
+  const run = (command: string) => `cd ${workdir} && ${activate}exec ${command}`
   return {
     install: `${setup} && cd ${REPO} && ${activate}${plan.install ?? 'true'}`,
-    start: `cd ${workdir} && ${activate}exec ${plan.start}`,
+    build: plan.build && `cd ${workdir} && ${activate}${plan.build}`,
+    start: run(plan.start),
+    serve: plan.serve && run(plan.serve),
   }
+}
+
+/** The last line a failed step printed, short enough for one line of Git's. */
+function lastLine(output: string) {
+  const lines = output.trim().split('\n')
+  return (lines.at(-1) ?? '').trim().slice(0, 200)
 }
 
 async function writeFiles(box: Sandbox, files: Map<string, Uint8Array>) {
@@ -225,7 +245,7 @@ async function finish(
   ms: Built['ms'],
   fetcher: typeof fetch = fetch,
 ) {
-  const { install, start } = commands(plan)
+  const { install, build: make, start, serve } = commands(plan)
   let at = Date.now()
   const installed = await ticking(
     say,
@@ -238,7 +258,25 @@ async function finish(
       `The install failed (${plan.install}):\n${(installed.stderr || installed.stdout).slice(-1500)}`,
     )
   say(`installed in ${seconds(ms.install)}`)
-  await box.write(`${STATE_NAME}/start.sh`, `${start}\n`)
+  let starts = start
+  if (make && serve) {
+    at = Date.now()
+    const made = await ticking(
+      say,
+      'building',
+      box.run(['sh', '-c', make], { timeout: INSTALL_S }),
+    )
+    ms.build = Date.now() - at
+    if (made.code === 0) {
+      starts = serve
+      say(`built in ${seconds(ms.build)}`)
+    } else {
+      say(
+        `the build failed (${plan.build}), so the preview runs ${plan.start} instead: ${lastLine(made.stderr || made.stdout)}`,
+      )
+    }
+  }
+  await box.write(`${STATE_NAME}/start.sh`, `${starts}\n`)
   await box.write(`${STATE_NAME}/built`, build)
   at = Date.now()
   const origin = await originOf(box)
@@ -321,7 +359,7 @@ export async function firstPreview(
   onSandbox: (sandbox: string) => Promise<void> = async () => undefined,
   fetcher: typeof fetch = fetch,
 ): Promise<Built> {
-  const ms = { sandbox: 0, files: 0, install: 0, ready: 0 }
+  const ms = { sandbox: 0, files: 0, install: 0, build: 0, ready: 0 }
   let at = Date.now()
   const box = await hb.sandbox({
     image: plan.from,
@@ -392,7 +430,7 @@ export async function nextPreview(
   onSandbox: (sandbox: string) => Promise<void> = async () => undefined,
   fetcher: typeof fetch = fetch,
 ): Promise<Built> {
-  const ms = { sandbox: 0, files: 0, install: 0, ready: 0 }
+  const ms = { sandbox: 0, files: 0, install: 0, build: 0, ready: 0 }
   let at = Date.now()
   const source = await hb.sandbox(from, { wake: false })
   const snapshot = await source.snapshot()
