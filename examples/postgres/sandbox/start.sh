@@ -24,7 +24,7 @@ if [ ! -f "$data/server.key" ]; then
   esac
   echo "ALTER ROLE postgres PASSWORD '$POSTGRES_PASSWORD';" |
     "$pg/bin/postgres" --single -D "$data" -j postgres >/dev/null
-  "$pg/bin/openssl" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+  "$pg/bin/openssl" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -nodes \
     -days 3650 -subj /CN=postgres -keyout "$data/server.key.new" -out "$data/server.crt" 2>/dev/null
   mv "$data/server.key.new" "$data/server.key"
 fi
