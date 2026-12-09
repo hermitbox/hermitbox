@@ -2928,6 +2928,16 @@ __name(handleAgentRequest, "handleAgentRequest");
 
 // integrations/cloudflare/src/sandbox-exec.ts
 var DEFAULT_SANDBOX_DATA_DIR = "/data";
+var INTERCEPT_CA_PATH = "/etc/cloudflare/certs/cloudflare-containers-ca.crt";
+function interceptCaEnv(interceptHttps) {
+  return interceptHttps ? { NODE_EXTRA_CA_CERTS: INTERCEPT_CA_PATH } : {};
+}
+__name(interceptCaEnv, "interceptCaEnv");
+function withSandboxEnv(sandboxEnv, env) {
+  return sandboxEnv || env ? { ...sandboxEnv, ...env } : void 0;
+}
+__name(withSandboxEnv, "withSandboxEnv");
+var TRUST_CA_SH = 'ca="$1"; shift; if [ -r "$ca" ]; then for b in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt; do if [ -w "$b" ] && ! grep -qF "$(sed -n 2p "$ca")" "$b"; then cat "$ca" >> "$b"; fi; done; fi';
 var POSIX_SIGNALS = {
   HUP: 1,
   INT: 2,
@@ -3562,9 +3572,15 @@ function buildBootEntrypoint(entrypoint, options) {
   const waitForRestoreMarker = options?.waitForRestoreMarker;
   const workdir = options?.workdir;
   const supervise = options?.supervise;
-  if (!waitForRestoreMarker && !workdir && !supervise) return [...entrypoint];
+  const trustCa = options?.trustCa;
+  if (!waitForRestoreMarker && !workdir && !supervise && !trustCa)
+    return [...entrypoint];
   const parts = ["set -e"];
   const args = [];
+  if (trustCa) {
+    parts.push(TRUST_CA_SH);
+    args.push(trustCa);
+  }
   if (waitForRestoreMarker) {
     parts.push(
       'marker="$1"; shift; while [ ! -f "$marker" ]; do sleep 0.05; done; rm -f "$marker"'
@@ -3750,10 +3766,12 @@ async function handleSandboxAgentRequest(request, url, host) {
     request,
     {
       exec: /* @__PURE__ */ __name((req) => host.exec(req), "exec"),
-      spawn: /* @__PURE__ */ __name((req) => {
+      spawn: /* @__PURE__ */ __name(async (req) => {
+        const env = withSandboxEnv(await host.sandboxEnv(), req.env);
         const currentMeta = host.current();
         return spawnContainerCommand(host.container(), {
           ...req,
+          env,
           cwd: req.cwd ?? currentMeta?.config.workdir ?? meta.config.workdir
         });
       }, "spawn"),
@@ -3785,6 +3803,14 @@ import {
   SandboxProtocolError as SandboxProtocolError2
 } from "@cloudflare/sandbox";
 var SNAPSHOT_PREFIX2 = "snapshots/";
+async function interceptBackups(container, env, gateway) {
+  if (!env.SNAPSHOTS || !gateway) return;
+  await new DirectoryBackup2(container, gateway, {
+    binding: "SNAPSHOTS",
+    prefix: SNAPSHOT_PREFIX2
+  }).intercept();
+}
+__name(interceptBackups, "interceptBackups");
 async function captureSnapshotArchive(container, env, sandboxId, shimPresent, gatewayOverride) {
   const bucket = env.SNAPSHOTS;
   if (!bucket) {
@@ -4048,6 +4074,23 @@ __name(cloneSnapshotArchive, "cloneSnapshotArchive");
 // integrations/cloudflare/worker/sandbox.ts
 var DEFAULT_AGENT_PORT = 8080;
 var INACTIVITY_BACKSTOP_SECONDS = 30;
+var MAX_INACTIVITY_TIMEOUT_MS = 6 * SDK_DEFAULTS.units.h * SDK_DEFAULTS.secondMs;
+function sandboxEnvOf(config, secrets) {
+  const env = {
+    ...interceptCaEnv(config.egress.interceptHttps),
+    ...config.env,
+    ...secrets
+  };
+  return Object.keys(env).length ? env : void 0;
+}
+__name(sandboxEnvOf, "sandboxEnvOf");
+function inactivityTimeoutMs(idleSeconds) {
+  return Math.min(
+    (idleSeconds + INACTIVITY_BACKSTOP_SECONDS) * SDK_DEFAULTS.secondMs,
+    MAX_INACTIVITY_TIMEOUT_MS
+  );
+}
+__name(inactivityTimeoutMs, "inactivityTimeoutMs");
 var STOP_GRACE_MS = 10 * SDK_DEFAULTS.secondMs;
 var STOP_POLL_MS = 100;
 var WS_NORMAL_CLOSURE = 1e3;
@@ -4357,7 +4400,7 @@ var HermitboxContainer = class extends Container {
         parseCloudflareInstanceType(this.env.HERMITBOX_INSTANCE_TYPE)
       );
     }
-    const bootEnv = config.env || config.secrets ? { ...config.env ?? {}, ...config.secrets ?? {} } : void 0;
+    const bootEnv = sandboxEnvOf(config, config.secrets);
     const persistedConfig = {
       ...config,
       secrets: void 0,
@@ -4372,7 +4415,8 @@ var HermitboxContainer = class extends Container {
     const bootEntrypoint = buildBootEntrypoint(config.entrypoint, {
       workdir: config.workdir,
       waitForRestoreMarker: config.snapshotId || restoreHeld ? RESTORE_READY_MARKER : void 0,
-      supervise: SLEEP_MARKERS
+      supervise: SLEEP_MARKERS,
+      trustCa: config.egress.interceptHttps ? INTERCEPT_CA_PATH : void 0
     });
     this.interceptHttps = config.egress.interceptHttps;
     this.enableInternet = config.egress.enableInternet;
@@ -4403,6 +4447,11 @@ var HermitboxContainer = class extends Container {
           entrypoint: bootEntrypoint,
           labels: config.labels
         });
+        await interceptBackups(
+          this.ctx.container,
+          this.env,
+          backupGatewayFor(this.env, this.ctx)
+        );
         if (config.egress.allowedHosts !== void 0) {
           await this.setAllowedHosts(config.egress.allowedHosts);
         }
@@ -4430,7 +4479,7 @@ var HermitboxContainer = class extends Container {
       }
       if (config.idleSeconds !== void 0 && this.ctx.container?.running) {
         await this.ctx.container.setInactivityTimeout(
-          (config.idleSeconds + INACTIVITY_BACKSTOP_SECONDS) * SDK_DEFAULTS.secondMs
+          inactivityTimeoutMs(config.idleSeconds)
         );
       }
       if (restoreHeld) {
@@ -4670,16 +4719,32 @@ var HermitboxContainer = class extends Container {
       if (this.ctx.container?.running) {
         await this.scheduleNextAlarm();
         await this.ctx.container.setInactivityTimeout(
-          (idleSeconds + INACTIVITY_BACKSTOP_SECONDS) * SDK_DEFAULTS.secondMs
+          inactivityTimeoutMs(idleSeconds)
         );
       }
     });
+  }
+  /**
+   * The sandbox's environment as its entrypoint got it, which every command
+   * run in it inherits, as `docker exec` does on a Linux host: Cloudflare's
+   * `container.exec` starts from the image's environment alone.
+   */
+  async sandboxEnv() {
+    const meta = this.loadMeta();
+    if (!meta) return void 0;
+    const secrets = meta.sealedSecrets ? await unsealSecrets(
+      await this.resolveTokenSecret(),
+      meta.id,
+      meta.sealedSecrets
+    ) : void 0;
+    return sandboxEnvOf(meta.config, secrets);
   }
   async runExec(request) {
     this.renewActivityTimeout();
     const meta = this.loadMeta();
     return executeContainerCommand(this.requireContainer(), {
       ...request,
+      env: withSandboxEnv(await this.sandboxEnv(), request.env),
       cwd: request.cwd ?? meta?.config.workdir
     });
   }
@@ -4809,6 +4874,7 @@ var HermitboxContainer = class extends Container {
         container: /* @__PURE__ */ __name(() => this.requireContainer(), "container"),
         shimPresent: /* @__PURE__ */ __name(() => this.shimPresent(), "shimPresent"),
         exec: /* @__PURE__ */ __name((req) => this.runExec(req), "exec"),
+        sandboxEnv: /* @__PURE__ */ __name(() => this.sandboxEnv(), "sandboxEnv"),
         atGeneration: /* @__PURE__ */ __name((generation, fn) => this.runAtGeneration(generation, fn), "atGeneration"),
         renewActivity: /* @__PURE__ */ __name(() => this.renewActivityTimeout(), "renewActivity"),
         registry: this.registry

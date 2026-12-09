@@ -29,6 +29,7 @@ import type { CloudflareContainerBootConfig } from '../src/backend.ts'
 import {
   createNoFollowFallbackFiles,
   spawnContainerCommand,
+  withSandboxEnv,
 } from '../src/sandbox-exec.ts'
 
 /** What an agent request needs of the sandbox's Durable Object. */
@@ -41,6 +42,8 @@ export type SandboxAgentHost = {
   container(): NonNullable<Container['ctx']['container']>
   shimPresent(): Promise<boolean>
   exec(request: ContainerExecRequest): Promise<ContainerExecResult>
+  /** The environment every command inherits (`HermitboxContainer.sandboxEnv`). */
+  sandboxEnv(): Promise<Record<string, string> | undefined>
   atGeneration<T>(generation: number, fn: () => Promise<T>): Promise<T>
   renewActivity(): void
   registry: ProcessRegistry
@@ -172,10 +175,12 @@ export async function handleSandboxAgentRequest(
     request,
     {
       exec: (req) => host.exec(req),
-      spawn: (req) => {
+      spawn: async (req) => {
+        const env = withSandboxEnv(await host.sandboxEnv(), req.env)
         const currentMeta = host.current()
         return spawnContainerCommand(host.container(), {
           ...req,
+          env,
           cwd: req.cwd ?? currentMeta?.config.workdir ?? meta.config.workdir,
         })
       },

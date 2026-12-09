@@ -36,6 +36,7 @@ import {
   type StoredSnapshot,
 } from '../src/index.ts'
 import {
+  INTERCEPT_CA_PATH,
   RESTORE_READY_MARKER,
   resolvePosixSignal,
   SANDBOX_SHIM_PATH,
@@ -191,6 +192,7 @@ function createContainerHarness(
   const inactivityTimeouts: number[] = []
   const portFetches: Array<{ port: number; url: string }> = []
   const execCommands: string[][] = []
+  const execEnvs: Array<Record<string, string> | undefined> = []
   let currentAlarm: number | null = null
   let running = false
   let supervised = false
@@ -265,13 +267,15 @@ function createContainerHarness(
       resolveMonitor?.()
     },
     setInactivityTimeout: async (ms: number) => {
+      if (ms > 6 * 3_600_000) throw new Error('Over the six-hour backstop.')
       inactivityTimeouts.push(ms)
     },
     interceptOutboundHttp: async (hostname: string) => {
       options?.onInterceptOutboundHttp?.(hostname)
     },
     interceptOutboundHttps: async () => undefined,
-    interceptAllOutboundHttp: async () => undefined,
+    interceptAllOutboundHttp: async () =>
+      options?.onInterceptOutboundHttp?.('*'),
     getTcpPort: (port: number) => ({
       fetch: async (urlOrReq: string | Request) => {
         const url = typeof urlOrReq === 'string' ? urlOrReq : urlOrReq.url
@@ -288,9 +292,13 @@ function createContainerHarness(
     }),
     exec: async (
       command: string[],
-      execOptions?: { stdin?: ReadableStream<Uint8Array> | null },
+      execOptions?: {
+        stdin?: ReadableStream<Uint8Array> | null
+        env?: Record<string, string>
+      },
     ) => {
       execCommands.push(command)
+      execEnvs.push(execOptions?.env)
       if (command.includes('hermitbox-restore-tar') && execOptions?.stdin) {
         const archived = await new Response(execOptions.stdin).text()
         workloadData = archived.replace(/^tar of /, '')
@@ -392,6 +400,7 @@ function createContainerHarness(
     inactivityTimeouts,
     portFetches,
     execCommands,
+    execEnvs,
     r2,
     r2Control,
     isRunning: () => running,
@@ -983,6 +992,49 @@ describe('HermitboxContainer Durable Object hardening', () => {
     expect(h.startConfigs).toHaveLength(2)
     expect(h.data()).toBe('flushed on SIGTERM')
     expect(h.r2.size).toBe(0)
+  })
+
+  test('an idle of a day asks the runtime for at most six hours', async () => {
+    const h = createContainerHarness('sbx-idle-day', {
+      envOverrides: { HERMITBOX_SCHEDULING_POLICY: 'durable_object' },
+    })
+    await h.instance.startWithGeneration(h.id, 1, {
+      ...sleepyConfig,
+      idleSeconds: 86_400,
+    })
+    expect(h.instance.sleepAfter).toBe('86400s')
+    expect(h.inactivityTimeouts).toEqual([6 * 3_600_000])
+  })
+
+  test('commands get the sandbox env, secrets and the intercept CA', async () => {
+    const intercepted: string[] = []
+    const h = createContainerHarness('sbx-exec-env', {
+      onInterceptOutboundHttp: (host) => intercepted.push(host),
+      onGatewayLookup: () => () => ({}),
+      envOverrides: { HERMITBOX_SCHEDULING_POLICY: 'durable_object' },
+    })
+    await h.instance.startWithGeneration(h.id, 1, {
+      ...sleepyConfig,
+      env: { NPM_CONFIG_CACHE: '/data/npm' },
+      secrets: { TOKEN: 'kept' },
+      egress: {
+        enableInternet: false,
+        allowedHosts: ['registry.npmjs.org'],
+        interceptHttps: true,
+        hostFirewall: true,
+      },
+    })
+    expect(h.startConfigs[0]?.entrypoint).toContain(INTERCEPT_CA_PATH)
+    // The backup host is taken before the egress catch-all, which takes all.
+    expect(intercepted.indexOf('backups.sandbox.internal')).toBe(0)
+    expect(intercepted).toContain('*')
+    await h.instance.runExec({ command: ['npm', 'ci'], env: { CI: '1' } })
+    expect(h.execEnvs.at(-1)).toEqual({
+      NODE_EXTRA_CA_CERTS: INTERCEPT_CA_PATH,
+      NPM_CONFIG_CACHE: '/data/npm',
+      TOKEN: 'kept',
+      CI: '1',
+    })
   })
 
   test('sleep saves what the workload writes on SIGTERM', async () => {

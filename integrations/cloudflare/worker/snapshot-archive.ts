@@ -35,6 +35,24 @@ import type {
 
 export const SNAPSHOT_PREFIX = 'snapshots/'
 
+/**
+ * Routes the container's backup host to `DirectoryBackupGateway`, refusing
+ * it until a backup or restore grants it. Called once the container starts
+ * and before an egress allowlist or denylist installs its catch-all, which
+ * would otherwise take that host too and refuse every part of a backup.
+ */
+export async function interceptBackups(
+  container: NonNullable<Container['ctx']['container']>,
+  env: CloudflareWorkerEnv,
+  gateway: DirectoryBackupGatewayBinding | undefined,
+): Promise<void> {
+  if (!env.SNAPSHOTS || !gateway) return
+  await new DirectoryBackup(container, gateway, {
+    binding: 'SNAPSHOTS',
+    prefix: SNAPSHOT_PREFIX,
+  }).intercept()
+}
+
 export async function captureSnapshotArchive(
   container: NonNullable<Container['ctx']['container']>,
   env: CloudflareWorkerEnv,

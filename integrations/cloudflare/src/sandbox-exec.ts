@@ -19,6 +19,36 @@ import { SDK_DEFAULTS } from '../../../sdk/typescript/src/generated/defaults.ts'
 
 export const DEFAULT_SANDBOX_DATA_DIR = '/data'
 
+/**
+ * The CA that signs HTTPS Cloudflare's runtime intercepts (`interceptHttps`,
+ * on whenever egress has an allowlist or a denylist), which the container must
+ * trust: the path `@cloudflare/containers`' README gives.
+ */
+export const INTERCEPT_CA_PATH =
+  '/etc/cloudflare/certs/cloudflare-containers-ca.crt'
+
+/** Makes Node (npm, npx, Wrangler) add the intercept CA to its own roots. */
+export function interceptCaEnv(
+  interceptHttps: boolean,
+): Record<string, string> {
+  return interceptHttps ? { NODE_EXTRA_CA_CERTS: INTERCEPT_CA_PATH } : {}
+}
+
+/** A command's environment: the sandbox's, under the command's own. */
+export function withSandboxEnv(
+  sandboxEnv: Record<string, string> | undefined,
+  env: Record<string, string> | undefined,
+): Record<string, string> | undefined {
+  return sandboxEnv || env ? { ...sandboxEnv, ...env } : undefined
+}
+
+/**
+ * Appends the CA in `$1` to the system bundle of Debian, Ubuntu and Alpine
+ * (and of RHEL) once, so curl, git, OpenSSL and pip trust intercepted HTTPS.
+ */
+const TRUST_CA_SH =
+  'ca="$1"; shift; if [ -r "$ca" ]; then for b in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt; do if [ -w "$b" ] && ! grep -qF "$(sed -n 2p "$ca")" "$b"; then cat "$ca" >> "$b"; fi; done; fi'
+
 /** IEEE Std 1003.1 / Linux `signal(7)` signal numbers understood across runtimes. */
 const POSIX_SIGNALS = {
   HUP: 1,
@@ -805,6 +835,8 @@ export function buildBootEntrypoint(
     workdir?: string
     waitForRestoreMarker?: string
     supervise?: SleepMarkers
+    /** A CA to add to the system bundle before anything else runs. */
+    trustCa?: string
   },
 ): string[] | undefined {
   if (!entrypoint?.length) {
@@ -821,9 +853,15 @@ export function buildBootEntrypoint(
   const waitForRestoreMarker = options?.waitForRestoreMarker
   const workdir = options?.workdir
   const supervise = options?.supervise
-  if (!waitForRestoreMarker && !workdir && !supervise) return [...entrypoint]
+  const trustCa = options?.trustCa
+  if (!waitForRestoreMarker && !workdir && !supervise && !trustCa)
+    return [...entrypoint]
   const parts = ['set -e']
   const args: string[] = []
+  if (trustCa) {
+    parts.push(TRUST_CA_SH)
+    args.push(trustCa)
+  }
   if (waitForRestoreMarker) {
     parts.push(
       'marker="$1"; shift; while [ ! -f "$marker" ]; do sleep 0.05; done; rm -f "$marker"',
