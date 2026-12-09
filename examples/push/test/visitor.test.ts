@@ -139,23 +139,11 @@ test('copies quiet for the idle time stop; the alarm waits for the next', () => 
 })
 
 test('the bar says whose copy it is and why a preview is shared', () => {
-  expect(
-    barText({
-      kind: 'own',
-      others: 41,
-      ends: '24 h after your last visit',
-      moment: false,
-    }),
-  ).toContain('41 other people have their own')
+  expect(barText({ kind: 'own' })).toBe('A copy')
   expect(barText({ kind: 'shared', reason: 'full', cap: 8 })).toContain(
-    'All 8 private copies are in use',
+    'All 8 copies are in use',
   )
-  const html = barHtml({
-    kind: 'own',
-    others: 0,
-    ends: '24 h after your last visit',
-    moment: true,
-  })
+  const html = barHtml({ kind: 'own' })
   expect(html).toContain('action="/.hermitbox/moment"')
   expect(html).toContain('action="/.hermitbox/start-over"')
   expect(barHtml({ kind: 'shared', reason: 'none', cap: 2 })).not.toContain(
@@ -178,9 +166,7 @@ test('a pending bar frames the check page, which asks for the copy', () => {
   expect(page).toContain("appearance: 'interaction-only'")
   // A moment id can't close the script it is written into.
   expect(page).not.toContain('</script><script>alert')
-  expect(barText({ kind: 'pending', siteKey: 'k' })).toContain(
-    'while your own copy is made',
-  )
+  expect(barText({ kind: 'pending', siteKey: 'k' })).toBe('Making a copy…')
 })
 
 test('a moment cookie is read back only on its signed host', async () => {

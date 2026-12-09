@@ -48,9 +48,9 @@ the push left it (anything the app keeps on disk, such as a SQLite file or uploa
 everything; the next person who opens the link gets a clean copy, not yours. A bar at the bottom of
 each page says so, with two buttons:
 
-- **Pass on this moment** saves your copy as it is now into a new link. Everyone who opens that link
-  gets their own copy of your moment, and what they do to it stays theirs.
-- **Start over** throws your copy away; the next page is a fresh one.
+- **Share** saves the copy as it is now into a new link. Each person who opens it gets a new copy
+  of that moment.
+- **Reset** throws the copy away; the next page is a fresh one.
 
 A copy stops after five minutes without a request, which frees its memory and keeps its files, and
 starts again on your next visit. It is deleted with its remote: by default a day after your last

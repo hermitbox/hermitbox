@@ -9,7 +9,7 @@
  * - Derived internal credentials without `HERMITBOX_API_KEY`
  * - Wrangler Durable Object app push -> port forwarding -> R2 idle stop/start
  * - Push v2 forking a stopped v1 preview with `node_modules` preserved
- * - Pooled visitor copy, per-visitor stop/start state, and "pass on this moment"
+ * - Pooled visitor copy, per-visitor stop/start state, and "share"
  * - Refusal of unsupported images when not baked into the preview image
  */
 
@@ -770,7 +770,7 @@ describe('examples/push Cloudflare Containers preset', () => {
     )
     expect(await afterCopyWake?.json()).toMatchObject({ count: 1 })
 
-    // Pass on this moment snapshots visitor 1's copy cleanly for visitor 2.
+    // Share snapshots visitor 1's copy cleanly for visitor 2.
     const momentSnap = await snapshotOf(hb, pooled.id)
     const visitor2 = await copyFrom(
       hb,
