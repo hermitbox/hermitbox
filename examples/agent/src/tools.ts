@@ -89,13 +89,56 @@ function message(error: unknown) {
 }
 
 /** Starts `command` as the sandbox's server on `port` and returns its URL. */
+/** A Python script, run in the sandbox, that prints the path of the first
+ * page a server on port `argv[1]` serves: nothing when its root is a page,
+ * else the first folder (two deep) or HTML file its directory listings name,
+ * leaving out hidden ones. A static file server's root is a listing of the
+ * folder it serves, so the page is where the agent wrote it. */
+export const FIND_PAGE = `
+import re, sys, urllib.request
+base = 'http://127.0.0.1:%s/' % sys.argv[1]
+def get(path):
+    try:
+        return urllib.request.urlopen(base + path, timeout=5).read(65536).decode('utf-8', 'replace')
+    except Exception:
+        return None
+paths = ['']
+for depth in range(3):
+    deeper = []
+    for path in paths:
+        body = get(path)
+        if body is None:
+            continue
+        if 'Directory listing for' not in body:
+            print(path)
+            sys.exit()
+        for href in re.findall(r'href="([^"?#]+)"', body):
+            if href.startswith(('.', '/')) or '://' in href:
+                continue
+            if href.endswith('/'):
+                deeper.append(path + href)
+            elif href.endswith(('.html', '.htm')):
+                print(path + href)
+                sys.exit()
+    paths = deeper
+`
+
 async function serve(box: Sandbox, command: string, port: number) {
   const script = `${SERVICES}/${port}.sh`
   await box.write(script.slice(DATA.length + 1), serviceScript(command, port))
   const server = await box.spawn(['sh', script])
   try {
-    const url = await server.expose(port, { timeout: limits.serveS })
-    return { url, port, note: 'It starts again whenever the computer wakes.' }
+    const root = await server.expose(port, { timeout: limits.serveS })
+    const found = await box.run(['python3', '-c', FIND_PAGE, String(port)], {
+      timeout: limits.commandS,
+    })
+    const page = found.code === 0 ? found.stdout.trim() : ''
+    const url = page ? `${root}/${page}` : root
+    return {
+      url,
+      port,
+      note: `Give the user this URL. ${page ? `The server's root lists files; the page is ${page}. ` : ''}It starts again whenever the computer wakes.`,
+    }
   } catch (error) {
     // A server that never answered isn't started again on the next wake.
     await box.run(['rm', '-f', script])

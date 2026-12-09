@@ -11,6 +11,7 @@ import { limits } from '../src/limits.ts'
 import {
   agentTools,
   clip,
+  FIND_PAGE,
   quoted,
   serviceScript,
   shellCommand,
@@ -135,6 +136,11 @@ test('a served port is written down for the next wake and its URL reported', asy
     serviceScript(command, 8000),
   ])
   expect(calls[1]).toEqual(['spawn', ['sh', `${SERVICES}/8000.sh`]])
+  expect(calls[2]).toEqual([
+    'run',
+    ['python3', '-c', FIND_PAGE, '8000'],
+    { timeout: limits.commandS },
+  ])
   expect(heard).toContainEqual(['served', 8000, URL])
   expect(heard.at(-1)).toEqual([
     'returned',
@@ -193,4 +199,38 @@ test('a shell answer is cut and its call reported', async () => {
     'sandbox_shell',
     { command: 'yes' },
   ])
+})
+
+test('a served folder gives the URL of its page, not of its listing', async () => {
+  const { box } = fakeBox({ stdout: 'site/\n' })
+  const { watch, heard } = watching()
+  const result = await call(box, watch, 'sandbox_serve', {
+    command: 'python3 -m http.server 8000',
+    port: 8000,
+  })
+  expect(result).toMatchObject({ url: `${URL}/site/` })
+  expect(heard).toContainEqual(['served', 8000, `${URL}/site/`])
+})
+
+test('the page finder walks a real file server to the folder with the page', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'agent-page-'))
+  Bun.spawnSync(['mkdir', '-p', `${root}/.agent`, `${root}/site`])
+  writeFileSync(join(root, 'site/index.html'), '<h1>hi</h1>')
+  const port = 20000 + Math.floor(Math.random() * 20000)
+  const server = Bun.spawn(
+    ['python3', '-m', 'http.server', String(port), '--bind', '127.0.0.1'],
+    { cwd: root, stdout: 'ignore', stderr: 'ignore' },
+  )
+  try {
+    let found = ''
+    for (let i = 0; i < 50 && !found; i++) {
+      await Bun.sleep(100)
+      found = Bun.spawnSync(['python3', '-c', FIND_PAGE, String(port)])
+        .stdout.toString()
+        .trim()
+    }
+    expect(found).toBe('site/')
+  } finally {
+    server.kill()
+  }
 })

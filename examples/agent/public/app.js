@@ -84,7 +84,10 @@ function add(tag, className, text) {
 function said(answer) {
   // The model writes Markdown; its bold marks are dropped, the rest kept.
   const text = answer.replace(/\*\*([^*\n]+)\*\*/g, '$1')
-  const own = (status.servers ?? []).map((server) => server.url)
+  // A server's links are its port's URL and anything under it.
+  const own = (status.servers ?? []).map(
+    (server) => server.url.match(/^.*\/ports\/\d+/)?.[0] ?? server.url,
+  )
   const box = $('log')
   const stuck = box.scrollHeight - box.scrollTop - box.clientHeight < 60
   const el = add('div', 'say')
