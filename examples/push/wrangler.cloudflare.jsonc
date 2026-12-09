@@ -87,6 +87,8 @@
   "vars": {
     // Replace "push.example.com" above and here with your Cloudflare domain.
     // For local `bun run dev:cloudflare`, set PUSH_HOST="localhost:8787" in .dev.vars.
+    // Put your Turnstile widget's site key in TURNSTILE_SITE_KEY: this one is
+    // Turnstile's test key, which only its test secret accepts.
     "PUSH_HOST": "push.example.com",
     "HERMITBOX_PROJECT": "push",
     "HERMITBOX_SCHEDULING_POLICY": "durable_object",

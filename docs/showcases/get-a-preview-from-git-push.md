@@ -95,7 +95,7 @@ The Cloudflare preset runs `HermitboxControl` and `HermitboxContainer` inside th
    bun install
    ```
 
-2. Put your domain in `PUSH_HOST` and `routes` (`<host>` and `*.<host>/*`) in `wrangler.cloudflare.jsonc`, with a proxied `*.<host>` DNS record and an Advanced Edge Certificate covering `*.<host>` (`.workers.dev` has no wildcard subdomains and is refused so each preview keeps its own browser origin and root-relative asset URLs). Sign in to Cloudflare (`bunx wrangler login`), create a Turnstile widget for your domain, create the `hermitbox-push-snapshots` R2 bucket (`bunx wrangler r2 bucket create hermitbox-push-snapshots`), set `TURNSTILE_SECRET`, and deploy:
+2. Put your domain in `PUSH_HOST` and `routes` (`<host>` and `*.<host>/*`) in `wrangler.cloudflare.jsonc`, with a proxied `*.<host>` DNS record (`.workers.dev` has no wildcard subdomains and is refused so each preview keeps its own browser origin and root-relative asset URLs). The Custom Domain route on `<host>` brings a certificate for `<host>` and `*.<host>`, active a minute or two after the first deploy. Sign in to Cloudflare (`bunx wrangler login`), create a Turnstile widget for your domain and put its site key in `TURNSTILE_SITE_KEY`, create the `hermitbox-push-snapshots` R2 bucket (`bunx wrangler r2 bucket create hermitbox-push-snapshots`), set `TURNSTILE_SECRET`, and deploy:
 
    ```sh
    bunx wrangler secret put TURNSTILE_SECRET --config wrangler.cloudflare.jsonc
@@ -108,7 +108,7 @@ The Cloudflare preset runs `HermitboxControl` and `HermitboxContainer` inside th
    git push https://<host>/my-app main
    ```
 
-   To remove the deploy later without leaving the Container application billing, delete the Worker (`bunx wrangler delete --config wrangler.cloudflare.jsonc`), remove its container app (`bunx wrangler containers list`, then `bunx wrangler containers delete <id>`), and remove the R2 bucket (`hermitbox-push-snapshots`).
+   To remove the deploy later without leaving the Container application billing, delete the Worker (`bunx wrangler delete --config wrangler.cloudflare.jsonc`), remove its container app (`bunx wrangler containers list`, then `bunx wrangler containers delete <id>`), empty and remove the R2 bucket (`hermitbox-push-snapshots`; Cloudflare refuses to delete a bucket that still holds objects), and delete the `*.<host>` DNS record. Deleting the Worker removes its routes, the Custom Domain and its certificate.
 
 ### Option B: Linux host (`wrangler.toml`)
 
@@ -135,8 +135,8 @@ Hermitbox on a Linux server the Worker can reach.
 
 3. In `wrangler.toml`, put your hostname in `PUSH_HOST` and in both `routes` (the host itself and
    `*.` under it), and your host's API URL in `HERMITBOX_API_URL`. A wildcard hostname needs a
-   certificate that covers it: an advanced certificate for `<host>` and `*.<host>`, under SSL/TLS ›
-   Edge Certificates, and a proxied DNS record for `*.<host>`.
+   proxied DNS record for `*.<host>`; the Custom Domain route on `<host>` brings a certificate for
+   `<host>` and `*.<host>`, active a minute or two after the first deploy.
 
 4. Make a Turnstile widget for your hostname, put its site key in `TURNSTILE_SITE_KEY`, and give the
    Worker its secrets:

@@ -36,10 +36,13 @@ import {
 import {
   buildBootEntrypoint,
   executeContainerCommand,
+  INTERCEPT_CA_PATH,
+  interceptCaEnv,
   probeSandboxShim,
   RESTORE_READY_MARKER,
   resumeHeldWorkload,
   SLEEP_MARKERS,
+  withSandboxEnv,
 } from '../src/sandbox-exec.ts'
 import { sealSecrets, unsealSecrets } from '../src/tokens.ts'
 import {
@@ -52,6 +55,7 @@ import {
   captureSnapshotArchive,
   cloneSnapshotArchive,
   deleteSnapshotArchive,
+  interceptBackups,
   restoreSnapshotArchive,
   saveSleepArchive,
 } from './snapshot-archive.ts'
@@ -74,6 +78,38 @@ type PersistedContainerMeta = {
 
 const DEFAULT_AGENT_PORT = 8080
 const INACTIVITY_BACKSTOP_SECONDS = 30
+/**
+ * The longest `ctx.container.setInactivityTimeout` takes: Cloudflare's runtime
+ * refuses more with "The maximum amount of time that a container can stay
+ * disconnected from a Durable Object is 6 hours". A longer idle is still kept
+ * by `sleepAfter`, which the Durable Object's alarm loop checks while it runs.
+ */
+const MAX_INACTIVITY_TIMEOUT_MS =
+  6 * SDK_DEFAULTS.units.h * SDK_DEFAULTS.secondMs
+
+/**
+ * A sandbox's environment: its own variables and secrets, over what makes
+ * Node trust the CA that signs intercepted HTTPS when its egress has one.
+ */
+export function sandboxEnvOf(
+  config: Pick<CloudflareContainerBootConfig, 'env' | 'egress'>,
+  secrets: Record<string, string> | undefined,
+): Record<string, string> | undefined {
+  const env = {
+    ...interceptCaEnv(config.egress.interceptHttps),
+    ...config.env,
+    ...secrets,
+  }
+  return Object.keys(env).length ? env : undefined
+}
+
+/** The runtime's backstop for an idle of `idleSeconds`, within its limit. */
+export function inactivityTimeoutMs(idleSeconds: number): number {
+  return Math.min(
+    (idleSeconds + INACTIVITY_BACKSTOP_SECONDS) * SDK_DEFAULTS.secondMs,
+    MAX_INACTIVITY_TIMEOUT_MS,
+  )
+}
 /**
  * How long a stop or a sleep waits after its signal before it destroys the
  * container: a PID 1 with no handler (`sleep`, `tail`) ignores SIGTERM.
@@ -466,10 +502,7 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
       )
     }
 
-    const bootEnv =
-      config.env || config.secrets
-        ? { ...(config.env ?? {}), ...(config.secrets ?? {}) }
-        : undefined
+    const bootEnv = sandboxEnvOf(config, config.secrets)
     const persistedConfig: CloudflareContainerBootConfig = {
       ...config,
       secrets: undefined,
@@ -491,6 +524,7 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
       waitForRestoreMarker:
         config.snapshotId || restoreHeld ? RESTORE_READY_MARKER : undefined,
       supervise: SLEEP_MARKERS,
+      trustCa: config.egress.interceptHttps ? INTERCEPT_CA_PATH : undefined,
     })
 
     this.interceptHttps = config.egress.interceptHttps
@@ -524,6 +558,12 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
           entrypoint: bootEntrypoint,
           labels: config.labels,
         })
+        // Before the egress catch-all, which takes every host after it.
+        await interceptBackups(
+          this.ctx.container,
+          this.env,
+          backupGatewayFor(this.env, this.ctx),
+        )
         if (config.egress.allowedHosts !== undefined) {
           await this.setAllowedHosts(config.egress.allowedHosts)
         }
@@ -551,8 +591,7 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
       }
       if (config.idleSeconds !== undefined && this.ctx.container?.running) {
         await this.ctx.container.setInactivityTimeout(
-          (config.idleSeconds + INACTIVITY_BACKSTOP_SECONDS) *
-            SDK_DEFAULTS.secondMs,
+          inactivityTimeoutMs(config.idleSeconds),
         )
       }
       if (restoreHeld) {
@@ -821,10 +860,28 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
       if (this.ctx.container?.running) {
         await this.scheduleNextAlarm()
         await this.ctx.container.setInactivityTimeout(
-          (idleSeconds + INACTIVITY_BACKSTOP_SECONDS) * SDK_DEFAULTS.secondMs,
+          inactivityTimeoutMs(idleSeconds),
         )
       }
     })
+  }
+
+  /**
+   * The sandbox's environment as its entrypoint got it, which every command
+   * run in it inherits, as `docker exec` does on a Linux host: Cloudflare's
+   * `container.exec` starts from the image's environment alone.
+   */
+  async sandboxEnv(): Promise<Record<string, string> | undefined> {
+    const meta = this.loadMeta()
+    if (!meta) return undefined
+    const secrets = meta.sealedSecrets
+      ? await unsealSecrets(
+          await this.resolveTokenSecret(),
+          meta.id,
+          meta.sealedSecrets,
+        )
+      : undefined
+    return sandboxEnvOf(meta.config, secrets)
   }
 
   async runExec(request: ContainerExecRequest): Promise<ContainerExecResult> {
@@ -832,6 +889,7 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
     const meta = this.loadMeta()
     return executeContainerCommand(this.requireContainer(), {
       ...request,
+      env: withSandboxEnv(await this.sandboxEnv(), request.env),
       cwd: request.cwd ?? meta?.config.workdir,
     })
   }
@@ -975,6 +1033,7 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
         container: () => this.requireContainer(),
         shimPresent: () => this.shimPresent(),
         exec: (req) => this.runExec(req),
+        sandboxEnv: () => this.sandboxEnv(),
         atGeneration: (generation, fn) => this.runAtGeneration(generation, fn),
         renewActivity: () => this.renewActivityTimeout(),
         registry: this.registry,

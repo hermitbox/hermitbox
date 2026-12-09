@@ -73,7 +73,7 @@ You need [Bun](https://bun.sh) and a Cloudflare Workers Paid account (for Artifa
 
 Every preview and visitor copy runs inside a `HermitboxContainer` Durable Object using [Cloudflare Containers](https://developers.cloudflare.com/containers/) and an R2 `SNAPSHOTS` bucket (`wrangler.cloudflare.jsonc` and `Dockerfile`, leaving `wrangler.toml` for the Linux host). `/data` (the app, `node_modules`, `.venv`, and local SQLite state) is archived to R2 when a container stops or sleeps and restored on the next start or wake, while Node, Wrangler, and Python come baked into `Dockerfile` (other languages are refused unless added there).
 
-Each preview (`https://<name>-v<n>.<host>`) needs its own subdomain origin for browser isolation and root-relative asset URLs (such as `/src/main.js` and Vite's client script). Because `.workers.dev` has no wildcard subdomains, `wrangler.cloudflare.jsonc` sets `"workers_dev": false` and `worker.ts` refuses `.workers.dev` hosts: set your Cloudflare domain in `routes` (`<host>` and `*.<host>/*`, with a proxied `*.<host>` DNS record and an Advanced Edge Certificate covering `*.<host>`) and `PUSH_HOST`, create the `hermitbox-push-snapshots` R2 bucket, and deploy:
+Each preview (`https://<name>-v<n>.<host>`) needs its own subdomain origin for browser isolation and root-relative asset URLs (such as `/src/main.js` and Vite's client script). Because `.workers.dev` has no wildcard subdomains, `wrangler.cloudflare.jsonc` sets `"workers_dev": false` and `worker.ts` refuses `.workers.dev` hosts: set your Cloudflare domain in `routes` (`<host>` and `*.<host>/*`, with a proxied `*.<host>` DNS record; the Custom Domain route on `<host>` brings a certificate for `<host>` and `*.<host>`, active a minute or two after the first deploy) and `PUSH_HOST`, your Turnstile widget's site key in `TURNSTILE_SITE_KEY`, create the `hermitbox-push-snapshots` R2 bucket, and deploy:
 
 ```sh
 bun install
@@ -90,6 +90,8 @@ bunx wrangler containers list
 bunx wrangler containers delete <container-app-id>
 bunx wrangler r2 bucket delete hermitbox-push-snapshots
 ```
+
+Deleting the Worker also removes its routes, the Custom Domain and its certificate. Cloudflare refuses to delete an R2 bucket that still holds objects, so delete the objects in `hermitbox-push-snapshots` first, and delete the `*.<host>` DNS record you added by hand.
 
 ### Preset 2: Linux host (`wrangler.toml`, used by `push.hermitbox.dev`)
 
