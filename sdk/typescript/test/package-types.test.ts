@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
  * The packed SDK typechecks in a strict TypeScript project that installs it: the release's own
- * build and pack, then `tsc` over a consumer with `erasableSyntaxOnly`, no DOM library and
- * `skipLibCheck` off, so every declaration the package ships is checked under the consumer's
- * options. Not for the SDK's behaviour, which the other tests here cover.
+ * build and pack, then `tsc` over consumers with `erasableSyntaxOnly` and no DOM library. One
+ * imports every entry point that needs no AI framework, with `skipLibCheck` off, so the
+ * declarations it reaches are checked under the consumer's options; the other imports every entry
+ * point with the optional peers installed. Not for the SDK's behaviour, which the other tests
+ * here cover.
  */
 import { expect, test } from 'bun:test'
 import {
@@ -49,6 +51,8 @@ function link(modules: string, name: string) {
 
 const consumer = `import { Hermitbox, HermitboxError, type Sandbox } from 'hermitbox'
 import * as backend from 'hermitbox/backend'
+import * as codingAgents from 'hermitbox/coding-agents'
+import * as provider from 'hermitbox/provider'
 
 export async function first(box: Hermitbox): Promise<Sandbox | undefined> {
   try {
@@ -58,12 +62,23 @@ export async function first(box: Hermitbox): Promise<Sandbox | undefined> {
     throw error
   }
 }
-export const surface = backend
+export const surface = { backend, codingAgents, provider }
+`
+
+// Every entry point, as a project that installed each optional peer would import them.
+const everything = `${Object.keys(manifest.exports)
+  .map(
+    (entry, index) =>
+      `import * as entry${index} from 'hermitbox${entry.slice(1)}'\n`,
+  )
+  .join('')}export const surface = [${Object.keys(manifest.exports)
+  .map((_, index) => `entry${index}`)
+  .join(', ')}]
 `
 
 const strict = {
-  target: 'ES2022',
-  lib: ['ES2022'],
+  target: 'ES2023',
+  lib: ['ES2023'],
   types: ['node'],
   strict: true,
   erasableSyntaxOnly: true,
@@ -72,6 +87,18 @@ const strict = {
   noEmit: true,
   skipLibCheck: false,
 }
+
+// The AI frameworks' own declarations need the DOM library or looser options, so the consumer
+// of every entry point skips checking declarations; it still resolves and reads every one the
+// SDK ships, and an error in a source file is never skipped.
+const consumers = [
+  { name: 'core', source: consumer, options: strict },
+  {
+    name: 'everything',
+    source: everything,
+    options: { ...strict, skipLibCheck: true },
+  },
+]
 
 test(
   'a strict project typechecks against the packed SDK',
@@ -102,6 +129,8 @@ test(
       )
       expect(extract.code).toBe(0)
       for (const name of Object.keys(manifest.dependencies)) link(modules, name)
+      for (const name of Object.keys(manifest.peerDependencies))
+        link(modules, name)
       link(modules, '@types/node')
 
       // Every entry point's types are declarations the package ships.
@@ -113,31 +142,36 @@ test(
       }
 
       writeFileSync(join(project, 'package.json'), '{ "type": "module" }\n')
-      writeFileSync(join(project, 'main.ts'), consumer)
       const tsc = join(repo, 'node_modules/typescript/bin/tsc')
-      for (const resolution of [
-        { module: 'NodeNext', moduleResolution: 'NodeNext' },
-        { module: 'ESNext', moduleResolution: 'Bundler' },
-      ]) {
-        const config = join(
-          project,
-          `tsconfig.${resolution.moduleResolution}.json`,
-        )
-        writeFileSync(
-          config,
-          JSON.stringify({
-            compilerOptions: { ...strict, ...resolution },
-            files: ['main.ts'],
-          }),
-        )
-        const checked = run(['bun', tsc, '-p', config, '--listFiles'], project)
-        expect(checked.output).not.toContain('error TS')
-        expect(checked.code).toBe(0)
-        // The consumer read the shipped declarations, never the sources.
-        expect(checked.output).toContain(
-          'node_modules/hermitbox/dist/index.d.ts',
-        )
-        expect(checked.output).not.toContain('node_modules/hermitbox/src/')
+      for (const { name, source, options } of consumers) {
+        writeFileSync(join(project, `${name}.ts`), source)
+        for (const resolution of [
+          { module: 'NodeNext', moduleResolution: 'NodeNext' },
+          { module: 'ESNext', moduleResolution: 'Bundler' },
+        ]) {
+          const config = join(
+            project,
+            `tsconfig.${name}.${resolution.moduleResolution}.json`,
+          )
+          writeFileSync(
+            config,
+            JSON.stringify({
+              compilerOptions: { ...options, ...resolution },
+              files: [`${name}.ts`],
+            }),
+          )
+          const checked = run(
+            ['bun', tsc, '-p', config, '--listFiles'],
+            project,
+          )
+          expect(checked.output).not.toContain('error TS')
+          expect(checked.code).toBe(0)
+          // The consumer read the shipped declarations, never the sources.
+          expect(checked.output).toContain(
+            'node_modules/hermitbox/dist/index.d.ts',
+          )
+          expect(checked.output).not.toContain('node_modules/hermitbox/src/')
+        }
       }
     } finally {
       rmSync(work, { recursive: true, force: true })

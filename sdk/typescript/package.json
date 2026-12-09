@@ -117,7 +117,8 @@
     "@langchain/core": "^1.5.1",
     "@anthropic-ai/claude-agent-sdk": "^0.3.332",
     "@mastra/core": "^1.86.0",
-    "@llamaindex/core": "^0.6.22"
+    "@llamaindex/core": "^0.6.22",
+    "@rivet-dev/sandbox-adapter": "^0.5.7"
   },
   "peerDependenciesMeta": {
     "ai": {
@@ -145,6 +146,9 @@
       "optional": true
     },
     "@llamaindex/core": {
+      "optional": true
+    },
+    "@rivet-dev/sandbox-adapter": {
       "optional": true
     }
   },
