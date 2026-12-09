@@ -27,21 +27,6 @@ export function isName(name: string) {
   return NAME.test(name) && !VERSIONED.test(name)
 }
 
-export const PREVIEW_PREFIX = '/_preview/'
-
-function parsePreviewLabel(label: string) {
-  const versioned = /^(.+)-v(\d+)$/.exec(label)
-  const name = versioned ? (versioned[1] ?? '') : label
-  if (!isName(name)) return
-  return { name, version: versioned ? Number(versioned[2]) : 0 }
-}
-
-/** Whether previews on `base` must share its origin path (`.workers.dev`
- * does not support wildcard subdomains). */
-export function usesPathPreviews(base: string) {
-  return base.toLowerCase().endsWith('.workers.dev')
-}
-
 /** Which remote and version a preview address names under `base`, or
  * nothing when it isn't one. Version 0 means the newest. */
 export function readPreviewHost(host: string, base: string) {
@@ -49,21 +34,10 @@ export function readPreviewHost(host: string, base: string) {
   if (!host.endsWith(suffix)) return
   const label = host.slice(0, -suffix.length)
   if (label.includes('.')) return
-  return parsePreviewLabel(label)
-}
-
-/** Which remote and version a `/_preview/<label>/...` path names. */
-export function readPreviewPath(pathname: string) {
-  const match = /^\/_preview\/([^/]+)(\/.*)?$/.exec(pathname)
-  if (!match) return
-  const label = match[1] ?? ''
-  const parsed = parsePreviewLabel(label)
-  if (!parsed) return
-  return {
-    ...parsed,
-    prefix: `${PREVIEW_PREFIX}${label}`,
-    rest: match[2] ?? '',
-  }
+  const versioned = /^(.+)-v(\d+)$/.exec(label)
+  const name = versioned ? versioned[1] : label
+  if (!isName(name)) return
+  return { name, version: versioned ? Number(versioned[2]) : 0 }
 }
 
 /** The address of `name`'s version `n` (or its newest, for 0). */
@@ -73,10 +47,7 @@ export function previewUrl(
   name: string,
   n = 0,
 ) {
-  const label = n ? `${name}-v${n}` : name
-  return usesPathPreviews(base)
-    ? `${protocol}//${base}${PREVIEW_PREFIX}${label}/`
-    : `${protocol}//${label}.${base}`
+  return `${protocol}//${n ? `${name}-v${n}` : name}.${base}`
 }
 
 const FIRST = [

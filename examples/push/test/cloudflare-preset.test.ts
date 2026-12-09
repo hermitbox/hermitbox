@@ -38,12 +38,7 @@ import {
 } from '../src/backend.ts'
 import { inferPushed } from '../src/infer.ts'
 import { DEFAULT_LIMITS } from '../src/limits.ts'
-import {
-  previewUrl,
-  readPreviewHost,
-  readPreviewPath,
-  usesPathPreviews,
-} from '../src/names.ts'
+import { previewUrl, readPreviewHost } from '../src/names.ts'
 import {
   allowedHosts,
   copyFrom,
@@ -86,7 +81,6 @@ const { forward, upstreamUrl } = (await import(proxyPath)) as {
     ctx: ExecutionContext,
     origin: string,
     sandbox: string,
-    mountPrefix?: string,
   ) => Promise<Response | undefined>
   upstreamUrl: (origin: string, pathname: string, search: string) => URL
 }
@@ -821,8 +815,8 @@ describe('examples/push Cloudflare Containers preset', () => {
   })
 })
 
-describe('workers.dev /_preview/ path previews and custom-domain routing', () => {
-  test('parses wrangler.cloudflare.jsonc and handles path vs subdomain helpers', () => {
+describe('custom-domain wildcard previews and .workers.dev refusal', () => {
+  test('parses wrangler.cloudflare.jsonc wildcard routes and host-based preview helpers', () => {
     const raw = readFileSync(
       resolve(import.meta.dir, '..', 'wrangler.cloudflare.jsonc'),
       'utf8',
@@ -830,26 +824,30 @@ describe('workers.dev /_preview/ path previews and custom-domain routing', () =>
     const parsed = Bun.JSON5.parse(raw) as {
       name: string
       workers_dev: boolean
+      routes: Array<{
+        pattern: string
+        custom_domain?: boolean
+        zone_name?: string
+      }>
       vars: Record<string, string>
     }
     expect(parsed.name).toBe('hermitbox-push-cf')
-    expect(parsed.workers_dev).toBe(true)
+    expect(parsed.workers_dev).toBe(false)
+    expect(parsed.routes).toEqual([
+      { pattern: 'push.example.com', custom_domain: true },
+      { pattern: '*.push.example.com/*', zone_name: 'example.com' },
+    ])
+    expect(parsed.vars.PUSH_HOST).toBe('push.example.com')
     expect(parsed.vars.HERMITBOX_SCHEDULING_POLICY).toBe('durable_object')
 
-    expect(usesPathPreviews('hermitbox-push-cf.alice.workers.dev')).toBe(true)
-    expect(usesPathPreviews('MY-PUSH.SUB.WORKERS.DEV')).toBe(true)
-    expect(usesPathPreviews('push.hermitbox.dev')).toBe(false)
-    expect(usesPathPreviews('localhost:8787')).toBe(false)
-    expect(usesPathPreviews('push.example.com')).toBe(false)
-
-    expect(
-      previewUrl('https:', 'hermitbox-push-cf.alice.workers.dev', 'my-app', 2),
-    ).toBe('https://hermitbox-push-cf.alice.workers.dev/_preview/my-app-v2/')
-    expect(
-      previewUrl('https:', 'hermitbox-push-cf.alice.workers.dev', 'my-app'),
-    ).toBe('https://hermitbox-push-cf.alice.workers.dev/_preview/my-app/')
     expect(previewUrl('https:', 'push.example.com', 'my-app', 2)).toBe(
       'https://my-app-v2.push.example.com',
+    )
+    expect(previewUrl('https:', 'push.example.com', 'my-app')).toBe(
+      'https://my-app.push.example.com',
+    )
+    expect(previewUrl('http:', 'localhost:8787', 'my-app', 1)).toBe(
+      'http://my-app-v1.localhost:8787',
     )
     expect(
       readPreviewHost('my-app-v2.push.example.com', 'push.example.com'),
@@ -857,23 +855,15 @@ describe('workers.dev /_preview/ path previews and custom-domain routing', () =>
       name: 'my-app',
       version: 2,
     })
-
-    expect(readPreviewPath('/_preview/quiet-otter-4821-v3/count')).toEqual({
-      name: 'quiet-otter-4821',
-      version: 3,
-      prefix: '/_preview/quiet-otter-4821-v3',
-      rest: '/count',
-    })
-    expect(readPreviewPath('/_preview/quiet-otter-4821')).toEqual({
-      name: 'quiet-otter-4821',
+    expect(
+      readPreviewHost('my-app.push.example.com', 'push.example.com'),
+    ).toEqual({
+      name: 'my-app',
       version: 0,
-      prefix: '/_preview/quiet-otter-4821',
-      rest: '',
     })
-    expect(readPreviewPath('/_preview/bad_name/')).toBeUndefined()
   })
 
-  test('routes /_preview/<label>/ on workers.dev end-to-end and keeps PUSH_HOST subdomains', async () => {
+  test('isolates custom-domain preview subdomains, preserves root-relative asset paths, and refuses .workers.dev', async () => {
     const harness = createPushCloudflareHarness({
       turnstileSecret: '1x0000000000000000000000000000000AA',
     })
@@ -902,7 +892,7 @@ describe('workers.dev /_preview/ path previews and custom-domain routing', () =>
       testPlan,
       project,
       DEFAULT_LIMITS,
-      allowedHosts(harness.env),
+      allowedHosts({ HERMITBOX_API_URL: 'https://push.example.com' }),
       () => undefined,
       async () => undefined,
       fetcher,
@@ -952,6 +942,7 @@ describe('workers.dev /_preview/ path previews and custom-domain routing', () =>
       place: async () => ({ place: 'ok' as const, token: 'gate-tok-1' }),
       placed: async () => undefined,
     }
+    const forwardedPaths: string[] = []
     const baseContainerNs = harness.env.HERMITBOX_CONTAINER
     if (!baseContainerNs) throw new Error('Expected HERMITBOX_CONTAINER')
     const wrappedContainerNs = {
@@ -962,24 +953,23 @@ describe('workers.dev /_preview/ path previews and custom-domain routing', () =>
           fetch: (req: Request) => inner.fetch(req),
           forwardPort: async (port: number, req: Request) => {
             const target = new URL(req.url)
+            forwardedPaths.push(target.pathname)
+            if (target.pathname === '/@vite/client') {
+              return new Response('export const viteClient = true;', {
+                status: StatusCodes.OK,
+                headers: { 'content-type': 'application/javascript' },
+              })
+            }
+            if (target.pathname === '/src/main.js') {
+              return new Response('export const app = "counter";', {
+                status: StatusCodes.OK,
+                headers: { 'content-type': 'application/javascript' },
+              })
+            }
             if (target.pathname === '/login-redirect') {
               return new Response(null, {
                 status: StatusCodes.MOVED_TEMPORARILY,
                 headers: { location: '/dashboard?next=1' },
-              })
-            }
-            if (target.pathname === '/prefixed-redirect') {
-              return new Response(null, {
-                status: StatusCodes.MOVED_TEMPORARILY,
-                headers: {
-                  location: '/_preview/quiet-otter-4821-v1/done',
-                },
-              })
-            }
-            if (target.pathname === '/proto-redirect') {
-              return new Response(null, {
-                status: StatusCodes.MOVED_TEMPORARILY,
-                headers: { location: '//other.example/x' },
               })
             }
             if (req.headers.get('x-test-html') === '1') {
@@ -994,10 +984,19 @@ describe('workers.dev /_preview/ path previews and custom-domain routing', () =>
       },
     }
 
-    const workerEnv = {
+    const baseEnv = {
       ...harness.env,
       HERMITBOX_CONTAINER: wrappedContainerNs,
-      REMOTE: { idFromName: (n: string) => n, get: () => remoteStub },
+      REMOTE: {
+        idFromName: (n: string) => n,
+        get: (name: string) =>
+          name === 'quiet-otter-4821'
+            ? remoteStub
+            : {
+                state: async () => null,
+                visit: async () => undefined,
+              },
+      },
       GATE: { idFromName: (n: string) => n, get: () => gateStub },
       ASSETS: {
         fetch: async () => new Response('gone', { status: StatusCodes.OK }),
@@ -1005,20 +1004,51 @@ describe('workers.dev /_preview/ path previews and custom-domain routing', () =>
       PUSH_CHECK_KEY: 'push-check-secret',
       TURNSTILE_SITE_KEY: '1x00000000000000000000AA',
     }
-    const workersOrigin = 'https://hermitbox-push-cf.alice.workers.dev'
 
-    const canonical = await pushCloudflareWorker.fetch(
-      new Request(`${workersOrigin}/_preview/quiet-otter-4821-v1?foo=bar`),
+    // Without PUSH_HOST, .workers.dev requests are refused with 422 rather than sharing one origin.
+    const workersHome = await pushCloudflareWorker.fetch(
+      new Request('https://hermitbox-push-cf.alice.workers.dev/'),
+      baseEnv,
+      ctx,
+    )
+    expect(workersHome.status).toBe(StatusCodes.UNPROCESSABLE_ENTITY)
+    const workersMsg = await workersHome.text()
+    expect(workersMsg).toContain('PUSH_HOST')
+    expect(workersMsg).toContain('wildcard routes')
+
+    const workersGit = await pushCloudflareWorker.fetch(
+      new Request(
+        'https://hermitbox-push-cf.alice.workers.dev/my-app/info/refs?service=git-receive-pack',
+      ),
+      baseEnv,
+      ctx,
+    )
+    expect(workersGit.status).toBe(StatusCodes.UNPROCESSABLE_ENTITY)
+
+    // With PUSH_HOST configured, each preview uses its own browser origin and root-relative asset paths.
+    const workerEnv = { ...baseEnv, PUSH_HOST: 'push.example.com' }
+    const previewOrigin = 'https://quiet-otter-4821-v1.push.example.com'
+
+    const viteClient = await pushCloudflareWorker.fetch(
+      new Request(`${previewOrigin}/@vite/client`),
       workerEnv,
       ctx,
     )
-    expect(canonical.status).toBe(StatusCodes.PERMANENT_REDIRECT)
-    expect(canonical.headers.get('location')).toBe(
-      `${workersOrigin}/_preview/quiet-otter-4821-v1/?foo=bar`,
+    expect(viteClient.status).toBe(StatusCodes.OK)
+    expect(await viteClient.text()).toContain('viteClient')
+
+    const mainModule = await pushCloudflareWorker.fetch(
+      new Request(`${previewOrigin}/src/main.js`),
+      workerEnv,
+      ctx,
     )
+    expect(mainModule.status).toBe(StatusCodes.OK)
+    expect(await mainModule.text()).toContain('counter')
+    expect(forwardedPaths).toContain('/@vite/client')
+    expect(forwardedPaths).toContain('/src/main.js')
 
     const apiRes = await pushCloudflareWorker.fetch(
-      new Request(`${workersOrigin}/_preview/quiet-otter-4821-v1/count?step=2`),
+      new Request(`${previewOrigin}/count?step=2`),
       workerEnv,
       ctx,
     )
@@ -1028,39 +1058,15 @@ describe('workers.dev /_preview/ path previews and custom-domain routing', () =>
       query: '?step=2',
     })
 
-    const rewritten = await pushCloudflareWorker.fetch(
-      new Request(
-        `${workersOrigin}/_preview/quiet-otter-4821-v1/login-redirect`,
-      ),
+    const redirectRes = await pushCloudflareWorker.fetch(
+      new Request(`${previewOrigin}/login-redirect`),
       workerEnv,
       ctx,
     )
-    expect(rewritten.headers.get('location')).toBe(
-      '/_preview/quiet-otter-4821-v1/dashboard?next=1',
-    )
-
-    const alreadyPrefixed = await pushCloudflareWorker.fetch(
-      new Request(
-        `${workersOrigin}/_preview/quiet-otter-4821-v1/prefixed-redirect`,
-      ),
-      workerEnv,
-      ctx,
-    )
-    expect(alreadyPrefixed.headers.get('location')).toBe(
-      '/_preview/quiet-otter-4821-v1/done',
-    )
-
-    const protoRelative = await pushCloudflareWorker.fetch(
-      new Request(
-        `${workersOrigin}/_preview/quiet-otter-4821-v1/proto-redirect`,
-      ),
-      workerEnv,
-      ctx,
-    )
-    expect(protoRelative.headers.get('location')).toBe('//other.example/x')
+    expect(redirectRes.headers.get('location')).toBe('/dashboard?next=1')
 
     const nav = await pushCloudflareWorker.fetch(
-      new Request(`${workersOrigin}/_preview/quiet-otter-4821-v1/`, {
+      new Request(`${previewOrigin}/`, {
         headers: {
           accept: 'text/html',
           'sec-fetch-mode': 'navigate',
@@ -1072,111 +1078,85 @@ describe('workers.dev /_preview/ path previews and custom-domain routing', () =>
     )
     expect(nav.status).toBe(StatusCodes.OK)
     const setCookie = nav.headers.get('set-cookie') ?? ''
-    expect(setCookie).toContain('Path=/_preview/quiet-otter-4821-v1;')
+    expect(setCookie).toContain('Path=/;')
+    expect(setCookie).not.toContain('Domain=')
     const visitorMatch = /hermitbox-copy=([0-9a-f]{32})/.exec(setCookie)
     expect(visitorMatch?.[1]).toBeDefined()
     const visitorCookieHeader = `hermitbox-copy=${visitorMatch?.[1]}`
     const navHtml = await nav.text()
-    expect(navHtml).toContain(
-      'src="/_preview/quiet-otter-4821-v1/.hermitbox/check"',
+    expect(navHtml).toContain('src="/.hermitbox/check"')
+
+    const otherPreview = await pushCloudflareWorker.fetch(
+      new Request('https://other-app-v1.push.example.com/', {
+        headers: { cookie: visitorCookieHeader },
+      }),
+      workerEnv,
+      ctx,
     )
+    expect(otherPreview.status).toBe(StatusCodes.NOT_FOUND)
 
     const checkRes = await pushCloudflareWorker.fetch(
-      new Request(
-        `${workersOrigin}/_preview/quiet-otter-4821-v1/.hermitbox/check?moment=0123456789abcdef`,
-      ),
+      new Request(`${previewOrigin}/.hermitbox/check?moment=0123456789abcdef`),
       workerEnv,
       ctx,
     )
-    const checkHtml = await checkRes.text()
-    expect(checkHtml).toContain(
-      '"path":"/_preview/quiet-otter-4821-v1/.hermitbox/copy"',
-    )
-    expect(checkHtml).toContain('"root":"/_preview/quiet-otter-4821-v1/"')
+    expect(await checkRes.text()).toContain('"path":"/.hermitbox/copy"')
 
     const makeCopyRes = await pushCloudflareWorker.fetch(
-      new Request(
-        `${workersOrigin}/_preview/quiet-otter-4821-v1/.hermitbox/copy`,
-        {
-          method: 'POST',
-          headers: {
-            'content-type': 'application/json',
-            cookie: visitorCookieHeader,
-            'x-push-check': 'push-check-secret',
-          },
-          body: JSON.stringify({}),
+      new Request(`${previewOrigin}/.hermitbox/copy`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          cookie: visitorCookieHeader,
+          'x-push-check': 'push-check-secret',
         },
-      ),
+        body: JSON.stringify({}),
+      }),
       workerEnv,
       ctx,
     )
-    expect(await makeCopyRes.json()).toEqual({
-      ok: true,
-      to: '/_preview/quiet-otter-4821-v1/',
-    })
+    expect(await makeCopyRes.json()).toEqual({ ok: true })
 
     const momentRes = await pushCloudflareWorker.fetch(
-      new Request(
-        `${workersOrigin}/_preview/quiet-otter-4821-v1/.hermitbox/moment`,
-        { method: 'POST', headers: { cookie: visitorCookieHeader } },
-      ),
+      new Request(`${previewOrigin}/.hermitbox/moment`, {
+        method: 'POST',
+        headers: { cookie: visitorCookieHeader },
+      }),
       workerEnv,
       ctx,
     )
     const momentHtml = await momentRes.text()
     expect(momentHtml).toContain(
-      `${workersOrigin}/_preview/quiet-otter-4821/.hermitbox/moment/0123456789abcdef`,
+      'https://quiet-otter-4821.push.example.com/.hermitbox/moment/0123456789abcdef',
     )
-    expect(momentHtml).toContain('href="/_preview/quiet-otter-4821-v1/"')
+    expect(momentHtml).toContain('href="/"')
 
     const openMoment = await pushCloudflareWorker.fetch(
-      new Request(
-        `${workersOrigin}/_preview/quiet-otter-4821-v1/.hermitbox/moment/0123456789abcdef`,
-      ),
+      new Request(`${previewOrigin}/.hermitbox/moment/0123456789abcdef`),
       workerEnv,
       ctx,
     )
     expect(openMoment.status).toBe(StatusCodes.SEE_OTHER)
-    expect(openMoment.headers.get('location')).toBe(
-      '/_preview/quiet-otter-4821-v1/',
-    )
-    expect(openMoment.headers.getSetCookie().join('; ')).toContain(
-      'Path=/_preview/quiet-otter-4821-v1;',
-    )
+    expect(openMoment.headers.get('location')).toBe('/')
 
     const startOver = await pushCloudflareWorker.fetch(
-      new Request(
-        `${workersOrigin}/_preview/quiet-otter-4821-v1/.hermitbox/start-over`,
-        { method: 'POST', headers: { cookie: visitorCookieHeader } },
-      ),
+      new Request(`${previewOrigin}/.hermitbox/start-over`, {
+        method: 'POST',
+        headers: { cookie: visitorCookieHeader },
+      }),
       workerEnv,
       ctx,
     )
     expect(startOver.status).toBe(StatusCodes.SEE_OTHER)
-    expect(startOver.headers.get('location')).toBe(
-      '/_preview/quiet-otter-4821-v1/',
-    )
+    expect(startOver.headers.get('location')).toBe('/')
 
-    const customEnv = { ...workerEnv, PUSH_HOST: 'push.example.com' }
-    const subNav = await pushCloudflareWorker.fetch(
-      new Request('https://quiet-otter-4821-v1.push.example.com/', {
-        headers: {
-          accept: 'text/html',
-          'sec-fetch-mode': 'navigate',
-          'x-test-html': '1',
-        },
-      }),
-      customEnv,
+    // Local wrangler dev uses PUSH_HOST=localhost:8787 for *.localhost:8787 subdomains.
+    const localRes = await pushCloudflareWorker.fetch(
+      new Request('http://quiet-otter-4821-v1.localhost:8787/src/main.js'),
+      { ...baseEnv, PUSH_HOST: 'localhost:8787' },
       ctx,
     )
-    expect(subNav.headers.get('set-cookie')).toContain('Path=/;')
-    const subRedir = await pushCloudflareWorker.fetch(
-      new Request(
-        'https://quiet-otter-4821-v1.push.example.com/login-redirect',
-      ),
-      customEnv,
-      ctx,
-    )
-    expect(subRedir.headers.get('location')).toBe('/dashboard?next=1')
+    expect(localRes.status).toBe(StatusCodes.OK)
+    expect(await localRes.text()).toContain('counter')
   })
 })

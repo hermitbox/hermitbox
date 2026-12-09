@@ -69,8 +69,6 @@ type Visit = {
   /** The remote's name and the version asked for (0 for the newest). */
   name: string
   wanted: number
-  /** Mount prefix (`/_preview/<label>`) on path-shared origins, else `''`. */
-  mountPrefix: string
   /** The edge's domain a Vite app is told to answer. */
   allowed: string
   /** The newest version's address, which a moment's link is on. */
@@ -240,7 +238,7 @@ export async function refill(
 }
 
 /** The answer, with the bar at the end of an HTML page. */
-function withBar(answer: Response, bar: Bar, cookie?: string, prefix = '') {
+function withBar(answer: Response, bar: Bar, cookie?: string) {
   const reply = new Response(answer.body, answer)
   if (cookie) reply.headers.append('set-cookie', cookie)
   // The copy's own answers must not be shared between visitors by a cache.
@@ -252,7 +250,7 @@ function withBar(answer: Response, bar: Bar, cookie?: string, prefix = '') {
   return new HTMLRewriter()
     .onDocument({
       end(end) {
-        end.append(barHtml(bar, prefix), { html: true })
+        end.append(barHtml(bar), { html: true })
       },
     })
     .transform(reply)
@@ -273,17 +271,10 @@ export async function visitCopy(
   visit: Visit,
   shared: () => Promise<Response>,
 ): Promise<Response> {
-  const { request, env, ctx, limits, mountPrefix } = visit
-  const cookiePath = mountPrefix || '/'
+  const { request, env, ctx, limits } = visit
   const url = new URL(request.url)
-  const localPath =
-    mountPrefix && url.pathname.startsWith(mountPrefix)
-      ? url.pathname.slice(mountPrefix.length) || '/'
-      : url.pathname
   let visitor = readVisitor(request)
-  if (localPath.startsWith(RESERVED)) {
-    return reserved(visit, visitor, localPath)
-  }
+  if (url.pathname.startsWith(RESERVED)) return reserved(visit, visitor, url)
   const remote = remoteOf(env, visit.name)
   const seen = await remote.visit(visit.wanted, limits, visitor)
   if (!seen?.version) return shared()
@@ -317,7 +308,7 @@ export async function visitCopy(
   // A visitor who keeps using their copy keeps their cookie as long.
   let cookie =
     copy && visitor && seen.copyExtendS
-      ? visitorCookie(visitor, limits.keepS, cookiePath)
+      ? visitorCookie(visitor, limits.keepS)
       : undefined
   const hours = Math.round(limits.keepS / HOUR_S)
   const others = () =>
@@ -326,7 +317,7 @@ export async function visitCopy(
     if (!isNavigation(request)) return shared()
     if (!visitor) {
       visitor = newVisitor()
-      cookie = visitorCookie(visitor, limits.keepS, cookiePath)
+      cookie = visitorCookie(visitor, limits.keepS)
     }
     // The shared preview at once; the page's person check then asks for
     // the visitor's own copy (`COPY_PATH`) and opens it.
@@ -336,7 +327,6 @@ export async function visitCopy(
         ? { kind: 'pending', siteKey: env.TURNSTILE_SITE_KEY, moment }
         : { kind: 'shared', reason: 'none', cap: limits.copies },
       cookie,
-      mountPrefix,
     )
   } else if (!copy.running) {
     const hb = client(env)
@@ -347,7 +337,6 @@ export async function visitCopy(
         await shared(),
         { kind: 'shared', reason: 'full', cap: limits.copies },
         cookie,
-        mountPrefix,
       )
     if (given.token)
       await gateOf(env)
@@ -359,14 +348,7 @@ export async function visitCopy(
       .catch(() => undefined)
     await remote.started(visitor as string)
   }
-  const answer = await forward(
-    request,
-    env,
-    ctx,
-    copy.origin,
-    copy.sandbox,
-    mountPrefix,
-  )
+  const answer = await forward(request, env, ctx, copy.origin, copy.sandbox)
   if (!answer) {
     // Its lifetime ended: the next visit makes a fresh one.
     await remote.drop(visitor as string)
@@ -377,7 +359,6 @@ export async function visitCopy(
     answer,
     { kind: 'own', others: others(), hours, moment: Boolean(copy.moment) },
     cookie,
-    mountPrefix,
   )
 }
 
@@ -464,8 +445,6 @@ async function makeCopy(
  * host's version, or of the moment the page names. */
 async function askForCopy(visit: Visit, visitor: string | undefined) {
   const { request, env, limits } = visit
-  const root = visit.mountPrefix ? `${visit.mountPrefix}/` : '/'
-  const cookiePath = visit.mountPrefix || '/'
   const answer = (body: object, status: number = StatusCodes.OK) =>
     Response.json(body, {
       status,
@@ -502,7 +481,7 @@ async function askForCopy(visit: Visit, visitor: string | undefined) {
     const moment = await remote.moment(body.moment)
     if (moment) source = { ...moment, moment: body.moment }
   } else if (seen?.version?.snapshot && seen.version.run) {
-    if (serves(seen.copy, visit.wanted)) return answer({ ok: true, to: root })
+    if (serves(seen.copy, visit.wanted)) return answer({ ok: true })
     version = seen.version
     source = {
       snapshot: seen.version.snapshot,
@@ -524,12 +503,12 @@ async function askForCopy(visit: Visit, visitor: string | undefined) {
     Boolean(seen?.copy),
   )
   if (outcome.ok && body.moment) {
-    const reply = answer({ ok: true, to: root })
-    reply.headers.append('set-cookie', momentCookie(body.moment, 0, cookiePath))
+    const reply = answer({ ok: true, to: '/' })
+    reply.headers.append('set-cookie', momentCookie(body.moment, 0))
     return reply
   }
   return outcome.ok
-    ? answer({ ok: true, to: root })
+    ? answer({ ok: true })
     : answer({
         ok: false,
         text: barText({
@@ -542,23 +521,17 @@ async function askForCopy(visit: Visit, visitor: string | undefined) {
 
 /** The Worker's own paths under a preview host: the bar's two buttons and
  * a moment's link. */
-async function reserved(
-  visit: Visit,
-  visitor: string | undefined,
-  localPath: string,
-) {
+async function reserved(visit: Visit, visitor: string | undefined, url: URL) {
   const { request, env, ctx, limits } = visit
-  const cookiePath = visit.mountPrefix || '/'
-  const root = visit.mountPrefix ? `${visit.mountPrefix}/` : '/'
   const remote = remoteOf(env, visit.name)
   const hb = client(env)
-  if (localPath === START_OVER_PATH && request.method === 'POST') {
+  if (url.pathname === START_OVER_PATH && request.method === 'POST') {
     if (visitor) await release(visit, hb, visitor)
-    return redirect(root)
+    return redirect('/')
   }
-  if (localPath === MOMENT_PATH && request.method === 'POST') {
+  if (url.pathname === MOMENT_PATH && request.method === 'POST') {
     const copy = visitor ? (await remote.state())?.copies?.[visitor] : undefined
-    if (!copy) return redirect(root)
+    if (!copy) return redirect('/')
     // A snapshot restarts the copy; its files, the data, come back whole.
     const box = await hb.sandbox(copy.sandbox, { wake: false })
     const snapshot = await box.snapshot()
@@ -574,34 +547,32 @@ async function reserved(
       ctx.waitUntil(
         forget(hb, old.snapshot, old.sandbox).catch(() => undefined),
       )
-    const link = `${visit.newest.replace(/\/$/, '')}${MOMENT_PATH}/${id}`
-    return new Response(momentPage(link, root), {
+    const link = new URL(`${MOMENT_PATH}/${id}`, visit.newest)
+    return new Response(momentPage(link.href), {
       headers: {
         'content-type': 'text/html; charset=utf-8',
         'cache-control': 'private, no-store',
       },
     })
   }
-  const id = localPath.slice(MOMENT_PATH.length + 1)
-  if (localPath.startsWith(`${MOMENT_PATH}/`) && request.method === 'GET') {
-    if (!(await remote.moment(id))) return redirect(root)
+  const id = url.pathname.slice(MOMENT_PATH.length + 1)
+  if (url.pathname.startsWith(`${MOMENT_PATH}/`) && request.method === 'GET') {
+    if (!(await remote.moment(id))) return redirect('/')
     const fresh = visitor ?? newVisitor()
     // The app opens at its own root, where the page asks for a copy of the
     // moment the cookie names.
     return redirect(
-      root,
-      visitor ? undefined : visitorCookie(fresh, limits.keepS, cookiePath),
-      momentCookie(id, MOMENT_COOKIE_S, cookiePath),
+      '/',
+      visitor ? undefined : visitorCookie(fresh, limits.keepS),
+      momentCookie(id, MOMENT_COOKIE_S),
     )
   }
-  if (localPath === CHECK_PATH && request.method === 'GET') {
-    const url = new URL(request.url)
+  if (url.pathname === CHECK_PATH && request.method === 'GET') {
     const asked = url.searchParams.get('moment') ?? undefined
     return new Response(
       checkPage(
         env.TURNSTILE_SITE_KEY,
         asked && /^[0-9a-f]{16}$/.test(asked) ? asked : undefined,
-        visit.mountPrefix,
       ),
       {
         headers: {
@@ -611,7 +582,7 @@ async function reserved(
       },
     )
   }
-  if (localPath === COPY_PATH && request.method === 'POST')
+  if (url.pathname === COPY_PATH && request.method === 'POST')
     return askForCopy(visit, visitor)
   return new Response(null, { status: StatusCodes.NOT_FOUND })
 }

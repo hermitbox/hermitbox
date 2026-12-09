@@ -4,14 +4,14 @@
   "main": "src/worker-cloudflare.ts",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
-  "workers_dev": true,
-  // On `.workers.dev`, previews serve at `https://<worker>.workers.dev/_preview/<name>-v<n>/`.
-  // For subdomain previews (`https://<name>-v<n>.<host>`), set `"workers_dev": false`,
-  // configure custom-domain wildcard routes, and set `"PUSH_HOST": "<host>"` in `vars`:
-  // "routes": [
-  //   { "pattern": "push.example.com", "custom_domain": true },
-  //   { "pattern": "*.push.example.com/*", "zone_name": "example.com" }
-  // ],
+  // Served on your custom domain and the preview subdomains under it alone,
+  // never on a `.workers.dev` address (`.workers.dev` has no wildcard subdomains,
+  // and each preview needs its own origin for browser isolation and root-relative paths).
+  "workers_dev": false,
+  "routes": [
+    { "pattern": "push.example.com", "custom_domain": true },
+    { "pattern": "*.push.example.com/*", "zone_name": "example.com" }
+  ],
   "rules": [
     {
       "type": "Text",
@@ -85,7 +85,9 @@
     }
   ],
   "vars": {
-    // Set "PUSH_HOST": "push.example.com" when using the custom-domain wildcard routes above.
+    // Replace "push.example.com" above and here with your Cloudflare domain.
+    // For local `bun run dev:cloudflare`, set PUSH_HOST="localhost:8787" in .dev.vars.
+    "PUSH_HOST": "push.example.com",
     "HERMITBOX_PROJECT": "push",
     "HERMITBOX_SCHEDULING_POLICY": "durable_object",
     "TURNSTILE_SITE_KEY": "1x00000000000000000000AA"

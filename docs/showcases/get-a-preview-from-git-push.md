@@ -95,19 +95,17 @@ The Cloudflare preset runs `HermitboxControl` and `HermitboxContainer` inside th
    bun install
    ```
 
-2. Sign in to Cloudflare (`bunx wrangler login`), create a Turnstile widget (or start with Cloudflare's test keys in `wrangler.cloudflare.jsonc`), create the `hermitbox-push-snapshots` R2 bucket (`bunx wrangler r2 bucket create hermitbox-push-snapshots`), set your `TURNSTILE_SECRET`, and deploy:
+2. Put your domain in `PUSH_HOST` and `routes` (`<host>` and `*.<host>/*`) in `wrangler.cloudflare.jsonc`, with a proxied `*.<host>` DNS record and an Advanced Edge Certificate covering `*.<host>` (`.workers.dev` has no wildcard subdomains and is refused so each preview keeps its own browser origin and root-relative asset URLs). Sign in to Cloudflare (`bunx wrangler login`), create a Turnstile widget for your domain, create the `hermitbox-push-snapshots` R2 bucket (`bunx wrangler r2 bucket create hermitbox-push-snapshots`), set `TURNSTILE_SECRET`, and deploy:
 
    ```sh
    bunx wrangler secret put TURNSTILE_SECRET --config wrangler.cloudflare.jsonc
    bun run deploy:cloudflare
    ```
 
-   Because `.workers.dev` has no wildcard subdomains, deploys on `.workers.dev` automatically serve each preview under `https://<worker>.workers.dev/_preview/<name>-v<n>/`. To use wildcard subdomain previews (`https://<name>-v<n>.<host>`), bind your own hostname with `routes` (`<host>` and `*.<host>`) plus `PUSH_HOST` in `wrangler.cloudflare.jsonc` and an advanced edge certificate covering `*.<host>`.
-
-3. Push a repository to it:
+3. Push a repository to it (or set `PUSH_HOST="localhost:8787"` and Turnstile test keys in `.dev.vars` and run `bun run dev:cloudflare` locally to preview at `http://my-app-v1.localhost:8787`):
 
    ```sh
-   git push https://<worker-host>/my-app main
+   git push https://<host>/my-app main
    ```
 
    To remove the deploy later without leaving the Container application billing, delete the Worker (`bunx wrangler delete --config wrangler.cloudflare.jsonc`), remove its container app (`bunx wrangler containers list`, then `bunx wrangler containers delete <id>`), and remove the R2 bucket (`hermitbox-push-snapshots`).
