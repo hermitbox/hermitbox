@@ -70,7 +70,7 @@ files carry over.
 | The Git remote | A Cloudflare Worker. It reads the branch a push moves, checks the limits and hands the push to [Cloudflare Artifacts](https://developers.cloudflare.com/artifacts/), which stores the repository. |
 | Each remote | A Durable Object: whether a person confirmed it, its versions, one push at a time, and when it ends. |
 | The limits | One more Durable Object, counting pushes per address an hour and in all a month. |
-| The app | A container sandbox on your Hermitbox host, from the image Hermitbox picks for the stack, with only package registries for egress. |
+| The app | A container sandbox on your Hermitbox host, from the image Hermitbox picks for the stack, with only package registries and Google Fonts (which a Next.js build downloads) for egress. A Next.js app is built and served as in production. |
 | A preview address | The same Worker, on a wildcard hostname. It sends each request to the visitor's own copy, or to that version's shared sandbox, at the host's edge, starting a stopped copy or preview when there is room. |
 | Each visitor's copy | A container sandbox forked from the version's snapshot, labelled `push.demo=copy`, found by a cookie on that preview host alone. |
 
