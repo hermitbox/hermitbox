@@ -81,7 +81,9 @@ function add(tag, className, text) {
 }
 
 /** The agent's answer, with the URLs of its own servers as links. */
-function said(text) {
+function said(answer) {
+  // The model writes Markdown; its bold marks are dropped, the rest kept.
+  const text = answer.replace(/\*\*([^*\n]+)\*\*/g, '$1')
   const own = (status.servers ?? []).map((server) => server.url)
   const box = $('log')
   const stuck = box.scrollHeight - box.scrollTop - box.clientHeight < 60
@@ -220,7 +222,7 @@ function callLine(m) {
     line.append(
       'write ',
       b(input.path ?? ''),
-      ` (${(input.text ?? '').length} characters)`,
+      ` (${input.textChars ?? (input.text ?? '').length} characters)`,
     )
   else if (m.name === 'sandbox_read') line.append('read ', b(input.path ?? ''))
   else if (m.name === 'sandbox_list_files')
@@ -390,7 +392,7 @@ function setComputer(next) {
   if (next === 'asleep' && computer === 'awake' && !busy)
     log(
       'ok',
-      `Hermitbox put the computer to sleep after ${config.limits.idleS} s unused: nothing runs, its files stay. Your next message, or a visit to one of its links, wakes it.`,
+      `Hermitbox put the computer to sleep, unused for over ${config.limits.idleS} s: nothing runs, its files stay. Your next message, or a visit to one of its links, wakes it.`,
     )
   else if (next === 'awake' && computer === 'asleep' && !busy && !sentAt)
     log('info', 'The computer woke for a visit to one of its links')
@@ -409,8 +411,7 @@ function paint() {
     $('s-turns').textContent = `${status.turnsLeft} messages left`
   if (busy) $('s-fill').textContent = 'the agent is working'
   else if (computer === 'awake' && usedAt)
-    $('s-fill').textContent =
-      `sleeps about ${config.limits.idleS} s after its last use`
+    $('s-fill').textContent = 'sleeps about a minute after its last use'
   else if (computer === 'asleep' && status.expiresAt)
     $('s-fill').textContent =
       `computer asleep; your next message wakes it · deleted in ${span(status.expiresAt - Date.now())} unless used`
