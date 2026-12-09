@@ -42,7 +42,8 @@ browser ──HTTPS/WebSocket──▶ Cloudflare Worker ──▶ one Durable O
 - **The limits** (`src/gate.ts`, `src/limits.ts`) are one Durable Object every agent asks: agents
   alive at once, agents one address holds, agents made in an hour, and the model calls and tokens
   the demo spends in a day. Sandboxes awake at once have their own cap, checked before a wake; a
-  message that would pass it is told so and changes nothing.
+  message that would pass it is told so and changes nothing. A host that has no room left, when
+  other work shares it, is said the same way.
 - **The Hermitbox key** is a secret of the Worker. The page sees the agent's events and its
   servers' URLs, never the key.
 

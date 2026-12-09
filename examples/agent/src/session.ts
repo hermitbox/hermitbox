@@ -26,6 +26,7 @@ import {
   client,
   dataBytes,
   find,
+  full,
   type HermitboxEnv,
   make,
   wake,
@@ -181,7 +182,12 @@ export class AgentSession extends DurableObject<SessionEnv> {
     if (await this.#meta()) throw new Error('this agent exists')
     const ttlS = Math.ceil((made.maxAt - Date.now()) / SECOND_MS)
     const started = Date.now()
-    const box = await make(this.#hb(), made.id, ttlS)
+    // The Worker gets the error's words alone, so a full host is said here.
+    const box = await make(this.#hb(), made.id, ttlS).catch((error) => {
+      throw full(error)
+        ? new Error('the host running the computers is full right now')
+        : error
+    })
     const ms = Date.now() - started
     await this.#save({
       ...made,
@@ -379,7 +385,9 @@ export class AgentSession extends DurableObject<SessionEnv> {
       const why =
         error instanceof DOMException && error.name === 'TimeoutError'
           ? `This answer took over ${limits.turnMs / SECOND_MS} s and was stopped. Send the message again.`
-          : `The answer failed: ${String(clip(String(error)))}`
+          : full(error)
+            ? 'The host running the computers is full right now. Send your message again in a minute.'
+            : `The answer failed: ${String(clip(String(error)))}`
       await end(why)
     } finally {
       await gate.settle(reserved.id, limits.stepsPerTurn - steps, tokens)
