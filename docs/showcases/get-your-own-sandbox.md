@@ -28,7 +28,8 @@ sandbox of your own on a real server. Type `hermitbox sleep`, then any key to wa
   Hermitbox on your own machine: it sleeps, wakes on the next key, and copies with a fork.
 
 Nothing here is emulated: each visitor gets a real sandbox on a Hermitbox host, with the host's
-isolation tiers.
+isolation tiers. For one computer a visitor keeps across visits and serves ports from, see
+[Get your own Linux computer](get-your-own-linux.md).
 
 ## How it works
 

@@ -104,6 +104,10 @@ const sidebar = [
         link: '/showcases/get-your-own-app-builder/',
       },
       {
+        label: 'Get your own Linux computer',
+        link: '/showcases/get-your-own-linux/',
+      },
+      {
         label: 'Get your own MCP URL',
         link: '/showcases/get-your-own-mcp-url/',
       },

@@ -168,6 +168,15 @@
         "http-status-codes": "2.3.0",
       },
     },
+    "examples/box": {
+      "name": "hermitbox-example-box",
+      "dependencies": {
+        "http-status-codes": "2.3.0",
+      },
+      "devDependencies": {
+        "hermitbox": "workspace:*",
+      },
+    },
     "examples/linux": {
       "name": "hermitbox-example-linux",
       "dependencies": {
@@ -1193,6 +1202,8 @@
     "hermitbox-example-ai-vercel": ["hermitbox-example-ai-vercel@workspace:examples/ai-vercel"],
 
     "hermitbox-example-app-builder": ["hermitbox-example-app-builder@workspace:examples/app-builder"],
+
+    "hermitbox-example-box": ["hermitbox-example-box@workspace:examples/box"],
 
     "hermitbox-example-linux": ["hermitbox-example-linux@workspace:examples/linux"],
 
