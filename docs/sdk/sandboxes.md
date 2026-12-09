@@ -113,7 +113,7 @@ Every option is optional. Python passes them as keyword arguments with the names
 | `template` | string | none | A template's name; the sandbox starts as the template left it |
 | `snapshot` | string | none | A snapshot's ID to start from (or use `snapshot.fork()`) |
 | `packages` | string[] | none | Packages to add on the `wasm` tier |
-| `repo` | string | none | A Git repository to clone into `repo/` before the call returns |
+| `repo` | string | none | A Git repository to clone into `repo/` before the call returns ([Git](git.md)) |
 | `branch` | string | the default branch | The branch of `repo` to clone |
 | `token` | string | none | An HTTPS token for a private `repo`, used for that clone only |
 | `start` | boolean | `true` | `false` creates it stopped |
@@ -378,4 +378,5 @@ A create refused only for room is kept and starts when a machine has room; the e
 ## Next steps
 
 - [Commands](commands.md): run something in it.
+- [Files](files.md): put your code in it.
 - [Sandboxes concept](../concepts/sandboxes.md): what a sandbox keeps and what it shares.

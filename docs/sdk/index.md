@@ -59,6 +59,8 @@ install a package and connect from anywhere else, see [TypeScript](../get-starte
 | [Client and config](client.md) | Connect, choose credentials, read your project's limits, handle errors |
 | [Sandboxes](sandboxes.md) | Create a sandbox from an image, a template or a snapshot, find it again, list and delete |
 | [Commands](commands.md) | Run a command, stream its output, start a background process, wait for a port, open a shell or a terminal |
+| [Files](files.md) | Read and write files, list and search folders, upload and download, sync a folder, watch for changes |
+| [Git](git.md) | Clone a repository, check its status and diff, branch, commit, push and pull |
 
 The [code interpreter](../guides/code-interpreter.md), [browser and desktop](../guides/browser-and-desktop.md),
 [templates](../guides/templates-from-code.md) and [webhooks](../guides/webhooks.md) have guides,
