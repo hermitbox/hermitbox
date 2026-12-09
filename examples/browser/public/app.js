@@ -327,14 +327,20 @@ function key(e, type) {
     m: modifiers(e),
   })
 }
+// Ctrl+V or Cmd+V is left to this page, so its paste event below carries the clipboard's text: the
+// remote browser can't read this machine's clipboard.
+const pastes = (e) =>
+  (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'v'
 keys.addEventListener('keydown', (e) => {
   // A phone's keyboard says "Unidentified"; its text arrives as input instead.
   if (e.key === 'Unidentified' || e.isComposing || e.keyCode === 229) return
+  if (pastes(e)) return
   e.preventDefault()
   key(e, 'down')
 })
 keys.addEventListener('keyup', (e) => {
   if (e.key === 'Unidentified' || e.isComposing || e.keyCode === 229) return
+  if (pastes(e)) return
   e.preventDefault()
   key(e, 'up')
 })
