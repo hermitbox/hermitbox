@@ -250,14 +250,25 @@ export async function saveSleepArchive(
     )
   }
   if (!held) console.error('Saving /data of a container booted unsupervised')
-  const record = await captureSnapshotArchive(
-    container,
-    env,
-    sandboxId,
-    await sleep.shimPresent(),
-    sleep.gateway,
-  )
-  return record.id
+  try {
+    const record = await captureSnapshotArchive(
+      container,
+      env,
+      sandboxId,
+      await sleep.shimPresent(),
+      sleep.gateway,
+    )
+    return record.id
+  } catch (error) {
+    if (error instanceof ContainerBackendError) throw error
+    const reason = error instanceof Error ? error.message : String(error)
+    throw new ContainerBackendError(
+      'backend_failed',
+      `Saving /data to R2 failed (${reason}); the workload is stopped and the container keeps /data until a sleep succeeds or the sandbox is deleted`,
+      undefined,
+      'Sleep the sandbox again to retry, or delete it.',
+    )
+  }
 }
 
 /** Removes an archive nothing reads again; best effort. */

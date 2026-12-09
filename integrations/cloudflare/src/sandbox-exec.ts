@@ -774,13 +774,12 @@ export const SLEEP_MARKERS: SleepMarkers = {
 const QUIESCE_POLL_MS = 100
 const QUIESCE_AFTER_KILL_MS = 2 * SDK_DEFAULTS.secondMs
 
-/** How long a held container waits to be destroyed before it exits itself. */
-const QUIESCED_HOLD_SECONDS = 600
-
 /**
  * The boot shell stays PID 1, runs the workload as its child, passes it
  * SIGTERM and SIGINT, and exits with its status, or holds the container when a
- * sleep asked for it.
+ * sleep asked for it. A held container never exits by itself: its disk is the
+ * only copy of `/data` until a sleep's archive is in R2, and it ends only when
+ * that sleep or a delete destroys it.
  */
 const SUPERVISE_SH = [
   'requested="$1"; quiesced="$2"; childfile="$3"; shift 3',
@@ -790,7 +789,7 @@ const SUPERVISE_SH = [
   `trap 'kill -TERM "$child" 2>/dev/null' TERM`,
   `trap 'kill -INT "$child" 2>/dev/null' INT`,
   'while :; do wait "$child"; code=$?; kill -0 "$child" 2>/dev/null || break; done',
-  `if [ -e "$requested" ]; then : > "$quiesced"; sleep ${QUIESCED_HOLD_SECONDS}; fi`,
+  'if [ -e "$requested" ]; then : > "$quiesced"; while :; do sleep 3600; done; fi',
   'exit "$code"',
 ].join('; ')
 
