@@ -39,6 +39,15 @@ const sidebar = [
     ],
   },
   {
+    label: 'SDK',
+    items: [
+      { label: 'Overview', link: '/sdk/' },
+      { label: 'Client and config', link: '/sdk/client/' },
+      { label: 'Sandboxes', link: '/sdk/sandboxes/' },
+      { label: 'Commands', link: '/sdk/commands/' },
+    ],
+  },
+  {
     label: 'Concepts',
     items: [
       { label: 'Sandboxes', link: '/concepts/sandboxes/' },

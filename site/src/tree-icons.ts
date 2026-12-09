@@ -98,6 +98,7 @@ export type TreeIcon = keyof typeof treeIcons | keyof typeof logoIcons
 export const groupIcons: Record<string, TreeIcon> = {
   'Get started': 'play',
   'Connect from code': 'code',
+  SDK: 'tool',
   Concepts: 'cube',
   Guides: 'book',
   Showcases: 'bolt',
@@ -167,6 +168,10 @@ export const pageIcons: Record<string, TreeIcon> = {
   'hosting/own-machine': 'desktop',
   'hosting/server': 'key',
   'hosting/container': 'docker',
+  sdk: 'checklist',
+  'sdk/client': 'settings',
+  'sdk/sandboxes': 'box',
+  'sdk/commands': 'terminal',
   'sdk/typescript': 'ts',
   'sdk/python': 'py',
   'sdk/rust': 'crab',
