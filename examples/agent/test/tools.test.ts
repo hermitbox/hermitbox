@@ -1,7 +1,6 @@
 /** Tests of the agent's tools: the shell command, the server script that
  * survives a wake, and what the model and the page are told. */
 import { expect, test } from 'bun:test'
-import { spawn } from 'node:child_process'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -127,21 +126,36 @@ test('a command that fills the files past their limit is stopped', () => {
   expect(run.ms).toBeLessThan(10_000)
 })
 
-test('a command outlives no kill of the shell that runs it', async () => {
-  // Hermitbox ends a command at its deadline by killing the process group
-  // of the process it started; the command's own group must end with it.
+/** A parent that, as Hermitbox's agent does, starts argv in a process group
+ * of its own, kills the group after 1.5 s, and reaps it only once its
+ * output closes; it prints the milliseconds from the kill to the close. */
+const UNREAPING = `
+import os, signal, sys, time
+r, w = os.pipe()
+pid = os.fork()
+if pid == 0:
+    os.setpgid(0, 0)
+    os.dup2(w, 1)
+    os.dup2(w, 2)
+    os.execvp(sys.argv[1], sys.argv[1:])
+os.close(w)
+time.sleep(1.5)
+os.killpg(pid, signal.SIGKILL)
+killed = time.time()
+while os.read(r, 65536):
+    pass
+print(int((time.time() - killed) * 1000))
+os.waitpid(pid, 0)
+`
+
+test('a command outlives no kill of the shell that runs it', () => {
   const root = mkdtempSync(join(tmpdir(), 'agent-shell-'))
-  const [file, ...args] = hereArgv('sleep 30', 1e9, root)
-  const shell = spawn(file as string, args, { detached: true })
-  const closed = new Promise<number>((done) =>
-    shell.stdout.on('close', () => done(Date.now())),
+  const run = Bun.spawnSync(
+    ['python3', '-c', UNREAPING, ...hereArgv('sleep 30', 1e9, root)],
+    { timeout: 40_000 },
   )
-  shell.stdout.resume()
-  shell.stderr.resume()
-  await Bun.sleep(1500)
-  const killed = Date.now()
-  process.kill(-(shell.pid as number), 'SIGKILL')
-  expect((await closed) - killed).toBeLessThan(5000)
+  expect(run.exitCode).toBe(0)
+  expect(Number(run.stdout.toString())).toBeLessThan(5000)
 })
 
 test.skipIf(process.getuid?.() === 0)(

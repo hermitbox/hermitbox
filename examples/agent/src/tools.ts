@@ -71,7 +71,8 @@ const STOPPED = `Stopped: the computer's files passed ${limits.dataBytes / 1024 
 /** Shell lines that watch the agent's files every `seconds` while the
  * process group `target` runs, and kill the group when they pass `limitKib`
  * or can't be counted, saying so on standard error first. With `alive`, a
- * process id, they also kill the group and end once that process is gone.
+ * process id, they also kill the group and end once that process is gone or
+ * a zombie.
  * The session counts the files again after every answer and ends the agent
  * past the limit; this stops a command or a server while it is still
  * writing. */
@@ -86,7 +87,10 @@ function guard(
     `while sleep ${seconds} >/dev/null 2>&1; do`,
     ...(alive
       ? [
-          `  if ! kill -0 ${alive} 2>/dev/null; then`,
+          // Gone, or killed and not yet reaped: Hermitbox reaps a command's
+          // process only once its pipes close.
+          `  if ! kill -0 ${alive} 2>/dev/null ||`,
+          `    [ "$(cut -d ' ' -f 3 /proc/${alive}/stat 2>/dev/null)" = Z ]; then`,
           `    kill -KILL "-${target}" 2>/dev/null`,
           '    exit',
           '  fi',
