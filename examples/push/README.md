@@ -3,8 +3,9 @@
 
 A Git remote that answers each push with a link to your app running in a Hermitbox sandbox.
 
-Live at [push.hermitbox.dev](https://push.hermitbox.dev). How it works, and how to build it in your
-own Cloudflare account, is the showcase
+Live at [push.hermitbox.dev](https://push.hermitbox.dev), on Cloudflare alone, and at
+[push-linux.hermitbox.dev](https://push-linux.hermitbox.dev), on a Linux server. How it works, and
+how to build it in your own Cloudflare account, is the showcase
 [Get a preview from git push](https://docs.hermitbox.dev/showcases/get-a-preview-from-git-push/).
 
 Push a repository to `https://push.hermitbox.dev/<name>` and the push prints a link to the app
@@ -27,7 +28,8 @@ git push ──▶ Worker ──▶ Artifacts (the repository)
                 │
                 ├── Remote, a Durable Object per name: confirmed, versions, one push at a time, the end
                 ├── Gate, one Durable Object: pushes per address an hour, and a month in all
-                └── Hermitbox host: a container sandbox per version, forked from the last
+                └── Hermitbox: a container sandbox per version, forked from the last
+                    (in Cloudflare Containers, or on your Linux server)
 
 <name>-v<n>.push.hermitbox.dev ──▶ the same Worker ──▶ the visitor's own copy at the host's edge
                                                      (or that version's shared sandbox)
@@ -68,15 +70,24 @@ git push ──▶ Worker ──▶ Artifacts (the repository)
 
 Every limit is a Worker variable with a small default in `src/limits.ts`; the showcase lists them.
 
-## Run it
+## Use it, or host your own
 
-You need [Bun](https://bun.sh) and a Cloudflare Workers Paid account (for Artifacts, Workers, and Durable Objects).
+You need [Bun](https://bun.sh) and a Cloudflare Workers Paid account (Artifacts, Workers and Durable
+Objects run there) to host it.
 
-### Preset 1: Cloudflare only (`wrangler.cloudflare.jsonc`, no Linux server)
+### Use the hosted one
 
-Every preview and visitor copy runs inside a `HermitboxContainer` Durable Object using [Cloudflare Containers](https://developers.cloudflare.com/containers/) and an R2 `SNAPSHOTS` bucket (`wrangler.cloudflare.jsonc` and `Dockerfile`, leaving `wrangler.toml` for the Linux host). `/data` (the app, `node_modules`, `.venv`, and local SQLite state) is archived to R2 when a container stops or sleeps and restored on the next start or wake, while Node, Wrangler, and Python come baked into `Dockerfile` (other languages are refused unless added there).
+```sh
+git push https://push.hermitbox.dev/<name> main
+```
 
-Each preview (`https://<name>-v<n>.<host>`) needs its own subdomain origin for browser isolation and root-relative asset URLs (such as `/src/main.js` and Vite's client script). Because `.workers.dev` has no wildcard subdomains, `wrangler.cloudflare.jsonc` sets `"workers_dev": false` and `worker.ts` refuses `.workers.dev` hosts: set your Cloudflare domain in `routes` (`<host>` and `*.<host>/*`, with a proxied `*.<host>` DNS record; the Custom Domain route on `<host>` brings a certificate for `<host>` and `*.<host>`, active a minute or two after the first deploy) and `PUSH_HOST`, your Turnstile widget's site key in `TURNSTILE_SITE_KEY`, create the `hermitbox-push-snapshots` R2 bucket, and deploy:
+### Host it on Cloudflare (`wrangler.cloudflare.jsonc`)
+
+No server of your own: previews and copies run in Cloudflare Containers (`Dockerfile`: Node, Python
+and Wrangler), and `/data` is saved to the R2 bucket `hermitbox-push-snapshots` when one stops. This
+is what push.hermitbox.dev runs, and the file holds its settings. Put your domain in `routes` and
+`PUSH_HOST`, your Turnstile widget's site key in `TURNSTILE_SITE_KEY`, and add a proxied `*.<host>`
+DNS record. The Custom Domain route brings a certificate for `<host>` and `*.<host>`.
 
 ```sh
 bun install
@@ -85,7 +96,12 @@ bunx wrangler secret put TURNSTILE_SECRET --config wrangler.cloudflare.jsonc
 bun run deploy:cloudflare
 ```
 
-Use `bun run dev:cloudflare` for local development with `.dev.vars` (`TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET` test keys, and `PUSH_HOST="localhost:8787"` so local previews answer on `http://<name>-v1.localhost:8787`; no `HERMITBOX_API_URL` required). To remove a deployed Preset 1 worker and stop its Container application from billing:
+`PUSH_LIVE` and `PUSH_COPIES` in the file bound how many containers run at once. For local
+development, `bun run dev:cloudflare` with `PUSH_HOST="localhost:8787"` and Turnstile's test keys in
+`.dev.vars` answers previews on `http://<name>-v1.localhost:8787`.
+
+To remove it, delete the Worker (its routes, Custom Domain and certificate go with it), its Container
+application, the bucket's objects and then the bucket, and the `*.<host>` DNS record:
 
 ```sh
 bunx wrangler delete --config wrangler.cloudflare.jsonc
@@ -94,17 +110,23 @@ bunx wrangler containers delete <container-app-id>
 bunx wrangler r2 bucket delete hermitbox-push-snapshots
 ```
 
-Deleting the Worker also removes its routes, the Custom Domain and its certificate. Cloudflare refuses to delete an R2 bucket that still holds objects, so delete the objects in `hermitbox-push-snapshots` first, and delete the `*.<host>` DNS record you added by hand.
+### Host it on your own Linux server (`wrangler.toml`)
 
-### Preset 2: Linux host (`wrangler.toml`, used by `push.hermitbox.dev`)
-
-Point the Worker at a Hermitbox host it can reach by setting its API URL and a project key in `.dev.vars` (or Worker secrets for production), then push any repository to the local remote from another terminal:
+The Worker on Cloudflare, the previews and copies on Hermitbox on your server, as
+push-linux.hermitbox.dev runs. Install Hermitbox with the server preset
+(`curl -fsSL https://hbx.sh | sudo HERMITBOX_DOMAIN=<api host> sh`), then put your host's API URL in
+`HERMITBOX_API_URL`, your domain in `routes` and `PUSH_HOST`, and your Turnstile site key in
+`TURNSTILE_SITE_KEY`:
 
 ```sh
 bun install
-cp .dev.vars.example .dev.vars
-bun run dev
+bunx wrangler secret put HERMITBOX_API_KEY
+bunx wrangler secret put TURNSTILE_SECRET
+bunx wrangler deploy
 ```
+
+To try it locally against your server, copy `.dev.vars.example` to `.dev.vars` with the API URL and
+key, run `bun run dev`, and push from another terminal:
 
 ```sh
 git push http://localhost:8787/my-app main

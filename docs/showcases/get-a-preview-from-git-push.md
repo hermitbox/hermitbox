@@ -3,9 +3,10 @@ title: Get a preview from git push
 description: A Git remote that answers every push with a link to the app running, each version at its own address, stopped when nobody visits.
 agent: >-
   Read https://docs.hermitbox.dev/showcases/get-a-preview-from-git-push/ and set up the push preview
-  example from hermitbox/hermitbox's examples/push in my Cloudflare account, against my Hermitbox
-  host. Ask me for the hostname to use, and put the Hermitbox key and the Turnstile secret in Worker
-  secrets with wrangler, never in a file. Tell me the push line when it answers.
+  example from hermitbox/hermitbox's examples/push in my Cloudflare account. Ask me for the hostname
+  to use, and whether the previews run on Cloudflare Containers or on my own Hermitbox server. Put
+  the Turnstile secret (and the Hermitbox key, for a server) in Worker secrets with wrangler, never
+  in a file. Tell me the push line when it answers.
 ---
 
 # Get a preview from git push
@@ -15,8 +16,8 @@ show the person what it made. A preview usually takes a CI pipeline, a hosting a
 project and a server per branch that runs all day whether anyone looks or not.
 
 Here a preview is one `git push`. The remote reads the commit, works out how to run it with
-Hermitbox's own detection (the one `hermitbox template from` uses), starts it in a sandbox on your
-Hermitbox host and prints the link while the push is still open. The first push of a repository
+Hermitbox's own detection (the one `hermitbox template from` uses), starts it in a Hermitbox sandbox
+and prints the link while the push is still open. The first push of a repository
 takes under a minute, most of it installing packages. The next push forks the last preview, packages
 included, so a small Node app is ready in about 8 s. Every version keeps its own address. A preview
 with no visitors stops after five minutes, which frees its memory and keeps its files, and starts
@@ -77,14 +78,20 @@ files carry over.
 The Worker holds the Hermitbox key and reads the commit through Artifacts' Workers binding. A visitor
 sees the app and nothing of either.
 
-## Build it
+## Use it, or host your own
 
-You have two deployment presets in [`examples/push`](https://github.com/hermitbox/hermitbox/tree/main/examples/push), both using the same Git remote, Durable Objects, visitor copy loop, and `Turnstile` check:
+There are three ways, all with the same Git remote, copies and person check
+([`examples/push`](https://github.com/hermitbox/hermitbox/tree/main/examples/push)):
 
-- **Cloudflare only (`wrangler.cloudflare.jsonc`)**: needs only a Cloudflare Workers Paid account (Workers, Durable Objects, Artifacts, Containers, and R2), with no Linux server of your own.
-- **Linux host (`wrangler.toml`)**: the preset `push.hermitbox.dev` runs, pairing the Cloudflare Worker with Hermitbox on your own Linux server.
+- **Use the hosted one.** Push to [push.hermitbox.dev](https://push.hermitbox.dev):
+  `git push https://push.hermitbox.dev/<name> main`. It runs on Cloudflare, as in option A. The
+  same Worker on a Linux server answers at [push-linux.hermitbox.dev](https://push-linux.hermitbox.dev).
+- **Host it on Cloudflare** (`wrangler.cloudflare.jsonc`): a Cloudflare Workers Paid account and
+  nothing else. Previews and copies run in Cloudflare Containers.
+- **Host it on your own Linux server** (`wrangler.toml`): the Worker on Cloudflare, the previews
+  and copies on Hermitbox on your server.
 
-### Option A: Cloudflare only (no Linux server)
+### Option A: on Cloudflare
 
 The Cloudflare preset runs `HermitboxControl` and `HermitboxContainer` inside the same Worker (`src/worker-cloudflare.ts`), keeping `/v1/*` internal to the Worker. [`Dockerfile`](https://github.com/hermitbox/hermitbox/blob/main/examples/push/Dockerfile) ships Node 24 (including Wrangler support), Python 3 (`venv`), and `sandbox-shim`; `/data` is archived to the `SNAPSHOTS` R2 bucket when a preview or copy stops or sleeps, and requests that need a language not baked into the image are refused by name.
 
@@ -96,7 +103,7 @@ The Cloudflare preset runs `HermitboxControl` and `HermitboxContainer` inside th
    bun install
    ```
 
-2. Put your domain in `PUSH_HOST` and `routes` (`<host>` and `*.<host>/*`) in `wrangler.cloudflare.jsonc`, with a proxied `*.<host>` DNS record (`.workers.dev` has no wildcard subdomains and is refused so each preview keeps its own browser origin and root-relative asset URLs). The Custom Domain route on `<host>` brings a certificate for `<host>` and `*.<host>`, active a minute or two after the first deploy. Sign in to Cloudflare (`bunx wrangler login`), create a Turnstile widget for your domain and put its site key in `TURNSTILE_SITE_KEY`, create the `hermitbox-push-snapshots` R2 bucket (`bunx wrangler r2 bucket create hermitbox-push-snapshots`), set `TURNSTILE_SECRET`, and deploy:
+2. `wrangler.cloudflare.jsonc` holds push.hermitbox.dev's own settings. Put your domain in `PUSH_HOST` and `routes` (`<host>` and `*.<host>/*`), with a proxied `*.<host>` DNS record (`.workers.dev` has no wildcard subdomains and is refused so each preview keeps its own browser origin and root-relative asset URLs). The Custom Domain route on `<host>` brings a certificate for `<host>` and `*.<host>`, active a minute or two after the first deploy. Sign in to Cloudflare (`bunx wrangler login`), create a Turnstile widget for your domain and put its site key in `TURNSTILE_SITE_KEY`, create the `hermitbox-push-snapshots` R2 bucket (`bunx wrangler r2 bucket create hermitbox-push-snapshots`), set `TURNSTILE_SECRET`, and deploy:
 
    ```sh
    bunx wrangler secret put TURNSTILE_SECRET --config wrangler.cloudflare.jsonc
@@ -111,7 +118,7 @@ The Cloudflare preset runs `HermitboxControl` and `HermitboxContainer` inside th
 
    To remove the deploy later without leaving the Container application billing, delete the Worker (`bunx wrangler delete --config wrangler.cloudflare.jsonc`), remove its container app (`bunx wrangler containers list`, then `bunx wrangler containers delete <id>`), empty and remove the R2 bucket (`hermitbox-push-snapshots`; Cloudflare refuses to delete a bucket that still holds objects), and delete the `*.<host>` DNS record. Deleting the Worker removes its routes, the Custom Domain and its certificate.
 
-### Option B: Linux host (`wrangler.toml`)
+### Option B: on your own Linux server
 
 You need a Cloudflare account on the Workers Paid plan (Artifacts runs there), a domain on it, and
 Hermitbox on a Linux server the Worker can reach.
@@ -134,7 +141,7 @@ Hermitbox on a Linux server the Worker can reach.
    bun install
    ```
 
-3. In `wrangler.toml`, put your hostname in `PUSH_HOST` and in both `routes` (the host itself and
+3. `wrangler.toml` holds push-linux.hermitbox.dev's settings. Put your hostname in `PUSH_HOST` and in both `routes` (the host itself and
    `*.` under it), and your host's API URL in `HERMITBOX_API_URL`. A wildcard hostname needs a
    proxied DNS record for `*.<host>`; the Custom Domain route on `<host>` brings a certificate for
    `<host>` and `*.<host>`, active a minute or two after the first deploy.
@@ -198,6 +205,8 @@ Cloudflare bills the Worker, the Durable Objects and Artifacts (and, on the Clou
 [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) and
 [Artifacts pricing](https://developers.cloudflare.com/artifacts/platform/pricing/). A push is a few
 Artifacts operations plus one for every hundred files it reads, so `PUSH_MONTHLY` bounds the month.
+On the Cloudflare preset, `PUSH_LIVE` and `PUSH_COPIES` bound how many containers run at once, and a
+stopped preview or copy is billed only for its files in R2.
 On the Linux-host preset, sandboxes run on your own server; one that sleeps holds its disk and no CPU.
 Hermitbox adds nothing.
 
