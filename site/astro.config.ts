@@ -47,6 +47,10 @@ const sidebar = [
       { label: 'Commands', link: '/sdk/commands/' },
       { label: 'Files', link: '/sdk/files/' },
       { label: 'Git', link: '/sdk/git/' },
+      { label: 'Ports and previews', link: '/sdk/ports/' },
+      { label: 'Snapshots and forks', link: '/sdk/snapshots/' },
+      { label: 'Sleep and wake', link: '/sdk/lifecycle/' },
+      { label: 'Logs and metrics', link: '/sdk/observe/' },
     ],
   },
   {

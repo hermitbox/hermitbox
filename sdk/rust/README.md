@@ -81,7 +81,7 @@ async fn main() -> hermitbox::Result<()> {
 
 ## Reference
 
-Every method on the client and its handles. These rules hold across all of them.
+These rules hold across every method.
 
 Durations (`DurationSpec`) accept `std::time::Duration`, positive seconds, or `s`, `m`, `h`, `d`
 strings. String commands (`Command::Shell` / `&str`) use `sh -c`, and `Vec<String>` / `&[&str]`
@@ -101,108 +101,24 @@ Every handle is cheaply cloneable and safe to share across Tokio tasks. Methods 
 builder structs (`SandboxOptions::new()`, `RunOptions::new()`, `StartOptions::new()`, and so on)
 so the common path needs no boilerplate.
 
+Each area has its own page in the docs, with every method, its options and an example in
+TypeScript, Python and Rust:
+
+- [Client and config](../../docs/sdk/client.md): connect, choose credentials, read project limits, handle errors.
+- [Sandboxes](../../docs/sdk/sandboxes.md): create, find, list and delete sandboxes.
+- [Commands](../../docs/sdk/commands.md): run commands, stream output, background processes, shells and terminals.
+- [Files](../../docs/sdk/files.md): read, write, search, upload, download, sync and watch.
+- [Git](../../docs/sdk/git.md): clone, status, diff, branch, commit, push and pull.
+- [Ports and previews](../../docs/sdk/ports.md): public URLs, template previews, the MCP URL, internet on or off.
+- [Snapshots and forks](../../docs/sdk/snapshots.md): save a sandbox and start copies of it.
+- [Sleep and wake](../../docs/sdk/lifecycle.md): sleep, wake, stop, start, rest, wait for a state, timers.
+- [Logs and metrics](../../docs/sdk/observe.md): logs, events, metrics and why it slept or woke.
+
+Templates, webhooks and code kernels have guides of their own ([templates](../../docs/guides/templates-from-code.md), [webhooks](../../docs/guides/webhooks.md), [code interpreter](../../docs/guides/code-interpreter.md)). Their methods:
+
 | Method | Behavior |
 | --- | --- |
-| `Hermitbox::new()` | Connect using `HERMITBOX_API_URL`/`HERMITBOX_API_KEY` or the saved local config. |
-| `Hermitbox::connect(url, key)` | Connect with an explicit API URL and project key. |
-| `hb.sandbox()` / `hb.create_sandbox(options)` | Create with `image`, `isolation`, `template`, `env`, `labels`, `name`, `workdir`, `user`, `auto_delete`, `egress`, `metadata` or `repo`. |
-| `hb.get_sandbox(id)` / `hb.sandbox_by_name(name)` / `hb.sandbox_by_name_with(name, wake)` | Look up an existing sandbox; wakes unless `wake` is `false`. |
-| `hb.sandboxes(filters)` | Filter project handles by name, labels and state. |
-| `hb.project()` | Project usage and limits. |
-| `hb.run(image, command, options)` | Create, run and always delete the sandbox. |
-| `sandbox.run(command)` / `sandbox.run_with(command, options)` | Start now and return the bounded `RunResult`. |
-| `sandbox.stream(command)` / `sandbox.stream_with(command, options)` | Start eagerly on Tokio; iterate live `Chunk` items once via `StreamExt`. |
-| `stream.lines()` | Iterate complete stdout/stderr lines. |
-| `stream.result()` | Await the same command result without starting it again. |
-| `sandbox.spawn(command)` / `sandbox.spawn_with(command, options)` | Start a background process; stdin accepts one-shot string or bytes. |
-| `sandbox.start()` | Start sandbox compute. |
-| `sandbox.stop()` | Stop compute; retain data. |
-| `sandbox.sleep()` | Suspend or stop while retaining data. |
-| `sandbox.wake()` | Resume or recreate compute. |
-| `sandbox.rest()` | Archive data and release compute. |
-| `sandbox.refresh()` | Refresh the view and invalidate its cached capability. |
-| `sandbox.delete()` | Delete sandbox and owned data. |
-| `sandbox.read(path)` | Read UTF-8 persistent data. |
-| `sandbox.read_bytes(path)` | Read persistent bytes. |
-| `sandbox.read_stream(path)` | Read a byte stream without collecting the file. |
-| `sandbox.write(path, data)` | Write strings, bytes or byte streams. |
-| `sandbox.snapshot()` | Create a snapshot handle. |
-| `sandbox.snapshots()` | List snapshot handles. |
-| `snapshot.fork()` / `snapshot.fork_with(options)` | Create a sandbox from the snapshot. |
-| `snapshot.delete()` | Delete the snapshot. |
-| `sandbox.endpoints()` | List assigned application endpoints. |
-| `sandbox.events(options)` | Stream lifecycle records with `since` and `follow`. |
-| `sandbox.logs(options)` | Read or follow logs, without waking a sleeping sandbox. |
-| `sandbox.terminal(options)` | Open a PTY with optional rows and cols. |
-| `sandbox.mcp_url()` | Scoped sandbox-local MCP URL. |
-| `sandbox.expose(port)` | Publish a spare port and return its URL. |
-| `sandbox.unexpose(port)` | Release an exposed spare. |
-| `sandbox.network(mode)` | Replace compute with `NetworkMode::Internet` or `NetworkMode::None`. |
-| `process.wait()` | Wait for its terminal status. |
-| `process.events()` | Read agent output/exit frames. |
-| `process.stream()` | Read decoded stdout/stderr chunks. |
-| `process.lines()` | Read complete lines. |
-| `process.stdin().write(data)` | Send string or bytes. |
-| `process.stdin().close()` | Close input. |
-| `process.signal(signal)` | Signal the process. |
-| `process.kill()` | Kill the process. |
-| `process.resize(cols, rows)` | Resize its PTY. |
-| `terminal.stdin().write(data)` | Send terminal input. |
-| `terminal.resize(cols, rows)` | Resize the terminal. |
-| `terminal.signal(signal)` | Signal the terminal process. |
-| `terminal.events()` | Read terminal frames. |
-| `terminal.stream()` | Read terminal output. |
-| `terminal.close()` | Close the terminal. |
-| `files.read(path)` | Read UTF-8 text. |
-| `files.read_bytes(path)` | Read bytes. |
-| `files.read_stream(path)` | Stream bytes. |
-| `files.write(path, data)` | Write persistent data. |
-| `files.list(path)` | List directory entries. |
-| `files.stat(path)` | Read file metadata. |
-| `files.mkdir(path)` | Create directories. |
-| `files.move_entry(source, target)` | Move a persistent entry. |
-| `files.delete(path)` | Delete a persistent entry. |
-| `files.watch(path)` | Ready frame, then bounded changes. |
-| `files.url(path, method)` | Grant one file operation for at most one minute. |
-| `files.upload(local, remote, options)` | Stream caller disk to the sandbox with progress callback. |
-| `files.download(remote, local, options)` | Stream to caller disk with progress callback. |
-| `sandbox.processes()` | List retained process handles. |
-| `sandbox.kill_all()` | Signal all running processes once. |
-| `process.wait_for_port(port, options)` | Await owned TCP or HTTP readiness; timeout and early exit differ. |
-| `process.wait_for_log(pattern, timeout)` | Await a bounded regular expression match in either stream. |
-| `process.wait_for_exit(timeout)` | Await exit with a deadline. |
-| `process.logs()` | Read retained process stdout/stderr chunks. |
-| `sandbox.shell(options)` | Open a persistent shell with `cwd` and `env`. |
-| `shell.run(command)` / `shell.run_with(command, timeout)` | Run serially with exact separate streams and exit code. |
-| `shell.close()` | Close and terminate that session. |
-| `files.exists(path)` | Test existence without following links. |
-| `files.find(glob)` | Find relative paths within the agent search budget. |
-| `files.grep(pattern, options)` | Return path, line and matching text; paths scope the search. |
-| `files.replace(pattern, text, options)` | Replace literal text at regex matches; preserve modes. |
-| `files.chmod(path, mode)` | Set ordinary permission bits. |
-| `files.upload_dir(local, remote, options)` | Stream a bounded tar; preserve files and empty directories. |
-| `files.download_dir(remote, local, options)` | Extract a bounded tar; refuse links and traversal. |
-| `sandbox.sync(local, remote)` | Upsert changed content by SHA-256; never delete. |
-| `sandbox.git().clone_repo(url, options)` | Clone public/HTTPS repositories with path, branch, depth and token. |
-| `sandbox.git().status()` | Parsed clean flag and entries, plus raw result. |
-| `sandbox.git().diff(options)` | Parsed patch, optionally staged, plus raw result. |
-| `sandbox.git().branch(name)` | List or create branches, plus raw result. |
-| `sandbox.git().checkout(reference, options)` | Checkout or create a branch, plus raw result. |
-| `sandbox.git().add(paths)` | Stage paths without shell interpolation. |
-| `sandbox.git().commit(message, options)` | Commit with optional author; return hash and raw result. |
-| `sandbox.git().push(options)` | Push with an optional one-call token helper. |
-| `sandbox.git().pull()` | Fast-forward pull, plus raw result. |
-| `sandbox.git().log(options)` | Parsed commit records with limit, plus raw result. |
-| `sandbox.python(options)` / `sandbox.javascript(options)` | Open persistent Python or JavaScript code-interpreter kernels. |
 | `sandbox.kernels()` | List active language kernels. |
-| `sandbox.browser()` / `sandbox.desktop()` / `sandbox.ssh()` | Open native headless browser, X11 desktop or SSH access. |
-| `sandbox.mounts()` | List active bucket mounts. |
-| `sandbox.keep_alive(duration)` | Extend access and touch activity within project ceilings. |
-| `sandbox.set_ttl(duration)` | Set TTL from now within the project ceiling. |
-| `sandbox.set_idle(duration)` | Set the idle timeout within the project ceiling. |
-| `sandbox.metrics()` / `sandbox.metrics_since(since)` | Latest node sample, or retained minute series with `since`. |
-| `sandbox.top(options)` | Stream retained and live node metrics. |
-| `sandbox.wait_until(state, timeout)` | Poll the public state until reached or timed out. |
 | `hb.template(options)` | Build copy/run/ready on a node with `from`, publish a snapshot version. |
 | `template.rebuild()` | Build a new immutable version from the same local context. |
 | `hb.templates()` | List project template versions. |

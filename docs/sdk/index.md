@@ -61,6 +61,10 @@ install a package and connect from anywhere else, see [TypeScript](../get-starte
 | [Commands](commands.md) | Run a command, stream its output, start a background process, wait for a port, open a shell or a terminal |
 | [Files](files.md) | Read and write files, list and search folders, upload and download, sync a folder, watch for changes |
 | [Git](git.md) | Clone a repository, check its status and diff, branch, commit, push and pull |
+| [Ports and previews](ports.md) | Give a port a public URL, wait for a template's preview, turn the internet off |
+| [Snapshots and forks](snapshots.md) | Save a sandbox's files and start independent copies from them |
+| [Sleep and wake](lifecycle.md) | Sleep, wake, stop, start and archive it, wait for a state, set its timers |
+| [Logs and metrics](observe.md) | Read its logs and events, follow its CPU and memory, ask why it slept or woke |
 
 The [code interpreter](../guides/code-interpreter.md), [browser and desktop](../guides/browser-and-desktop.md),
 [templates](../guides/templates-from-code.md) and [webhooks](../guides/webhooks.md) have guides,
@@ -86,8 +90,8 @@ In Python, `with Hermitbox() as hb:` closes the connection when the block ends, 
 
 ## Conventions
 
-- Durations are seconds, or a string such as `'30s'`, `'5m'`, `'2h'` or `'1d'` in TypeScript
-  and Python. Rust takes seconds or a `std::time::Duration`.
+- Durations are seconds, or a string such as `'30s'`, `'5m'`, `'2h'` or `'1d'`. Rust also takes
+  a `std::time::Duration`.
 - Commands given as a string run with `sh -c`. An array, such as `['ls', '-la']`, runs that
   program directly, with no shell.
 - Paths are relative to the sandbox's data directory, the folder that keeps its files through

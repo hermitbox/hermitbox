@@ -71,7 +71,7 @@ with Hermitbox() as hb:
 
 ## Reference
 
-Every method on the client and its handles. These rules hold across all of them.
+These rules hold across every method.
 
 Durations are positive seconds or `s`, `m`, `h`, `d` strings. String commands use `sh -c`, and
 argv bypasses the shell. Commands run in persistent storage unless `cwd` overrides it.
@@ -92,100 +92,23 @@ Sync `run` returns a `RunResult` once the command completes, with no `wait()` ca
 use snake_case (`timed_out`, `stdout_truncated`, `duration_ms`). Create and process identity uses
 `key=`, options are keyword arguments, and `timeout=` accepts durations.
 
+Each area has its own page in the docs, with every method, its options and an example in
+TypeScript, Python and Rust:
+
+- [Client and config](../../docs/sdk/client.md): connect, choose credentials, read project limits, handle errors.
+- [Sandboxes](../../docs/sdk/sandboxes.md): create, find, list and delete sandboxes.
+- [Commands](../../docs/sdk/commands.md): run commands, stream output, background processes, shells and terminals.
+- [Files](../../docs/sdk/files.md): read, write, search, upload, download, sync and watch.
+- [Git](../../docs/sdk/git.md): clone, status, diff, branch, commit, push and pull.
+- [Ports and previews](../../docs/sdk/ports.md): public URLs, template previews, the MCP URL, internet on or off.
+- [Snapshots and forks](../../docs/sdk/snapshots.md): save a sandbox and start copies of it.
+- [Sleep and wake](../../docs/sdk/lifecycle.md): sleep, wake, stop, start, rest, wait for a state, timers.
+- [Logs and metrics](../../docs/sdk/observe.md): logs, events, metrics and why it slept or woke.
+
+Templates and webhooks have guides of their own ([templates](../../docs/guides/templates-from-code.md), [webhooks](../../docs/guides/webhooks.md)). Their methods:
+
 | Method | Behavior |
 | --- | --- |
-| `hb.sandbox(id \| **options)` | Create with `env`, `labels`, `name`, `workdir`, `user`, `autoDelete`, `egress`, `metadata` or `repo`; `name=` alone looks up; lookup wakes unless `wake=False`. |
-| `hb.sandboxes(filters)` | Filter project handles by name, labels and state. |
-| `hb.project()` | Project usage and limits. |
-| `hb.run(image, command, options)` | Create, run and delete in a finally block. |
-| `box.run(command, options)` | Start now; return the result (a native asyncio Task on the async handle). |
-| `box.stream(command, options)` | Start now; iterate live chunks once, synchronously or asynchronously. |
-| `stream.lines()` | Iterate complete stdout/stderr lines. |
-| `stream.result()` | Await the same command result without starting it again. |
-| `box.spawn(command, options)` | Start a process; stdin accepts one-shot string or bytes. |
-| `box.start()` | Start sandbox compute. |
-| `box.stop()` | Stop compute; retain data. |
-| `box.sleep()` | Suspend or stop while retaining data. |
-| `box.wake()` | Resume or recreate compute. |
-| `box.rest()` | Archive data and release compute. |
-| `box.refresh()` | Refresh the view and invalidate its cached capability. |
-| `box.delete()` | Delete sandbox and owned data. |
-| `box.read(path)` | Read UTF-8 persistent data. |
-| `box.read_bytes(path)` | Read persistent bytes. |
-| `box.read_stream(path)` | Read a byte stream without collecting the file. |
-| `box.write(path, data)` | Write strings, bytes, streams or async iterables. |
-| `box.snapshot()` | Create a snapshot handle. |
-| `box.snapshots()` | List snapshot handles. |
-| `snapshot.fork(options)` | Create a sandbox from the snapshot. |
-| `snapshot.delete()` | Delete the snapshot. |
-| `box.endpoints()` | List assigned application endpoints. |
-| `box.events(options)` | Iterate lifecycle records with since and follow. |
-| `box.logs(tail=, since=, follow=)` | Read or follow logs, without waking a sleeping sandbox. |
-| `box.terminal(options)` | Open a PTY with optional rows and cols. |
-| `box.mcp_url()` | Scoped sandbox-local MCP URL. |
-| `box.expose(port)` | Publish a spare port and return its URL. |
-| `box.unexpose(port)` | Release an exposed spare. |
-| `box.network(mode)` | Replace compute with internet or none policy. |
-| `process.wait()` | Wait for its terminal status. |
-| `process.events()` | Read agent output/exit frames. |
-| `process.stream()` | Read decoded stdout/stderr chunks. |
-| `process.lines()` | Read complete lines. |
-| `process.stdin.write(data)` | Send string or bytes. |
-| `process.stdin.close()` | Close input. |
-| `process.signal(signal)` | Signal the process. |
-| `process.kill()` | Kill the process. |
-| `process.resize(cols, rows)` | Resize its PTY. |
-| `terminal.stdin.write(data)` | Send terminal input. |
-| `terminal.resize(cols, rows)` | Resize the terminal. |
-| `terminal.signal(signal)` | Signal the terminal process. |
-| `terminal.events()` | Read terminal frames. |
-| `terminal.stream()` | Read terminal output. |
-| `terminal.close()` | Close the terminal. |
-| `files.read(path)` | Read UTF-8 text. |
-| `files.read_bytes(path)` | Read bytes. |
-| `files.read_stream(path)` | Stream bytes. |
-| `files.write(path, data)` | Write persistent data. |
-| `files.list(path)` | List directory entries. |
-| `files.stat(path)` | Read file metadata. |
-| `files.mkdir(path)` | Create directories. |
-| `files.move(source, target)` | Move a persistent entry. |
-| `files.delete(path)` | Delete a persistent entry. |
-| `files.watch(path)` | Ready frame, then bounded changes. |
-| `files.url(path, method)` | Grant one file operation for at most one minute. |
-| `files.upload(local, remote, options)` | Stream caller disk to the sandbox with `on_progress`. |
-| `files.download(remote, local, options)` | Stream to caller disk with `on_progress`. |
-| `box.processes()` | List retained process handles. |
-| `box.kill_all()` | Signal all running processes once. |
-| `process.wait_for_port(port, options)` | Await owned TCP or HTTP readiness; timeout and early exit differ. |
-| `process.wait_for_log(pattern, timeout)` | Await a bounded regular expression match in either stream. |
-| `process.wait_for_exit(timeout)` | Await exit with a deadline. |
-| `process.logs()` | Read retained process stdout/stderr chunks. |
-| `box.shell(options)` | Open a persistent shell with cwd and env. |
-| `shell.run(command, options)` | Run serially with exact separate streams and exit code. |
-| `shell.close()` | Close and terminate that session. |
-| `files.exists(path)` | Test existence without following links. |
-| `files.find(glob)` | Find relative paths within the agent search budget. |
-| `files.grep(pattern, options)` | Return path, line and matching text; paths scope the search. |
-| `files.replace(pattern, text, options)` | Replace literal text at regex matches; preserve modes. |
-| `files.chmod(path, mode)` | Set ordinary permission bits. |
-| `files.upload_dir(local, remote, options)` | Stream a bounded tar; preserve files and empty directories. |
-| `files.download_dir(remote, local, options)` | Extract a bounded tar; refuse links and traversal. |
-| `box.sync(local, remote)` | Upsert changed content by SHA-256; never delete. |
-| `box.git.clone(url, options)` | Clone public/HTTPS credentials with path, branch and depth. |
-| `box.git.status()` | Parsed clean flag and entries, plus raw result. |
-| `box.git.diff(options)` | Parsed patch, optionally staged, plus raw result. |
-| `box.git.branch(name=None)` | List or create branches, plus raw result. |
-| `box.git.checkout(ref, options)` | Checkout or create a branch, plus raw result. |
-| `box.git.add(paths)` | Stage paths without shell interpolation. |
-| `box.git.commit(message, options)` | Commit with optional author; return hash and raw result. |
-| `box.git.push(options)` | Push with an optional one-call token helper. |
-| `box.git.pull()` | Fast-forward pull, plus raw result. |
-| `box.git.log(options)` | Parsed commit records with limit, plus raw result. |
-| `box.keep_alive(duration)` | Extend access and touch activity within project ceilings. |
-| `box.set_ttl(duration)` | Set TTL from now within the project ceiling. |
-| `box.set_idle(duration)` | Set the idle timeout within the project ceiling. |
-| `box.metrics(options)` | Latest node sample, or retained minute series with since. |
-| `box.wait_until(state, timeout)` | Poll the public state until reached or timed out. |
 | `hb.template(options)` | Build copy/run/ready on a node with from_, publish a snapshot version. |
 | `template.rebuild()` | Build a new immutable version from the same local context. |
 | `hb.templates()` | List project template versions. |

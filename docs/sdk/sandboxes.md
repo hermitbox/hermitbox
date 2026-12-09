@@ -123,7 +123,7 @@ Every option is optional. Python passes them as keyword arguments with the names
 | `isolation` | `'process'`, `'wasm'`, `'container'`, `'gvisor'` or `'vm'` | the host's default | The tier. You get this tier or a refusal that says what is missing |
 | `image` | string | none | A container image, such as `node:22`, for `container`, `gvisor` and `vm` |
 | `template` | string | none | A template's name; the sandbox starts as the template left it |
-| `snapshot` | string | none | A snapshot's ID to start from (or use `snapshot.fork()`) |
+| `snapshot` | string | none | A snapshot's ID to start from (or use [`snapshot.fork()`](snapshots.md#fork-a-snapshot)) |
 | `packages` | string[] | none | Packages to add on the `wasm` tier |
 | `repo` | string | none | A Git repository to clone into `repo/` before the call returns ([Git](git.md)) |
 | `branch` | string | the default branch | The branch of `repo` to clone |
@@ -159,7 +159,7 @@ Every option is optional. Python passes them as keyword arguments with the names
 | --- | --- | --- | --- |
 | `units` | number | 1 | Size, in units of memory and CPU (512 MiB and 250 CPU millis each, unless the operator changed them) |
 | `resources` | `{ memoryMb, cpuMillis, … }` | from `units` | Memory and CPU in exact amounts |
-| `ports` | `{ name, port, audience }[]` | `[]` | Ports to open at creation |
+| `ports` | `{ name, port, audience }[]` | `[]` | Ports to open at creation ([Ports and previews](ports.md)) |
 | `sparePorts` | number | 3 | Ports you can open later with `box.expose` |
 | `network` | `'internet'` or `'none'` | `'internet'` | `'none'` cuts it off the network |
 | `egress` | `{ allow, deny }` | none | Hostnames it may reach, where the host enforces them |
@@ -388,7 +388,7 @@ println!("{:?}", sandbox.network_mode().await); // Internet
 | `backend` | The engine that runs it, and whether that engine is rootless |
 | `units` | Its size in units |
 | `labels` | Its labels (TypeScript only; `box.toJSON()` holds all of it) |
-| `previewUrl` | Its template's preview URL, once ready |
+| `previewUrl` | Its template's preview URL, once ready ([Ports and previews](ports.md#wait-for-a-template-preview)) |
 
 `box.toJSON()` (`box.view()` in Rust) returns the whole record, including `name`, `metadata`,
 `endpoints` and its timers.
@@ -427,7 +427,8 @@ let view = sandbox.refresh().await?;
 println!("{:?}", view.state); // Sleeping
 ```
 
-To wait for a state, use `box.waitUntil(state)`.
+To wait for a state, use [`box.waitUntil(state)`](lifecycle.md#wait-for-a-state). To change it,
+see [Sleep and wake](lifecycle.md).
 
 ### Delete a sandbox
 
@@ -464,7 +465,7 @@ println!("{existed}"); // true
 ```
 
 Returns whether it existed, so deleting twice is safe. To keep a copy, take a
-snapshot and fork it before you delete; a snapshot goes with its sandbox.
+[snapshot and fork it](snapshots.md) before you delete; a snapshot goes with its sandbox.
 
 ## How it works
 
@@ -480,4 +481,5 @@ A create refused only for room is kept and starts when a machine has room; the e
 
 - [Commands](commands.md): run something in it.
 - [Files](files.md): put your code in it.
+- [Sleep and wake](lifecycle.md): sleep it when nothing needs it.
 - [Sandboxes concept](../concepts/sandboxes.md): what a sandbox keeps and what it shares.

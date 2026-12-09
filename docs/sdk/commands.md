@@ -672,4 +672,6 @@ connection, so they keep running when you disconnect, and any program can find t
 
 - [Files](files.md): read what a command wrote.
 - [Sandboxes](sandboxes.md): create the sandbox your commands run in.
-- [Lifecycle concept](../concepts/lifecycle.md): what a sandbox keeps when it sleeps and wakes.
+- [Ports and previews](ports.md): give a server you started a public URL.
+- [Logs and metrics](observe.md): read the logs of every process in the sandbox.
+- [Sleep and wake](lifecycle.md): what a sandbox keeps when it sleeps and wakes.
