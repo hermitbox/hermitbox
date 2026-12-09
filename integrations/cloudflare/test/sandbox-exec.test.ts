@@ -29,6 +29,7 @@ import {
   handleAgentRequest,
   ProcessRegistry,
   quiesceSupervisedWorkload,
+  resumeHeldWorkload,
   type SleepMarkers,
   spawnContainerCommand,
 } from '../src/index.ts'
@@ -621,6 +622,7 @@ describe('boot shell supervising the workload for sleep', () => {
       requested: join(base, 'requested'),
       quiesced: join(base, 'quiesced'),
       child: join(base, 'child'),
+      resume: join(base, 'resume'),
     }
     const entrypoint = buildBootEntrypoint(['sh', '-c', workload], {
       workdir: dataDir,
@@ -699,6 +701,60 @@ describe('boot shell supervising the workload for sleep', () => {
     }
   })
 
+  test('keeps a held container through a retried sleep and resumes its workload on the same disk', async () => {
+    const { proc, markers, dataDir, stop } = await bootSupervised(
+      'echo run >> runs; trap "echo flushed >> out; exit 0" TERM; while :; do sleep 0.05; done',
+    )
+    const container = createBunExecContainer()
+    const sleepOnce = () =>
+      quiesceSupervisedWorkload(
+        container,
+        async () => {
+          proc.kill('SIGTERM')
+        },
+        5 * SDK_DEFAULTS.secondMs,
+        markers,
+      )
+    try {
+      expect(await sleepOnce()).toBe(true)
+      const firstChild = await readFile(markers.child, 'utf8')
+      // The archive failed: a retried sleep finds the workload already
+      // stopped, and the signal it sends leaves the hold in place.
+      expect(await sleepOnce()).toBe(true)
+      expect(await stillRunning(proc)).toBe(true)
+      expect(await readFile(join(dataDir, 'out'), 'utf8')).toBe('flushed\n')
+
+      await resumeHeldWorkload(container, markers)
+      await expect(readFile(markers.quiesced)).rejects.toThrow()
+      await expect(readFile(markers.requested)).rejects.toThrow()
+      expect(await readFile(join(dataDir, 'runs'), 'utf8')).toBe('run\nrun\n')
+      expect(await readFile(markers.child, 'utf8')).not.toBe(firstChild)
+      expect(await stillRunning(proc)).toBe(true)
+
+      await Bun.sleep(200)
+      expect(await sleepOnce()).toBe(true)
+      expect(await readFile(join(dataDir, 'out'), 'utf8')).toBe(
+        'flushed\nflushed\n',
+      )
+    } finally {
+      stop()
+    }
+  })
+
+  test('leaves a container no sleep holds as it is on resume', async () => {
+    const { proc, markers, dataDir, stop } = await bootSupervised(
+      'echo run >> runs; while :; do sleep 0.05; done',
+    )
+    try {
+      await resumeHeldWorkload(createBunExecContainer(), markers)
+      await expect(readFile(markers.resume)).rejects.toThrow()
+      expect(await readFile(join(dataDir, 'runs'), 'utf8')).toBe('run\n')
+      expect(await stillRunning(proc)).toBe(true)
+    } finally {
+      stop()
+    }
+  })
+
   test('exits with the workload status when no sleep asked to hold it', async () => {
     const { proc, markers, stop } = await bootSupervised(
       'trap "exit 7" TERM; while :; do sleep 0.05; done',
@@ -725,6 +781,7 @@ describe('boot shell supervising the workload for sleep', () => {
         requested: join(base, 'requested'),
         quiesced: join(base, 'quiesced'),
         child: join(base, 'missing-child'),
+        resume: join(base, 'resume'),
       },
     )
     expect(held).toBe(false)

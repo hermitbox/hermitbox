@@ -223,7 +223,10 @@ export function assertSleepKeepsData(
 /**
  * Saves `/data` for a sleep and answers the archive's id: stops the workload
  * under the boot shell first (`stop` signals PID 1, killing it after
- * `graceMs`), so the archive holds what it wrote on its way out.
+ * `graceMs`), so the archive holds what it wrote on its way out. `held` is
+ * told once the container is held with its workload stopped. When the archive
+ * fails, the container stays held with `/data` on its disk, and the error says
+ * so: nothing here ends it.
  */
 export async function saveSleepArchive(
   container: NonNullable<Container['ctx']['container']>,
@@ -234,6 +237,7 @@ export async function saveSleepArchive(
     stop: () => Promise<void>
     graceMs: number
     shimPresent: () => Promise<boolean>
+    held: () => void
     gateway?: DirectoryBackupGatewayBinding
   },
 ): Promise<string> {
@@ -249,7 +253,8 @@ export async function saveSleepArchive(
       'The container exited before /data was saved; the sandbox is stopped',
     )
   }
-  if (!held) console.error('Saving /data of a container booted unsupervised')
+  if (held) sleep.held()
+  else console.error('Saving /data of a container booted unsupervised')
   try {
     const record = await captureSnapshotArchive(
       container,
@@ -260,13 +265,16 @@ export async function saveSleepArchive(
     )
     return record.id
   } catch (error) {
-    if (error instanceof ContainerBackendError) throw error
-    const reason = error instanceof Error ? error.message : String(error)
+    const cause = error instanceof Error ? error.message : String(error)
     throw new ContainerBackendError(
       'backend_failed',
-      `Saving /data to R2 failed (${reason}); the workload is stopped and the container keeps /data until a sleep succeeds or the sandbox is deleted`,
-      undefined,
-      'Sleep the sandbox again to retry, or delete it.',
+      held
+        ? `The sandbox did not sleep: saving /data to R2 failed (${cause}). Its workload is stopped and its container is kept with /data until a sleep saves it.`
+        : `The sandbox did not sleep: saving /data to R2 failed (${cause}). It is still running.`,
+      'SNAPSHOTS',
+      held
+        ? 'Sleep it again once R2 answers, or wake it to run its workload again on the same /data.'
+        : 'Sleep it again once R2 answers.',
     )
   }
 }
