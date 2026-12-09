@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+/**
+ * The agent's tools, on its sandbox. Reading, writing and listing files are
+ * the SDK's own AI tools (`hermitboxTools` from `hermitbox/ai`). Two more are
+ * this demo's, because the agent's computer is its own and has no internet:
+ *
+ * - `sandbox_shell` runs any shell command in `/data`, bounded in time and in
+ *   the size of one file it may write. (The SDK's `sandbox_run` runs only the
+ *   commands an application approved, which suits an app's project, not an
+ *   agent's own machine.)
+ * - `sandbox_serve` starts a server, writes it down so the sandbox's
+ *   entrypoint starts it again on every wake, and gives its port a URL with
+ *   `process.expose(port)` once it answers.
+ *
+ * Every tool's answer is cut to `limits.outputChars` for the model and the
+ * page, and every call and answer is reported (`Watch`).
+ *
+ * Not for the sandbox's lifecycle (computer.ts) or the model (session.ts).
+ */
+import { type ToolSet, tool } from 'ai'
+import { HermitboxError, type Sandbox } from 'hermitbox'
+import { hermitboxTools } from 'hermitbox/ai'
+import { z } from 'zod'
+import { DATA, LOGS, RUN, SERVICES } from './computer.ts'
+import { limits } from './limits.ts'
+
+/** What the session hears of each tool call. */
+export type Watch = {
+  called(id: string, name: string, input: unknown): void
+  returned(id: string, name: string, output: unknown, failed: boolean): void
+  served(port: number, url: string): void
+}
+
+/** The SDK's file tools the agent gets. */
+const FILE_TOOLS = [
+  'sandbox_read',
+  'sandbox_write',
+  'sandbox_list_files',
+] as const
+
+/** Ports a server may take: unprivileged ones, since the sandbox runs as an
+ * ordinary user. */
+const FIRST_PORT = 1024
+const LAST_PORT = 65535
+
+/** Cuts every string in `value` to `limits.outputChars`, saying where. */
+export function clip(value: unknown): unknown {
+  if (typeof value === 'string')
+    return value.length > limits.outputChars
+      ? `${value.slice(0, limits.outputChars)}\n… (${value.length - limits.outputChars} more characters cut)`
+      : value
+  if (Array.isArray(value)) return value.map(clip)
+  if (value && typeof value === 'object')
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, clip(item)]),
+    )
+  return value
+}
+
+/** A shell word for `text`, single-quoted. */
+export function quoted(text: string) {
+  return `'${text.replaceAll("'", "'\\''")}'`
+}
+
+/** The command `sandbox_shell` runs: in `/data`, with a ceiling on the size
+ * of any one file it writes. */
+export function shellCommand(command: string) {
+  const blocks = Math.floor(limits.fileBytes / 1024)
+  return ['sh', '-c', `ulimit -f ${blocks}; cd ${DATA} && ${command}`]
+}
+
+/** The script that runs a server on `port`: it stops the server an earlier
+ * script left on the port (its whole process group), starts this one in a
+ * group of its own and notes the group's id, and sends the output to a log
+ * the agent can read. `setsid -w` stays until the server ends, so the
+ * process `sandbox_serve` watches is the server's. The entrypoint runs every
+ * such script on a wake. */
+export function serviceScript(command: string, port: number) {
+  const pid = `${RUN}/${port}.pid`
+  return [
+    `old=$(cat ${pid} 2>/dev/null) && kill -- "-$old" 2>/dev/null`,
+    `cd ${DATA}`,
+    `exec setsid -w sh -c 'echo $$ > ${pid}; exec sh -c "$1"' service ${quoted(command)} >> ${LOGS}/${port}.log 2>&1`,
+  ].join('\n')
+}
+
+function message(error: unknown) {
+  return error instanceof Error ? error.message : String(error)
+}
+
+/** Starts `command` as the sandbox's server on `port` and returns its URL. */
+async function serve(box: Sandbox, command: string, port: number) {
+  const script = `${SERVICES}/${port}.sh`
+  await box.write(script.slice(DATA.length + 1), serviceScript(command, port))
+  const server = await box.spawn(['sh', script])
+  try {
+    const url = await server.expose(port, { timeout: limits.serveS })
+    return { url, port, note: 'It starts again whenever the computer wakes.' }
+  } catch (error) {
+    // A server that never answered isn't started again on the next wake.
+    await box.run(['rm', '-f', script])
+    const log = await box.run(['tail', '-c', '2000', `${LOGS}/${port}.log`])
+    const why =
+      error instanceof HermitboxError && error.code === 'process_exited'
+        ? 'The server exited before it answered on its port.'
+        : `The server didn't answer on port ${port}: ${message(error)}`
+    throw new Error(`${why} Its output:\n${log.stdout}`)
+  }
+}
+
+/** The agent's tools on `box`, each reported to `watch`. */
+export function agentTools(box: Sandbox, watch: Watch): ToolSet {
+  const tools: ToolSet = {
+    ...hermitboxTools(box, { allow: [...FILE_TOOLS] }),
+    sandbox_shell: tool({
+      description: `Run a shell command (sh) in /data, your working directory. It has ${limits.commandS} s; for a server, use sandbox_serve.`,
+      inputSchema: z.object({ command: z.string().min(1).max(8000) }),
+      execute: async ({ command }) => {
+        const result = await box.run(shellCommand(command), {
+          timeout: limits.commandS,
+        })
+        return {
+          code: result.code,
+          stdout: result.stdout,
+          stderr: result.stderr,
+          ...(result.timedOut
+            ? { note: `Stopped after ${limits.commandS} s.` }
+            : {}),
+        }
+      },
+    }),
+    sandbox_serve: tool({
+      description:
+        'Start a server that listens on a port on 0.0.0.0, and get a public URL for it once it answers. It keeps running between messages and starts again whenever the computer wakes. Give the URL to the user.',
+      inputSchema: z.object({
+        command: z.string().min(1).max(2000),
+        port: z.number().int().min(FIRST_PORT).max(LAST_PORT),
+      }),
+      execute: async ({ command, port }) => {
+        const served = await serve(box, command, port)
+        watch.served(port, served.url)
+        return served
+      },
+    }),
+  }
+  return Object.fromEntries(
+    Object.entries(tools).map(([name, definition]) => [
+      name,
+      {
+        ...definition,
+        execute: async (input: unknown, options: { toolCallId: string }) => {
+          watch.called(options.toolCallId, name, input)
+          try {
+            const output = clip(
+              await definition.execute?.(input, options as never),
+            )
+            const failed =
+              !!output &&
+              typeof output === 'object' &&
+              'error' in (output as object)
+            watch.returned(options.toolCallId, name, output, failed)
+            return output
+          } catch (error) {
+            const output = { error: clip(message(error)) }
+            watch.returned(options.toolCallId, name, output, true)
+            return output
+          }
+        },
+      },
+    ]),
+  ) as ToolSet
+}

@@ -1,0 +1,165 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+/**
+ * The one Durable Object every new agent and every answer goes through: it
+ * caps how many agents the demo makes in an hour, how many one address may
+ * make, how many are alive at once, across every visitor and from one address
+ * (`bounds`), and how many model calls and tokens the whole demo spends in a
+ * day. An agent is alive here from when it is made until it says it is gone
+ * (`gone`), or at the latest until its maximum age.
+ *
+ * It stores a SHA-256 of the address, never the address, and forgets each
+ * entry once the window it counts in has passed.
+ *
+ * Not for the awake count: how many sandboxes are awake is Hermitbox's to say
+ * (computer.ts asks it).
+ */
+import { DurableObject } from 'cloudflare:workers'
+import { HOUR_MS } from '../../../control/src/durations.ts'
+import { type Bounds, bounds, limits, type VARS } from './limits.ts'
+
+/** An admitted agent is deleted at `maxAt` at the latest: its maximum age from now. */
+export type Admission =
+  | { ok: true; maxAt: number }
+  | { ok: false; reason: string }
+export type Reservation =
+  | { ok: true; id: number }
+  | { ok: false; reason: string }
+
+async function digest(text: string): Promise<string> {
+  const bytes = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(text),
+  )
+  return [...new Uint8Array(bytes)]
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('')
+}
+
+/** What a click is told when every agent is taken. */
+const FULL =
+  'Every agent the demo keeps is taken right now. Try again later, when one has ended.'
+/** What a click is told when its address holds its share. */
+const ADDRESS =
+  'This address holds as many agents as it may. Use one of them, or try again when one has ended.'
+
+/** What the gate reads of the Worker's bindings (`env.ts` has them all). */
+type GateEnv = { [Name in (typeof VARS)[keyof typeof VARS]]?: string }
+
+export class Gate extends DurableObject<GateEnv> {
+  readonly #bounds: Bounds
+
+  constructor(ctx: DurableObjectState, env: GateEnv) {
+    super(ctx, env)
+    this.#bounds = bounds(env)
+    for (const table of [
+      'made (id TEXT PRIMARY KEY, who TEXT NOT NULL, at INTEGER NOT NULL)',
+      'live (id TEXT PRIMARY KEY, who TEXT NOT NULL, until INTEGER NOT NULL)',
+      'steps (at INTEGER NOT NULL, n INTEGER NOT NULL)',
+      'spent (at INTEGER NOT NULL, tokens INTEGER NOT NULL)',
+    ])
+      ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS ${table}`)
+  }
+
+  /** Admits one new agent for `address`, or says why not. */
+  async admit(id: string, address: string, now: number): Promise<Admission> {
+    // Hashed first: no await between counting and inserting, so two
+    // admissions can't both see room for one.
+    const who = await digest(address)
+    const sql = this.ctx.storage.sql
+    const keep = Math.max(HOUR_MS, limits.perAddressWindowMs)
+    sql.exec('DELETE FROM made WHERE at < ?', now - keep)
+    sql.exec('DELETE FROM live WHERE until <= ?', now)
+    const count = (query: string, ...args: unknown[]) =>
+      sql.exec(query, ...args).one().n as number
+    if (count('SELECT count(*) AS n FROM live') >= this.#bounds.liveAgents)
+      return { ok: false, reason: FULL }
+    if (
+      count('SELECT count(*) AS n FROM live WHERE who = ?', who) >=
+      this.#bounds.addressAgents
+    )
+      return { ok: false, reason: ADDRESS }
+    if (
+      count('SELECT count(*) AS n FROM made WHERE at >= ?', now - HOUR_MS) >=
+      limits.agentsPerHour
+    )
+      return {
+        ok: false,
+        reason:
+          'The demo has made all the agents it makes in an hour. Try again later.',
+      }
+    if (
+      count(
+        'SELECT count(*) AS n FROM made WHERE who = ? AND at >= ?',
+        who,
+        now - limits.perAddressWindowMs,
+      ) >= limits.perAddress
+    )
+      return {
+        ok: false,
+        reason:
+          'You have made several agents in the last hour. Try again later.',
+      }
+    sql.exec('INSERT INTO made VALUES (?, ?, ?)', id, who, now)
+    const maxAt = now + this.#bounds.maxAgeMs
+    sql.exec('INSERT INTO live VALUES (?, ?, ?)', id, who, maxAt)
+    return { ok: true, maxAt }
+  }
+
+  /** Gives back an admission that made no agent. */
+  release(id: string): void {
+    this.ctx.storage.sql.exec('DELETE FROM made WHERE id = ?', id)
+    this.ctx.storage.sql.exec('DELETE FROM live WHERE id = ?', id)
+  }
+
+  /** Agent `id` has been deleted: it no longer counts as alive. */
+  gone(id: string): void {
+    this.ctx.storage.sql.exec('DELETE FROM live WHERE id = ?', id)
+  }
+
+  /** Whether the gate made agent `id`, it hasn't said it is gone, and it is
+   * younger than its maximum age. */
+  known(id: string, now: number): boolean {
+    return (
+      this.ctx.storage.sql
+        .exec('SELECT 1 FROM live WHERE id = ? AND until > ?', id, now)
+        .toArray().length > 0
+    )
+  }
+
+  /** Reserves `n` model calls for one answer, or says why not. */
+  reserve(n: number, now: number): Reservation {
+    const sql = this.ctx.storage.sql
+    sql.exec('DELETE FROM steps WHERE at < ?', now - limits.stepWindowMs)
+    sql.exec('DELETE FROM spent WHERE at < ?', now - limits.stepWindowMs)
+    const used = sql.exec('SELECT coalesce(sum(n), 0) AS n FROM steps').one()
+      .n as number
+    const tokens = sql
+      .exec('SELECT coalesce(sum(tokens), 0) AS n FROM spent')
+      .one().n as number
+    if (used + n > limits.stepsPerDay || tokens >= limits.tokensPerDay)
+      return {
+        ok: false,
+        reason:
+          'The demo has used all the model calls it makes in a day. Try again tomorrow.',
+      }
+    const id = sql
+      .exec('INSERT INTO steps VALUES (?, ?) RETURNING rowid AS id', now, n)
+      .one().id as number
+    return { ok: true, id }
+  }
+
+  /** Settles reservation `id` once its answer is done: gives back the calls
+   * it didn't use and counts the tokens it spent, on the reservation's own
+   * time, so they leave the window when the reservation does. */
+  settle(id: number, unused: number, tokens: number): void {
+    const sql = this.ctx.storage.sql
+    if (unused > 0)
+      sql.exec('UPDATE steps SET n = max(0, n - ?) WHERE rowid = ?', unused, id)
+    if (tokens > 0)
+      sql.exec(
+        'INSERT INTO spent SELECT at, ? FROM steps WHERE rowid = ?',
+        tokens,
+        id,
+      )
+  }
+}
