@@ -12,8 +12,8 @@
  *   database made with an expiry deletes everything it stored when it ends;
  *   one made without lasts until it is deleted.
  *
- * It is abstract: a Worker subclasses it with its `policy` (the demo in
- * `examples/postgres`, the product in `index.ts`). Times are measured by the
+ * It is abstract: a Worker subclasses it with its `policy` (the product in
+ * `index.ts`). Times are measured by the
  * caller, not here: a Worker's clock stands still while it computes. The
  * object says only what it did (made, woke, ran).
  */

@@ -23,13 +23,11 @@
     "integrations/**/*.ts",
     "infra/**/*.ts",
     "examples/app-builder/**/*.ts",
-    "examples/linux/**/*.ts",
     "examples/play/**/*.ts"
   ],
   "exclude": [
     "node_modules",
     "integrations/postgres/worker",
-    "integrations/cloudflare/worker",
-    "examples/linux/test/browser.ts"
+    "integrations/cloudflare/worker"
   ]
 }

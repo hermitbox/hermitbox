@@ -95,15 +95,9 @@ const sidebar = [
         label: 'Get a preview from git push',
         link: '/showcases/get-a-preview-from-git-push/',
       },
-      { label: 'Get your own Linux', link: '/showcases/get-your-own-linux/' },
       {
         label: 'Get your own app builder',
         link: '/showcases/get-your-own-app-builder/',
-      },
-      { label: 'Get your own agent', link: '/showcases/get-your-own-agent/' },
-      {
-        label: 'Get your own MCP URL',
-        link: '/showcases/get-your-own-mcp-url/',
       },
       {
         label: 'Get your own sandbox',
@@ -112,14 +106,6 @@ const sidebar = [
       {
         label: 'Get your own browser',
         link: '/showcases/get-your-own-browser/',
-      },
-      {
-        label: 'Get your own Postgres',
-        link: '/showcases/get-your-own-postgres/',
-      },
-      {
-        label: 'Run Linux in a browser tab',
-        link: '/showcases/run-linux-in-a-browser-tab/',
       },
     ],
   },
