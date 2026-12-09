@@ -102,7 +102,7 @@ Each limit is a Worker secret, and the default in `src/limits.ts` holds without 
 A browser also ends a day after its last visit, a page holds at most 8 tabs, and making one needs
 a Turnstile check, with caps on browsers an hour overall and per address.
 
-Chromium with a page or two open uses about 260 MiB of memory. Measure your host the way the demo
+Chromium with a page or two open uses about 245 MiB of memory. Measure your host the way the demo
 did: make browser-sized sandboxes until the host refuses one, and set `BROWSER_LIVE_BROWSERS` to
 that count. A unit is 512 MiB unless the host sets `HERMITBOX_UNIT_MEMORY_MB`.
 
