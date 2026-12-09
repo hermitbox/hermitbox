@@ -1050,8 +1050,17 @@ jobs:
           id=$(printf '%s\n' "$out" | sed -n 's/.*Version ID: *\([0-9a-f-]\{36\}\).*/\1/p' | head -n 1)
           [ -n "$id" ] || { echo 'wrangler printed no version ID' >&2; exit 1; }
           wrangler versions deploy "$id@100%" --yes --message "$msg"
-          redirect=$(curl -sS --retry 5 --retry-all-errors --retry-delay 5 -o /dev/null -w '%{http_code} %{redirect_url}' https://docs.hermitbox.dev/)
-          [ "$redirect" = "302 https://docs.hermitbox.dev/v$NEWEST_VERSION/" ] || { echo "Expected 302 to /v$NEWEST_VERSION/, got $redirect" >&2; exit 1; }
+          # A new version reaches every edge location over a few seconds, and until it has, some answers
+          # still come from the previous one: wait for five answers in a row from the new version.
+          want="302 https://docs.hermitbox.dev/v$NEWEST_VERSION/"
+          streak=0
+          for _ in $(seq 1 90); do
+            redirect=$(curl -sS --retry 5 --retry-all-errors --retry-delay 5 -o /dev/null -w '%{http_code} %{redirect_url}' https://docs.hermitbox.dev/)
+            if [ "$redirect" = "$want" ]; then streak=$((streak + 1)); else streak=0; fi
+            [ "$streak" -ge 5 ] && break
+            sleep 2
+          done
+          [ "$streak" -ge 5 ] || { echo "Expected $want, got $redirect" >&2; exit 1; }
           for page in "v$NEWEST_VERSION/" latest/ llms.txt nightly/ nightly/llms.txt; do
             curl -sSfL --retry 5 --retry-all-errors --retry-delay 5 -o /dev/null "https://docs.hermitbox.dev/$page"
           done
