@@ -263,6 +263,15 @@ export default {
   async fetch(request, env, ctx): Promise<Response> {
     const url = new URL(request.url)
     const base = env.PUSH_HOST ?? url.host
+    if (base.replace(/:\d+$/, '').toLowerCase().endsWith('.workers.dev')) {
+      return new Response(
+        'Previews require a custom domain with wildcard routes and PUSH_HOST (or PUSH_HOST=localhost:8787 in .dev.vars for local dev); .workers.dev has no wildcard subdomains for per-preview origin isolation.\n',
+        {
+          status: StatusCodes.UNPROCESSABLE_ENTITY,
+          headers: { 'content-type': 'text/plain; charset=utf-8' },
+        },
+      )
+    }
     const address = request.headers.get('cf-connecting-ip') ?? 'local'
     const target = readPreviewHost(url.host, base)
     if (target) return preview(request, env, ctx, base, target, address)

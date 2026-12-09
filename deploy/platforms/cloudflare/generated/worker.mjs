@@ -260,9 +260,6 @@ function assertBackendSupports(capabilities, spec) {
 }
 __name(assertBackendSupports, "assertBackendSupports");
 
-// sdk/typescript/src/generated/defaults.ts
-var SDK_DEFAULTS = { "stdinBytes": 1048576, "guestFrameBytes": 16777216, "archiveBytes": 268435456, "archiveEntries": 1e5, "agentVersion": 2, "secondMs": 1e3, "captureBytes": 1048576, "logProcess": "entrypoint", "tokenRenewBeforeSeconds": 30, "gitTimeoutSeconds": 300, "templateStepTimeoutSeconds": 600, "runTimeoutSeconds": 30, "sparePorts": 3, "units": { "s": 1, "m": 60, "h": 3600, "d": 86400 }, "fileChunkBytes": 32768, "vmCpuMillis": 1e3, "entrypoint": ["sh", "-c", `trap 'kill "$child"; exit 0' TERM INT; tail -f /dev/null & child=$!; wait "$child"`] };
-
 // integrations/cloudflare/src/capabilities.ts
 var CLOUDFLARE_INSTANCE_TYPES = [
   { name: "lite", vcpu: 0.0625, cpuMillis: 62.5, memoryMb: 256, diskMb: 2048 },
@@ -545,7 +542,6 @@ function withBackendErrors(runtime) {
   );
 }
 __name(withBackendErrors, "withBackendErrors");
-var DEFAULT_WAIT_MS = 30 * SDK_DEFAULTS.secondMs;
 var CloudflareContainerBackend = class {
   constructor(host) {
     this.host = host;
@@ -626,9 +622,6 @@ var CloudflareContainerBackend = class {
         }
         await runtime.restore(spec.id, spec.snapshotId, spec.generation);
       }
-      if (portNumbers.length > 0) {
-        await runtime.waitForPorts(portNumbers, { timeoutMs: DEFAULT_WAIT_MS });
-      }
       const endpoints = await this.endpointsFor(runtime, portNumbers);
       return {
         ...inspection,
@@ -640,7 +633,7 @@ var CloudflareContainerBackend = class {
         if (!existing) {
           await runtime.destroy(spec.generation);
         } else {
-          await runtime.signal("SIGTERM", spec.generation);
+          await runtime.signal("SIGKILL", spec.generation);
         }
       } catch {
       }
@@ -809,6 +802,9 @@ var CloudflareContainerBackend = class {
 
 // integrations/cloudflare/src/control-http.ts
 import { StatusCodes } from "http-status-codes";
+
+// sdk/typescript/src/generated/defaults.ts
+var SDK_DEFAULTS = { "stdinBytes": 1048576, "guestFrameBytes": 16777216, "archiveBytes": 268435456, "archiveEntries": 1e5, "agentVersion": 2, "secondMs": 1e3, "captureBytes": 1048576, "logProcess": "entrypoint", "tokenRenewBeforeSeconds": 30, "gitTimeoutSeconds": 300, "templateStepTimeoutSeconds": 600, "runTimeoutSeconds": 30, "sparePorts": 3, "units": { "s": 1, "m": 60, "h": 3600, "d": 86400 }, "fileChunkBytes": 32768, "vmCpuMillis": 1e3, "entrypoint": ["sh", "-c", `trap 'kill "$child"; exit 0' TERM INT; tail -f /dev/null & child=$!; wait "$child"`] };
 
 // integrations/cloudflare/src/control-store.ts
 function isExpired(record, nowMs = Date.now()) {
@@ -2139,9 +2135,13 @@ var HermitboxControl = class extends DurableObject {
     };
     return this.controlStore;
   }
+  async resolveEnvOverrides() {
+    return {};
+  }
   async alarm() {
-    const origin = (this.env.HERMITBOX_PUBLIC_ORIGIN ?? "https://control.internal").replace(/\/$/, "");
-    const backend = new CloudflareContainerBackend(this.host(origin));
+    const overrides = await this.resolveEnvOverrides();
+    const origin = (overrides.HERMITBOX_PUBLIC_ORIGIN ?? this.env.HERMITBOX_PUBLIC_ORIGIN ?? "https://control.internal").replace(/\/$/, "");
+    const backend = new CloudflareContainerBackend(this.host(origin, overrides));
     const nextMs = await reapExpiredSandboxes(this.store(), backend);
     if (nextMs !== null) {
       await this.ctx.storage.setAlarm(Math.max(Date.now(), nextMs));
@@ -2157,17 +2157,22 @@ var HermitboxControl = class extends DurableObject {
   backupGateway() {
     return this.env.DIRECTORY_BACKUP_GATEWAY ?? this.ctx.exports?.DirectoryBackupGateway;
   }
-  host(requestOrigin) {
+  host(requestOrigin, overrides = {}) {
+    const envImages = overrides.HERMITBOX_CONTAINER_IMAGES ?? this.env.HERMITBOX_CONTAINER_IMAGES;
+    const schedulingPolicy = overrides.HERMITBOX_SCHEDULING_POLICY ?? this.env.HERMITBOX_SCHEDULING_POLICY;
+    const rawAliases = overrides.HERMITBOX_CONTAINER_IMAGE_ALIASES ?? this.env.HERMITBOX_CONTAINER_IMAGE_ALIASES;
+    const edgeDomain = overrides.HERMITBOX_EDGE_DOMAIN ?? this.env.HERMITBOX_EDGE_DOMAIN;
     return {
       declaredImages: /* @__PURE__ */ __name(async () => {
-        if (this.env.HERMITBOX_CONTAINER_IMAGES) {
-          return JSON.parse(this.env.HERMITBOX_CONTAINER_IMAGES);
+        if (envImages) {
+          return JSON.parse(envImages);
         }
         const probe = this.containerStub("__images__");
         const found = await probe.declaredImages();
         if (Object.keys(found).length > 0) return found;
-        return this.env.HERMITBOX_SCHEDULING_POLICY === "durable_object" ? { default: CLOUDFLARE_MANAGED_IMAGE } : { default: "default" };
+        return schedulingPolicy === "durable_object" ? { default: CLOUDFLARE_MANAGED_IMAGE } : { default: "default" };
       }, "declaredImages"),
+      imageAliases: rawAliases ? JSON.parse(rawAliases) : void 0,
       configuredInstanceType: /* @__PURE__ */ __name(() => this.containerStub("__images__").configuredInstanceType(), "configuredInstanceType"),
       instance: /* @__PURE__ */ __name((id) => {
         const stub = this.containerStub(id);
@@ -2175,8 +2180,8 @@ var HermitboxControl = class extends DurableObject {
           readRecord: /* @__PURE__ */ __name(() => stub.readRecord(), "readRecord"),
           startWithGeneration: /* @__PURE__ */ __name((generation, config) => stub.startWithGeneration(id, generation, config), "startWithGeneration"),
           endpoint: /* @__PURE__ */ __name(async (port) => {
-            if (this.env.HERMITBOX_EDGE_DOMAIN) {
-              const host = `${id}-${port}.${this.env.HERMITBOX_EDGE_DOMAIN}`;
+            if (edgeDomain) {
+              const host = `${id}-${port}.${edgeDomain}`;
               return { port, host, url: `https://${host}`, protocol: "https" };
             }
             const parsed = new URL(requestOrigin);
@@ -2222,20 +2227,26 @@ var HermitboxControl = class extends DurableObject {
     };
   }
   async fetch(request) {
+    const overrides = await this.resolveEnvOverrides();
+    const apiKey = overrides.HERMITBOX_API_KEY ?? this.env.HERMITBOX_API_KEY;
+    const publicOrigin = overrides.HERMITBOX_PUBLIC_ORIGIN ?? this.env.HERMITBOX_PUBLIC_ORIGIN;
+    const edgeDomain = overrides.HERMITBOX_EDGE_DOMAIN ?? this.env.HERMITBOX_EDGE_DOMAIN;
+    const project = overrides.HERMITBOX_PROJECT ?? this.env.HERMITBOX_PROJECT;
+    const tokenSecret = tokenSecretFor({
+      HERMITBOX_API_KEY: apiKey,
+      HERMITBOX_TOKEN_SECRET: overrides.HERMITBOX_TOKEN_SECRET ?? this.env.HERMITBOX_TOKEN_SECRET
+    });
     const url = new URL(request.url);
-    const origin = (this.env.HERMITBOX_PUBLIC_ORIGIN ?? url.origin).replace(
-      /\/$/,
-      ""
-    );
-    const backend = new CloudflareContainerBackend(this.host(origin));
+    const origin = (publicOrigin ?? url.origin).replace(/\/$/, "");
+    const backend = new CloudflareContainerBackend(this.host(origin, overrides));
     return handleControlRequest(request, {
-      apiKey: this.env.HERMITBOX_API_KEY,
-      tokenSecret: tokenSecretFor(this.env),
-      project: this.env.HERMITBOX_PROJECT,
+      apiKey,
+      tokenSecret,
+      project,
       backend,
       store: this.store(),
-      edgeDomain: this.env.HERMITBOX_EDGE_DOMAIN,
-      publicOrigin: this.env.HERMITBOX_PUBLIC_ORIGIN,
+      edgeDomain,
+      publicOrigin,
       data: /* @__PURE__ */ __name(async (sandbox, req) => {
         if (sandbox.state !== "running") {
           return Response.json(
@@ -3990,6 +4001,49 @@ async function deleteSnapshotArchive(container, env, snapshotId, gateway) {
   }
 }
 __name(deleteSnapshotArchive, "deleteSnapshotArchive");
+async function cloneSnapshotArchive(bucket, sourceId, sandboxId) {
+  const metaObj = await bucket.get(`${SNAPSHOT_PREFIX2}records/${sourceId}.json`);
+  if (metaObj) {
+    const record = await metaObj.json();
+    const archiveObj = await bucket.get(`${SNAPSHOT_PREFIX2}${sourceId}.tar.zst`);
+    if (!archiveObj?.body) {
+      throw new ContainerBackendError(
+        "not_found",
+        `Saved snapshot archive ${sourceId} not found`,
+        sourceId
+      );
+    }
+    const newId2 = crypto.randomUUID();
+    await bucket.put(`${SNAPSHOT_PREFIX2}${newId2}.tar.zst`, archiveObj.body);
+    await bucket.put(
+      `${SNAPSHOT_PREFIX2}records/${newId2}.json`,
+      JSON.stringify({ ...record, id: newId2 })
+    );
+    return {
+      id: newId2,
+      sizeBytes: record.size,
+      at: (/* @__PURE__ */ new Date()).toISOString(),
+      dir: record.dir
+    };
+  }
+  const tarObj = await bucket.get(`${SNAPSHOT_PREFIX2}${sourceId}.tar.gz`);
+  if (!tarObj?.body) {
+    throw new ContainerBackendError(
+      "not_found",
+      `Saved snapshot archive ${sourceId} not found`,
+      sourceId
+    );
+  }
+  const newId = crypto.randomUUID();
+  await bucket.put(`${SNAPSHOT_PREFIX2}${newId}.tar.gz`, tarObj.body);
+  return {
+    id: newId,
+    sizeBytes: tarObj.size,
+    at: (/* @__PURE__ */ new Date()).toISOString(),
+    dir: `${SANDBOX_DATA_DIR} (${sandboxId})`
+  };
+}
+__name(cloneSnapshotArchive, "cloneSnapshotArchive");
 
 // integrations/cloudflare/worker/sandbox.ts
 var DEFAULT_AGENT_PORT = 8080;
@@ -4015,7 +4069,12 @@ __name(serviceUnavailable, "serviceUnavailable");
 async function forwardViaTcpPort(container, port, request, renewActivity) {
   const tcpPort = container.getTcpPort(port);
   const targetUrl = request.url.replace(/^https:/i, "http:");
-  const res = await tcpPort.fetch(targetUrl, request);
+  let res;
+  try {
+    res = await tcpPort.fetch(targetUrl, request);
+  } catch {
+    return serviceUnavailable("Sandbox port is not listening yet");
+  }
   if (!res.webSocket) return res;
   const containerWs = res.webSocket;
   const pair = new WebSocketPair();
@@ -4065,6 +4124,81 @@ async function forwardViaTcpPort(container, port, request, renewActivity) {
   });
 }
 __name(forwardViaTcpPort, "forwardViaTcpPort");
+function inspectionOf(meta) {
+  return {
+    id: meta.id,
+    generation: meta.generation,
+    state: meta.state,
+    backend: { engine: "cloudflare", rootless: true },
+    isolation: "container",
+    guarantees: cloudflareGuaranteesFor(meta.config.egress.hostFirewall),
+    image: meta.config.image,
+    lastChangeMs: meta.lastChangeMs
+  };
+}
+__name(inspectionOf, "inspectionOf");
+function assertGeneration(meta, generation) {
+  if (!meta) {
+    throw new ContainerBackendError("not_found", "Container record not found");
+  }
+  if (generation !== void 0 && meta.generation !== generation) {
+    throw new ContainerBackendError(
+      "generation_fenced",
+      `Container generation ${generation} was fenced by generation ${meta.generation}`,
+      String(generation)
+    );
+  }
+  return meta;
+}
+__name(assertGeneration, "assertGeneration");
+function assertBootNotFenced(id, generation, meta) {
+  if (meta && meta.generation > generation) {
+    throw new ContainerBackendError(
+      "generation_fenced",
+      `Container ${id} generation ${generation} was fenced by generation ${meta.generation}`,
+      String(generation)
+    );
+  }
+}
+__name(assertBootNotFenced, "assertBootNotFenced");
+function assertBootGeneration(id, generation, existing, latest) {
+  assertBootNotFenced(id, generation, latest);
+  if (existing && !latest) {
+    throw new ContainerBackendError(
+      "not_found",
+      `Container ${id} was destroyed concurrently`,
+      id
+    );
+  }
+  if (!existing && latest) {
+    throw new ContainerBackendError(
+      "generation_fenced",
+      `Container ${id} generation ${generation} was fenced by generation ${latest.generation}`,
+      String(generation)
+    );
+  }
+}
+__name(assertBootGeneration, "assertBootGeneration");
+function isDurableObjectPolicyFor(env, container) {
+  return env.HERMITBOX_SCHEDULING_POLICY === "durable_object" || Boolean(container && Object.keys(container.images ?? {}).length > 0);
+}
+__name(isDurableObjectPolicyFor, "isDurableObjectPolicyFor");
+function backupGatewayFor(env, ctx) {
+  return env.DIRECTORY_BACKUP_GATEWAY ?? ctx.exports?.DirectoryBackupGateway;
+}
+__name(backupGatewayFor, "backupGatewayFor");
+function portNotExposed(port) {
+  return Response.json(
+    {
+      error: {
+        code: "not_found",
+        message: `Port ${port} is not publicly exposed`
+      }
+    },
+    { status: StatusCodes5.NOT_FOUND }
+  );
+}
+__name(portNotExposed, "portNotExposed");
 var HermitboxContainer = class extends Container {
   static {
     __name(this, "HermitboxContainer");
@@ -4127,39 +4261,6 @@ var HermitboxContainer = class extends Container {
     }
     return native;
   }
-  inspectionOf(meta) {
-    return {
-      id: meta.id,
-      generation: meta.generation,
-      state: meta.state,
-      backend: { engine: "cloudflare", rootless: true },
-      isolation: "container",
-      guarantees: cloudflareGuaranteesFor(meta.config.egress.hostFirewall),
-      image: meta.config.image,
-      lastChangeMs: meta.lastChangeMs
-    };
-  }
-  assertGeneration(meta, generation) {
-    if (!meta) {
-      throw new ContainerBackendError("not_found", "Container record not found");
-    }
-    if (generation !== void 0 && meta.generation !== generation) {
-      throw new ContainerBackendError(
-        "generation_fenced",
-        `Container generation ${generation} was fenced by generation ${meta.generation}`,
-        String(generation)
-      );
-    }
-    return meta;
-  }
-  isDurableObjectPolicy() {
-    return this.env.HERMITBOX_SCHEDULING_POLICY === "durable_object" || Boolean(
-      this.ctx.container && Object.keys(this.ctx.container.images ?? {}).length > 0
-    );
-  }
-  backupGateway() {
-    return this.env.DIRECTORY_BACKUP_GATEWAY ?? this.ctx.exports?.DirectoryBackupGateway;
-  }
   /** Whether this container's image ships `sandbox-shim`, asked once per boot. */
   shimPresent() {
     if (!this.shimProbe) {
@@ -4203,7 +4304,7 @@ var HermitboxContainer = class extends Container {
           this.saveMeta({ ...current, held: true });
         }
       }, "held"),
-      gateway: this.backupGateway()
+      gateway: backupGatewayFor(this.env, this.ctx)
     });
   }
   dropArchive(snapshotId) {
@@ -4211,7 +4312,7 @@ var HermitboxContainer = class extends Container {
       this.ctx.container,
       this.env,
       snapshotId,
-      this.backupGateway()
+      backupGatewayFor(this.env, this.ctx)
     );
   }
   async declaredImages() {
@@ -4219,7 +4320,9 @@ var HermitboxContainer = class extends Container {
     return raw ? { ...raw } : {};
   }
   async configuredInstanceType() {
-    if (this.isDurableObjectPolicy()) return void 0;
+    if (isDurableObjectPolicyFor(this.env, this.ctx.container)) {
+      return void 0;
+    }
     return parseCloudflareInstanceType(this.env.HERMITBOX_INSTANCE_TYPE);
   }
   async readRecord() {
@@ -4229,7 +4332,7 @@ var HermitboxContainer = class extends Container {
     const running = Boolean(this.ctx.container?.running);
     const state = running ? "running" : meta.state === "sleeping" ? "sleeping" : "stopped";
     return {
-      ...this.inspectionOf({ ...meta, state }),
+      ...inspectionOf({ ...meta, state }),
       exitCode: !running && runtime.status === "stopped_with_code" ? runtime.exitCode : void 0
     };
   }
@@ -4238,16 +4341,16 @@ var HermitboxContainer = class extends Container {
       () => this.startWithGenerationLocked(id, generation, config)
     );
   }
+  async resolveTokenSecret() {
+    return tokenSecretFor(this.env);
+  }
   async startWithGenerationLocked(id, generation, config) {
     const existing = this.loadMeta();
-    if (existing && existing.generation > generation) {
-      throw new ContainerBackendError(
-        "generation_fenced",
-        `Container ${id} generation ${generation} was fenced by generation ${existing.generation}`,
-        String(generation)
-      );
-    }
-    const durableObjectPolicy = this.isDurableObjectPolicy();
+    assertBootNotFenced(id, generation, existing);
+    const durableObjectPolicy = isDurableObjectPolicyFor(
+      this.env,
+      this.ctx.container
+    );
     if (!durableObjectPolicy) {
       assertCloudflareInstanceFits(
         config.instanceType,
@@ -4260,29 +4363,9 @@ var HermitboxContainer = class extends Container {
       secrets: void 0,
       snapshotId: void 0
     };
-    const freshlySealed = config.secrets && Object.keys(config.secrets).length > 0 ? await sealSecrets(tokenSecretFor(this.env), id, config.secrets) : void 0;
+    const freshlySealed = config.secrets && Object.keys(config.secrets).length > 0 ? await sealSecrets(await this.resolveTokenSecret(), id, config.secrets) : void 0;
     const latest = this.loadMeta();
-    if (latest && latest.generation > generation) {
-      throw new ContainerBackendError(
-        "generation_fenced",
-        `Container ${id} generation ${generation} was fenced by generation ${latest.generation}`,
-        String(generation)
-      );
-    }
-    if (existing && !latest) {
-      throw new ContainerBackendError(
-        "not_found",
-        `Container ${id} was destroyed concurrently`,
-        id
-      );
-    }
-    if (!existing && latest) {
-      throw new ContainerBackendError(
-        "generation_fenced",
-        `Container ${id} generation ${generation} was fenced by generation ${latest.generation}`,
-        String(generation)
-      );
-    }
+    assertBootGeneration(id, generation, existing, latest);
     const sealedSecrets = freshlySealed ?? latest?.sealedSecrets;
     const heldArchive = latest?.sleepSnapshotId;
     const restoreHeld = heldArchive !== void 0 && !config.snapshotId;
@@ -4306,7 +4389,7 @@ var HermitboxContainer = class extends Container {
       config: persistedConfig,
       sealedSecrets,
       lastChangeMs: Date.now(),
-      ...restoreHeld ? { sleepSnapshotId: heldArchive } : {}
+      ...heldArchive !== void 0 ? { sleepSnapshotId: heldArchive } : {}
     };
     this.saveMeta(meta);
     this.shimProbe = void 0;
@@ -4375,8 +4458,10 @@ var HermitboxContainer = class extends Container {
       }
       throw error;
     }
-    if (heldArchive !== void 0) await this.dropArchive(heldArchive);
-    return this.inspectionOf(meta);
+    if (restoreHeld && heldArchive !== void 0) {
+      await this.dropArchive(heldArchive);
+    }
+    return inspectionOf(meta);
   }
   async waitPorts(ports, timeoutMs) {
     for (const port of ports) {
@@ -4391,22 +4476,36 @@ var HermitboxContainer = class extends Container {
   }
   async signalInstance(signal, generation) {
     await this.withLifecycleLock(async () => {
-      const meta = this.assertGeneration(this.loadMeta(), generation);
-      await this.stopContainer(signal);
+      const meta = assertGeneration(this.loadMeta(), generation);
+      let saved;
+      if (signal !== "SIGKILL" && this.ctx.container?.running && this.env.SNAPSHOTS && meta.config.entrypoint?.length) {
+        saved = await this.saveDataForSleep(meta);
+      } else {
+        await this.stopContainer(signal);
+      }
       const after = this.loadMeta();
       if (after && after.generation === meta.generation) {
+        const previous = after.sleepSnapshotId;
         this.saveMeta({
           ...after,
           state: "stopped",
           lastChangeMs: Date.now(),
-          held: void 0
+          held: void 0,
+          ...saved ? { sleepSnapshotId: saved } : {}
         });
+        if (saved) {
+          if (previous && previous !== saved) await this.dropArchive(previous);
+          await this.destroy();
+        }
+      } else if (saved) {
+        await this.dropArchive(saved);
+        await this.destroy();
       }
     });
   }
   async sleepInstance(generation) {
     await this.withLifecycleLock(async () => {
-      const meta = this.assertGeneration(this.loadMeta(), generation);
+      const meta = assertGeneration(this.loadMeta(), generation);
       if (!this.ctx.container?.running) {
         await this.stopContainer("SIGTERM");
         this.markSleeping(meta.generation, void 0);
@@ -4428,6 +4527,7 @@ var HermitboxContainer = class extends Container {
       void this.dropArchive(saved);
       return;
     }
+    const previous = after.sleepSnapshotId;
     this.saveMeta({
       ...after,
       state: "sleeping",
@@ -4435,6 +4535,9 @@ var HermitboxContainer = class extends Container {
       held: void 0,
       ...saved ? { sleepSnapshotId: saved } : {}
     });
+    if (saved && previous && previous !== saved) {
+      void this.dropArchive(previous);
+    }
   }
   async onActivityExpired() {
     await this.withLifecycleLock(async () => {
@@ -4472,7 +4575,7 @@ var HermitboxContainer = class extends Container {
   async wakeLocked(meta) {
     if (this.ctx.container?.running) {
       if (meta.state === "running" && !meta.held) {
-        return this.inspectionOf(meta);
+        return inspectionOf(meta);
       }
       await resumeHeldWorkload(this.requireContainer());
       const awake = {
@@ -4487,14 +4590,14 @@ var HermitboxContainer = class extends Container {
       if (meta.config.ports?.length) {
         await this.waitPorts(meta.config.ports);
       }
-      return this.inspectionOf(awake);
+      return inspectionOf(awake);
     }
     const secrets = meta.sealedSecrets ? await unsealSecrets(
-      tokenSecretFor(this.env),
+      await this.resolveTokenSecret(),
       meta.id,
       meta.sealedSecrets
     ) : void 0;
-    this.assertGeneration(this.loadMeta(), meta.generation);
+    assertGeneration(this.loadMeta(), meta.generation);
     const started = await this.startWithGenerationLocked(
       meta.id,
       meta.generation,
@@ -4507,7 +4610,7 @@ var HermitboxContainer = class extends Container {
   }
   async wakeInstance(generation) {
     return this.withLifecycleLock(
-      () => this.wakeLocked(this.assertGeneration(this.loadMeta(), generation))
+      () => this.wakeLocked(assertGeneration(this.loadMeta(), generation))
     );
   }
   wakeIfSleeping(expectedGeneration) {
@@ -4546,7 +4649,7 @@ var HermitboxContainer = class extends Container {
   }
   async setEgressPolicy(egress, generation) {
     await this.withLifecycleLock(async () => {
-      const meta = this.assertGeneration(this.loadMeta(), generation);
+      const meta = assertGeneration(this.loadMeta(), generation);
       this.saveMeta({
         ...meta,
         config: { ...meta.config, egress },
@@ -4556,7 +4659,7 @@ var HermitboxContainer = class extends Container {
   }
   async setInactivity(idleSeconds) {
     await this.withLifecycleLock(async () => {
-      const meta = this.assertGeneration(this.loadMeta());
+      const meta = assertGeneration(this.loadMeta());
       this.sleepAfter = `${idleSeconds}s`;
       this.renewActivityTimeout();
       this.saveMeta({
@@ -4589,19 +4692,49 @@ var HermitboxContainer = class extends Container {
     );
   }
   async snapshotData(sandboxId) {
+    if (!this.ctx.container?.running) {
+      const meta = this.loadMeta();
+      if (meta) {
+        if (meta.sleepSnapshotId && this.env.SNAPSHOTS) {
+          return cloneSnapshotArchive(
+            this.env.SNAPSHOTS,
+            meta.sleepSnapshotId,
+            sandboxId
+          );
+        }
+        throw new ContainerBackendError(
+          "not_running",
+          "Sandbox is not running and has no saved /data backup to snapshot",
+          sandboxId
+        );
+      }
+    }
     return captureSnapshotArchive(
       this.requireContainer(),
       this.env,
       sandboxId,
       await this.shimPresent(),
-      this.backupGateway()
+      backupGatewayFor(this.env, this.ctx)
     );
   }
   async restoreData(snapshotId, generation) {
     await this.restoreArchive(snapshotId, generation);
+    await this.withLifecycleLock(async () => {
+      const current = this.loadMeta();
+      if (!current) return;
+      if (generation !== void 0 && current.generation !== generation) return;
+      if (!current.sleepSnapshotId) return;
+      const superseded = current.sleepSnapshotId;
+      this.saveMeta({
+        ...current,
+        sleepSnapshotId: void 0,
+        lastChangeMs: Date.now()
+      });
+      await this.dropArchive(superseded);
+    });
   }
   async restoreArchive(snapshotId, generation) {
-    const assertCurrent = /* @__PURE__ */ __name(() => this.assertGeneration(this.loadMeta(), generation), "assertCurrent");
+    const assertCurrent = /* @__PURE__ */ __name(() => assertGeneration(this.loadMeta(), generation), "assertCurrent");
     assertCurrent();
     await restoreSnapshotArchive(
       () => this.requireContainer(),
@@ -4609,21 +4742,13 @@ var HermitboxContainer = class extends Container {
       snapshotId,
       assertCurrent,
       () => this.shimPresent(),
-      this.backupGateway()
+      backupGatewayFor(this.env, this.ctx)
     );
   }
   async forwardPort(port, request) {
     const meta = this.loadMeta();
     if (!meta?.config.publicPorts?.includes(port)) {
-      return Response.json(
-        {
-          error: {
-            code: "not_found",
-            message: `Port ${port} is not publicly exposed`
-          }
-        },
-        { status: StatusCodes5.NOT_FOUND }
-      );
+      return portNotExposed(port);
     }
     if (meta.state === "stopped") {
       return serviceUnavailable(
@@ -4656,7 +4781,7 @@ var HermitboxContainer = class extends Container {
       return serviceUnavailable("Sandbox is not running");
     }
     this.renewActivityTimeout();
-    if (this.isDurableObjectPolicy()) {
+    if (isDurableObjectPolicyFor(this.env, this.ctx.container)) {
       return forwardViaTcpPort(
         this.requireContainer(),
         port,
@@ -4664,11 +4789,15 @@ var HermitboxContainer = class extends Container {
         () => this.renewActivityTimeout()
       );
     }
-    return this.containerFetch(request, port);
+    try {
+      return await this.containerFetch(request, port);
+    } catch {
+      return serviceUnavailable("Sandbox port is not listening yet");
+    }
   }
   runAtGeneration(expectedGeneration, fn) {
     return this.withLifecycleLock(async () => {
-      this.assertGeneration(this.loadMeta(), expectedGeneration);
+      assertGeneration(this.loadMeta(), expectedGeneration);
       return fn();
     });
   }

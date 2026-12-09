@@ -11,7 +11,7 @@ import { SECOND_MS } from '../../../control/src/durations.ts'
 import type { Run } from './preview.ts'
 
 /** The cookie naming a visitor, on each preview host alone. */
-export const COOKIE = 'hermitbox-copy'
+export const COOKIE = '__Host-hermitbox-copy'
 /** Paths under a preview host that the Worker answers itself; an app never
  * sees them. */
 export const RESERVED = '/.hermitbox/'
@@ -23,7 +23,7 @@ export const COPY_PATH = `${RESERVED}copy`
 export const CHECK_PATH = `${RESERVED}check`
 /** The cookie a moment's link leaves for the page at `/` to ask for a copy
  * of that moment. */
-export const MOMENT_COOKIE = 'hermitbox-moment'
+export const MOMENT_COOKIE = '__Host-hermitbox-moment'
 const MOMENT_ID = /^[0-9a-f]{16}$/
 /** Turnstile's script (developers.cloudflare.com/turnstile/get-started/). */
 const TURNSTILE_SCRIPT =
@@ -69,35 +69,131 @@ export type Moment = {
 export type Place = 'ok' | Exclude<Shared, 'none'>
 
 const VISITOR = /^[0-9a-f]{32}$/
+const MAC_HEX = /^[0-9a-f]{64}$/
+const ENCODER = new TextEncoder()
 
-/** The visitor a request's cookie names, if it names one. */
-export function readVisitor(request: Request) {
+type CookieKind = 'copy' | 'moment'
+
+async function importCookieKey(secret: string): Promise<CryptoKey> {
+  return crypto.subtle.importKey(
+    'raw',
+    ENCODER.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign', 'verify'],
+  )
+}
+
+function cookiePayload(host: string, kind: CookieKind, value: string) {
+  return ENCODER.encode(`hermitbox:push:${kind}:${host.toLowerCase()}:${value}`)
+}
+
+async function signCookieValue(
+  secret: string,
+  host: string,
+  kind: CookieKind,
+  value: string,
+): Promise<string> {
+  const key = await importCookieKey(secret)
+  const mac = new Uint8Array(
+    await crypto.subtle.sign('HMAC', key, cookiePayload(host, kind, value)),
+  )
+  const hex = Array.from(mac, (b) => b.toString(16).padStart(2, '0')).join('')
+  return `${value}.${hex}`
+}
+
+async function verifyCookieValue(
+  secret: string,
+  host: string,
+  kind: CookieKind,
+  raw: string,
+  pattern: RegExp,
+): Promise<string | undefined> {
+  if (!secret) return undefined
+  const dot = raw.indexOf('.')
+  if (dot <= 0) return undefined
+  const value = raw.slice(0, dot)
+  const hex = raw.slice(dot + 1)
+  if (!pattern.test(value) || !MAC_HEX.test(hex)) return undefined
+  const sig = new Uint8Array(32)
+  for (let i = 0; i < 32; i++) {
+    sig[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16)
+  }
+  const key = await importCookieKey(secret)
+  const ok = await crypto.subtle.verify(
+    'HMAC',
+    key,
+    sig,
+    cookiePayload(host, kind, value),
+  )
+  return ok ? value : undefined
+}
+
+async function readSignedCookie(
+  request: Request,
+  cookieName: string,
+  secret: string,
+  kind: CookieKind,
+  pattern: RegExp,
+): Promise<string | undefined> {
+  if (!secret) return undefined
+  const host = new URL(request.url).host
   for (const part of (request.headers.get('cookie') ?? '').split(';')) {
-    const [name, value] = part.trim().split('=')
-    if (name === COOKIE && value && VISITOR.test(value)) return value
+    const trimmed = part.trim()
+    const eq = trimmed.indexOf('=')
+    if (eq <= 0) continue
+    if (trimmed.slice(0, eq) !== cookieName) continue
+    const verified = await verifyCookieValue(
+      secret,
+      host,
+      kind,
+      trimmed.slice(eq + 1),
+      pattern,
+    )
+    if (verified) return verified
   }
   return undefined
 }
 
-/** The moment a request's cookie asks for, if it names one. */
-export function readMoment(request: Request) {
-  for (const part of (request.headers.get('cookie') ?? '').split(';')) {
-    const [name, value] = part.trim().split('=')
-    if (name === MOMENT_COOKIE && value && MOMENT_ID.test(value)) return value
-  }
-  return undefined
+/** The visitor a request's cookie names, if it carries a valid host-bound signature. */
+export function readVisitor(
+  request: Request,
+  secret: string,
+): Promise<string | undefined> {
+  return readSignedCookie(request, COOKIE, secret, 'copy', VISITOR)
+}
+
+/** The moment a request's cookie asks for, if it carries a valid host-bound signature. */
+export function readMoment(
+  request: Request,
+  secret: string,
+): Promise<string | undefined> {
+  return readSignedCookie(request, MOMENT_COOKIE, secret, 'moment', MOMENT_ID)
 }
 
 /** The cookie a moment's link sets for ten minutes, or clears with 0. */
-export function momentCookie(moment: string, maxAgeS: number) {
-  return `${MOMENT_COOKIE}=${moment}; Path=/; Max-Age=${maxAgeS}; HttpOnly; Secure; SameSite=Lax`
+export async function momentCookie(
+  moment: string,
+  maxAgeS: number,
+  host: string,
+  secret: string,
+): Promise<string> {
+  const value =
+    maxAgeS <= 0 ? '' : await signCookieValue(secret, host, 'moment', moment)
+  return `${MOMENT_COOKIE}=${value}; Path=/; Max-Age=${Math.max(0, maxAgeS)}; HttpOnly; Secure; SameSite=Lax`
 }
 
 export const newVisitor = () => crypto.randomUUID().replaceAll('-', '')
 
-/** The cookie that keeps a visitor's copy theirs, on this host only. */
-export function visitorCookie(visitor: string, maxAgeS: number) {
-  return `${COOKIE}=${visitor}; Path=/; Max-Age=${maxAgeS}; HttpOnly; Secure; SameSite=Lax`
+/** The cookie that keeps a visitor's copy theirs, bound to this host. */
+export async function visitorCookie(
+  visitor: string,
+  maxAgeS: number,
+  host: string,
+  secret: string,
+): Promise<string> {
+  const value = await signCookieValue(secret, host, 'copy', visitor)
+  return `${COOKIE}=${value}; Path=/; Max-Age=${maxAgeS}; HttpOnly; Secure; SameSite=Lax`
 }
 
 /** A browser opening a page, the one kind of request that makes a copy: a
