@@ -7,15 +7,18 @@ import {
 } from '../../../control/src/durations.ts'
 import { memorySql } from './sql.ts'
 
+class Base {
+  ctx: unknown
+  env: unknown
+  constructor(ctx: unknown, env: unknown) {
+    this.ctx = ctx
+    this.env = env
+  }
+}
+// Every class the repository takes from the module, since one test run shares the mock (L-196).
 mock.module('cloudflare:workers', () => ({
-  DurableObject: class {
-    ctx: unknown
-    env: unknown
-    constructor(ctx: unknown, env: unknown) {
-      this.ctx = ctx
-      this.env = env
-    }
-  },
+  DurableObject: Base,
+  WorkerEntrypoint: Base,
 }))
 const { ADDRESS, BUSY, FULL, Gate } = await import('../src/gate.ts')
 
