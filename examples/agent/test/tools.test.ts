@@ -1,6 +1,7 @@
 /** Tests of the agent's tools: the shell command, the server script that
  * survives a wake, and what the model and the page are told. */
 import { expect, test } from 'bun:test'
+import { spawn } from 'node:child_process'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -80,19 +81,29 @@ test('a shell command runs in /data with a ceiling on a file it writes', () => {
   expect(argv.slice(0, 2)).toEqual(['sh', '-c'])
   expect(argv[2]).toContain(`ulimit -f ${Math.floor(limits.fileBytes / 1024)}`)
   expect(argv[2]).toContain(`cd ${DATA} || exit`)
-  expect(argv.slice(3)).toEqual(['shell', 'ls'])
+  expect(argv.slice(3, 5)).toEqual(['shell', 'ls'])
 })
+
+/** `shellCommand`'s argv with `root` standing in for the agent's folders. */
+function hereArgv(command: string, limitKib: number, root: string) {
+  const [sh, flag, script, name, line, watcher] = shellCommand(
+    command,
+    limitKib,
+  ) as string[]
+  const here = (text: string) =>
+    text
+      .replaceAll(` ${WRITABLE.join(' ')};`, ` ${root};`)
+      .replaceAll(DATA, root)
+  return [sh, flag, here(script), name, line, here(watcher)] as string[]
+}
 
 /** Runs `shellCommand` here, on a folder of its own standing in for the
  * agent's writable ones, with a limit of `limitKib`. */
 function runHere(command: string, limitKib: number) {
   const root = mkdtempSync(join(tmpdir(), 'agent-shell-'))
-  const [sh, flag, script, ...rest] = shellCommand(command, limitKib)
-  const here = (script as string)
-    .replaceAll(` ${WRITABLE.join(' ')};`, ` ${root};`)
-    .replaceAll(DATA, root)
+  const argv = hereArgv(command, limitKib, root)
   const started = Date.now()
-  const run = Bun.spawnSync([sh as string, flag as string, here, ...rest])
+  const run = Bun.spawnSync(argv)
   return {
     code: run.exitCode,
     stdout: run.stdout.toString(),
@@ -114,6 +125,23 @@ test('a command that fills the files past their limit is stopped', () => {
   expect(run.code).not.toBe(0)
   expect(run.stderr).toContain('Stopped')
   expect(run.ms).toBeLessThan(10_000)
+})
+
+test('a command outlives no kill of the shell that runs it', async () => {
+  // Hermitbox ends a command at its deadline by killing the process group
+  // of the process it started; the command's own group must end with it.
+  const root = mkdtempSync(join(tmpdir(), 'agent-shell-'))
+  const [file, ...args] = hereArgv('sleep 30', 1e9, root)
+  const shell = spawn(file as string, args, { detached: true })
+  const closed = new Promise<number>((done) =>
+    shell.stdout.on('close', () => done(Date.now())),
+  )
+  shell.stdout.resume()
+  shell.stderr.resume()
+  await Bun.sleep(1500)
+  const killed = Date.now()
+  process.kill(-(shell.pid as number), 'SIGKILL')
+  expect((await closed) - killed).toBeLessThan(5000)
 })
 
 test.skipIf(process.getuid?.() === 0)(
@@ -145,8 +173,9 @@ test('a count that fails or is missing is never small', async () => {
 })
 
 test('the scripts are valid shell', () => {
-  for (const script of [shellCommand('ls')[2], serviceScript('ls', 8000)])
-    expect(Bun.spawnSync(['sh', '-n', '-c', script as string]).exitCode).toBe(0)
+  const [, , script, , , watcher] = shellCommand('ls')
+  for (const text of [script, watcher, serviceScript('ls', 8000)])
+    expect(Bun.spawnSync(['sh', '-n', '-c', text as string]).exitCode).toBe(0)
 })
 
 test('long answers are cut for the model, and say how much', () => {
