@@ -55,7 +55,9 @@ export class Nodes {
     match: RegExp
     run: (answer: () => unknown) => Promise<unknown>
   }> = []
-  #port = 40_000
+  /** The host port the next sandbox's first port gets; a test that listens
+   * for a sandbox sets it to the port its listener was given. */
+  nextPort = 40_000
 
   constructor(store: MemoryStore) {
     this.#store = store
@@ -174,7 +176,7 @@ export class Nodes {
         ports:
           copy?.ports ??
           Object.fromEntries(
-            (body.ports ?? []).map((port) => [port.name, this.#port++]),
+            (body.ports ?? []).map((port) => [port.name, this.nextPort++]),
           ),
       }
       this.copies.set(where, made)
