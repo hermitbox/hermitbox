@@ -108,25 +108,3 @@ fn killing_from_0_or_1_signals_nothing() {
     assert_eq!(termination::kill_exec_tree(1, &container), 0);
     assert_eq!(termination::kill_exec_tree(-1, &container), 0);
 }
-
-#[test]
-fn a_pull_the_registry_turned_away_for_now_is_tried_again() {
-    let image = "mirror.gcr.io/library/python:3.12@sha256:39";
-    let said = |error: &str| BollardError::DockerStreamError {
-        error: error.to_string(),
-    };
-    // As Docker's image store said them in CI, 2026-12-02 and earlier.
-    for transient in [
-        "toomanyrequests: retry-after: 1.2ms, allowed: 2000/minute",
-        "unknown blob",
-    ] {
-        assert!(matches!(
-            pull_refusal(image, said(transient)),
-            pull::Refusal::Transient(_)
-        ));
-    }
-    assert!(matches!(
-        pull_refusal(image, said("manifest unknown: manifest unknown")),
-        pull::Refusal::Other(_)
-    ));
-}

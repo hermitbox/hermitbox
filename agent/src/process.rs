@@ -306,13 +306,18 @@ struct Entry {
 /// the agent's own wait on a child it spawned reaps it.
 const ORPHAN_GRACE: std::time::Duration = std::time::Duration::from_secs(1);
 
-/// Whether `pid` has exited and waits to be reaped (state Z in `/proc/<pid>/stat`).
+/// Whether `pid`, a child of this process, has exited and waits to be reaped. Asked of the
+/// kernel with `waitid(WNOWAIT)`, which leaves the exit for whoever waits on it, rather than read
+/// from `/proc/<pid>/stat`: the process tier's Landlock lets the agent read only its own
+/// `/proc/<pid>/task`, so a child's procfs is closed to it.
 fn exited_child(pid: i32) -> bool {
-    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
-        // The state follows the command name, which is in parentheses and may hold any byte.
-        stat.rsplit_once(')')
-            .and_then(|(_, rest)| rest.split_whitespace().next())
-            == Some("Z")
+    use rustix::process::{Pid, WaitId, WaitIdOptions, waitid};
+    Pid::from_raw(pid).is_some_and(|pid| {
+        waitid(
+            WaitId::Pid(pid),
+            WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT,
+        )
+        .is_ok_and(|status| status.is_some())
     })
 }
 
@@ -834,5 +839,49 @@ mod tests {
         std::thread::sleep(ORPHAN_GRACE);
         processes.reap_orphans();
         assert!(!exited_child(pid), "still unreaped after the grace");
+    }
+
+    /// The process tier's Landlock leaves the agent only its own `/proc/<pid>/task` of procfs
+    /// (`process_policy`'s rules), and its reaper still sees and takes an orphan under it.
+    #[test]
+    fn an_orphan_is_reaped_under_the_process_tiers_procfs_restriction() {
+        use landlock::{
+            ABI, Access, AccessFs, Ruleset, RulesetAttr, RulesetCreatedAttr, RulesetStatus,
+            path_beneath_rules,
+        };
+        let orphan = std::process::Command::new("true").spawn().unwrap();
+        let pid = orphan.id() as i32;
+        std::mem::forget(orphan);
+        until_exited(pid);
+        // Landlock binds only the thread that restricts itself: the test runner's others go on.
+        std::thread::spawn(move || {
+            let own = format!("/proc/{}/task", std::process::id());
+            let status = Ruleset::default()
+                .handle_access(AccessFs::from_all(ABI::V3))
+                .unwrap()
+                .create()
+                .unwrap()
+                .add_rules(path_beneath_rules([own], AccessFs::from_read(ABI::V3)))
+                .unwrap()
+                .restrict_self()
+                .unwrap();
+            if status.ruleset == RulesetStatus::FullyEnforced {
+                assert!(
+                    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_err(),
+                    "the child's procfs is open"
+                );
+            }
+            assert!(
+                exited_child(pid),
+                "the restricted agent can't tell it exited"
+            );
+            let processes = Processes::new(std::env::temp_dir(), String::new());
+            processes.reap_orphans();
+            std::thread::sleep(ORPHAN_GRACE);
+            processes.reap_orphans();
+        })
+        .join()
+        .unwrap();
+        assert!(!exited_child(pid), "the restricted reaper left the orphan");
     }
 }

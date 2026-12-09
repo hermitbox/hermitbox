@@ -413,6 +413,11 @@ const RATE_LIMITED_CODE: &str = "toomanyrequests";
 /// mirror saying this is one still fetching it, and the pull is tried again.
 const BLOB_UNKNOWN: &str = "unknown blob";
 
+/// What Docker's containerd image store says for the same 404: containerd's registry fetcher
+/// (`remotes/docker/fetcher.go`) wraps its not-found as "could not fetch content descriptor
+/// <digest> (<media type>) from remote", for a blob or a manifest named by its digest.
+const CONTENT_NOT_FOUND: &str = "could not fetch content descriptor";
+
 /// The engine's answer to a pull of `image`, whether it refused when the pull began or said so in
 /// its progress stream (bollard hands an errorDetail in the stream over as a DockerStreamError),
 /// classified before the image's name is added to it.
@@ -422,7 +427,9 @@ fn pull_refusal(image: &str, error: BollardError) -> pull::Refusal {
         BollardError::DockerStreamError { error } => Some(error.as_str()),
         _ => None,
     };
-    let for_now = said.is_some_and(|said| rate_limited(said) || said.contains(BLOB_UNKNOWN));
+    let for_now = said.is_some_and(|said| {
+        rate_limited(said) || said.contains(BLOB_UNKNOWN) || said.contains(CONTENT_NOT_FOUND)
+    });
     let error = match error {
         BollardError::DockerStreamError { error } => {
             RuntimeError::Other(format!("pulling {image}: {error}"))
