@@ -143,6 +143,7 @@ export const pageIcons: Record<string, TreeIcon> = {
   'showcases/get-your-own-mcp-url': 'plug',
   'showcases/get-your-own-sandbox': 'cube',
   'showcases/get-your-own-browser': 'browser',
+  'showcases/rewind-and-fork-a-linux-machine': 'layers',
   'guides/docker-clients': 'container',
   'guides/add-machines': 'server-plus',
   'guides/operate': 'metrics',

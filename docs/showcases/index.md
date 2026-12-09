@@ -31,6 +31,7 @@ hermitbox example play      # the sandbox showcase's code, in ./play
 | [Get your own Postgres](get-your-own-postgres.md) | A real PostgreSQL server per visitor that you reach with psql from your own terminal, asleep while nobody is connected, woken by the next connection, and copied with a fork | [postgres.hermitbox.dev](https://postgres.hermitbox.dev) | `hermitbox example postgres` |
 | [Get your own MCP URL](get-your-own-mcp-url.md) | An MCP URL to paste into any AI agent, with a Hermitbox sandbox behind it that runs its commands, keeps its files and sleeps between calls | [mcp.hermitbox.dev](https://mcp.hermitbox.dev) | `hermitbox example mcp` |
 | [Get your own sandbox on a real server](get-your-own-sandbox.md) | A real Hermitbox sandbox per visitor on a server you run, with a terminal in the browser, no internet and a fifteen-minute life | [play.hermitbox.dev](https://play.hermitbox.dev) | `hermitbox example play` |
+| [Rewind and fork a Linux machine](rewind-and-fork-a-linux-machine.md) | A Linux machine in the browser to snapshot, rewind to any snapshot, fork into a second machine beside it, and put to sleep until the next key | [linux.hermitbox.dev](https://linux.hermitbox.dev) | `hermitbox example linux` |
 
 Every showcase runs on Hermitbox: what the visitor gets is a sandbox on a Hermitbox host, made,
 put to sleep, woken and copied through Hermitbox's API. The page in front of it may run on

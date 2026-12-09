@@ -177,6 +177,15 @@
         "hermitbox": "workspace:*",
       },
     },
+    "examples/linux": {
+      "name": "hermitbox-example-linux",
+      "dependencies": {
+        "http-status-codes": "2.3.0",
+      },
+      "devDependencies": {
+        "hermitbox": "workspace:*",
+      },
+    },
     "examples/mcp": {
       "name": "hermitbox-example-mcp",
       "dependencies": {
@@ -1208,6 +1217,8 @@
     "hermitbox-example-app-builder": ["hermitbox-example-app-builder@workspace:examples/app-builder"],
 
     "hermitbox-example-box": ["hermitbox-example-box@workspace:examples/box"],
+
+    "hermitbox-example-linux": ["hermitbox-example-linux@workspace:examples/linux"],
 
     "hermitbox-example-mcp": ["hermitbox-example-mcp@workspace:examples/mcp"],
 
