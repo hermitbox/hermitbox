@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+/** The server preset's storage images: where each comes from, and the pull that falls back. */
 import { expect, test } from 'bun:test'
 import { localStorageImage } from '../src/up-storage-image.ts'
 import { container, STORAGE_IMAGES } from '../src/up-units.ts'
