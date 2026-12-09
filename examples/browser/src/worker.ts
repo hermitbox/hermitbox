@@ -72,35 +72,48 @@ async function makeBrowser(request: Request, env: Env): Promise<Response> {
   return json({ id, name, expiresAt })
 }
 
+async function answer(request: Request, env: Env): Promise<Response> {
+  const url = new URL(request.url)
+  if (url.pathname === '/api/config') {
+    const { maxAgeDays, liveBrowsers } = bounds(env)
+    return json({
+      siteKey: env.TURNSTILE_SITE_KEY,
+      limits: { ...limits, maxAgeDays, liveBrowsers },
+    })
+  }
+  if (url.pathname === '/api/browsers' && request.method === 'POST')
+    return makeBrowser(request, env)
+  const match = url.pathname.match(/^\/api\/browsers\/([^/]+)(\/screen)?$/)
+  if (match && request.method === 'GET') {
+    const [, id, screen] = match
+    if (!ID.test(id)) return json({ error: 'no such browser' }, 404)
+    const stub = env.BROWSERS.get(env.BROWSERS.idFromName(id))
+    if (screen) {
+      // Only this site's own page may open a browser's screen.
+      const origin = request.headers.get('Origin')
+      if (origin && origin !== url.origin)
+        return json({ error: 'not this site' }, 403)
+      return stub.fetch(request)
+    }
+    const state = await stub.state()
+    return state ? json(state) : json({ error: 'no such browser' }, 404)
+  }
+  if (url.pathname.startsWith('/api/')) return json({ error: 'not found' }, 404)
+  return env.ASSETS.fetch(request)
+}
+
+/** No other page may frame this one, so none can lay a decoy over its buttons; the page's own
+ * files say the same in `public/_headers`. A screen's socket is passed on as it is. */
+export function unframed(response: Response) {
+  if (response.webSocket) return response
+  const answered = new Response(response.body, response)
+  answered.headers.set('content-security-policy', "frame-ancestors 'none'")
+  answered.headers.set('x-frame-options', 'DENY')
+  return answered
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    const url = new URL(request.url)
-    if (url.pathname === '/api/config') {
-      const { maxAgeDays, liveBrowsers } = bounds(env)
-      return json({
-        siteKey: env.TURNSTILE_SITE_KEY,
-        limits: { ...limits, maxAgeDays, liveBrowsers },
-      })
-    }
-    if (url.pathname === '/api/browsers' && request.method === 'POST')
-      return makeBrowser(request, env)
-    const match = url.pathname.match(/^\/api\/browsers\/([^/]+)(\/screen)?$/)
-    if (match && request.method === 'GET') {
-      const [, id, screen] = match
-      if (!ID.test(id)) return json({ error: 'no such browser' }, 404)
-      const stub = env.BROWSERS.get(env.BROWSERS.idFromName(id))
-      if (screen) {
-        // Only this site's own page may open a browser's screen.
-        const origin = request.headers.get('Origin')
-        if (origin && origin !== url.origin)
-          return json({ error: 'not this site' }, 403)
-        return stub.fetch(request)
-      }
-      const state = await stub.state()
-      return state ? json(state) : json({ error: 'no such browser' }, 404)
-    }
-    if (url.pathname.startsWith('/api/'))
-      return json({ error: 'not found' }, 404)
-    return env.ASSETS.fetch(request)
+    return unframed(await answer(request, env))
   },
 } satisfies ExportedHandler<Env>

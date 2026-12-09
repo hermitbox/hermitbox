@@ -31,7 +31,6 @@ test('no other page may frame the page or an answer', async () => {
     const response = await worker.fetch(
       new Request(`https://mcp.example${path}`),
       env,
-      {} as never,
     )
     expect(response.headers.get('content-security-policy')).toBe(
       "frame-ancestors 'none'",

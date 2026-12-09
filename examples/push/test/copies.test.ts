@@ -53,7 +53,7 @@ const shared = async () => new Response('shared')
 
 test("another preview's page can't press the bar's buttons or ask for a copy", async () => {
   for (const path of [START_OVER_PATH, MOMENT_PATH, COPY_PATH])
-    for (const headers of [
+    for (const headers of <Record<string, string>[]>[
       { 'sec-fetch-site': 'same-site', origin: 'https://evil.push.example' },
       { 'sec-fetch-site': 'cross-site' },
       { origin: 'https://evil.push.example' },
@@ -65,7 +65,7 @@ test("another preview's page can't press the bar's buttons or ask for a copy", a
 })
 
 test("the preview's own page presses them, even when it sends no referrer", async () => {
-  for (const headers of [
+  for (const headers of <Record<string, string>[]>[
     { 'sec-fetch-site': 'same-origin', origin: HOST },
     // An app's `Referrer-Policy: no-referrer` turns a form's Origin into null.
     { 'sec-fetch-site': 'same-origin', origin: 'null' },
@@ -118,7 +118,7 @@ test('the check page and the pages the bar is on are framed by their own host al
 
 test("no other page may frame the demo's own host", async () => {
   const answer = await worker.fetch(
-    new Request('https://push.example/api/name'),
+    new Request('https://push.example/api/name') as never,
     { PUSH_HOST: 'push.example' } as never,
     {} as never,
   )
