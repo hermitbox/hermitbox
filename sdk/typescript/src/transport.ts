@@ -32,7 +32,7 @@ export class HermitboxError extends Error {
 export class Transport {
   readonly baseUrl: string
   readonly fetch: (
-    input: RequestInfo | URL,
+    input: string | URL | Request,
     init?: RequestInit,
   ) => Promise<Response>
   constructor(
@@ -44,7 +44,7 @@ export class Transport {
     // called with any `this` but the global one ("Illegal invocation").
     this.fetch =
       options.fetch ??
-      ((input: RequestInfo | URL, init?: RequestInit) =>
+      ((input: string | URL | Request, init?: RequestInit) =>
         globalThis.fetch(input, init))
   }
   async raw(
@@ -94,7 +94,7 @@ export class Transport {
   async transfer(
     path: string,
     method = 'GET',
-    body?: BodyInit,
+    body?: RequestInit['body'],
     signal?: AbortSignal,
   ) {
     return this.send(path, method, { body, signal })

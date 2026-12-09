@@ -78,8 +78,8 @@ export class Agent {
   async raw(
     path: string,
     method = 'GET',
-    body?: BodyInit,
-    headers: HeadersInit = {},
+    body?: RequestInit['body'],
+    headers: RequestInit['headers'] = {},
     signal?: AbortSignal,
   ) {
     const token = await this.token()

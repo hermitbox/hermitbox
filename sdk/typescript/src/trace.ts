@@ -21,7 +21,7 @@ const standalone = new TracerProvider().getTracer('hermitbox.sdk')
 const propagation = new W3CTraceContextPropagator()
 
 export function requestTraceId(
-  headers: HeadersInit | undefined,
+  headers: RequestInit['headers'],
 ): string | undefined {
   const parent = new Headers(headers).get('traceparent')
   return parent ? parseTraceParent(parent)?.traceId : undefined

@@ -12,57 +12,68 @@
   },
   "exports": {
     ".": {
-      "types": "./src/index.ts",
+      "hermitbox-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
       "bun": "./src/index.ts",
       "import": "./dist/index.js"
     },
     "./ai": {
-      "types": "./src/ai.ts",
+      "hermitbox-source": "./src/ai.ts",
+      "types": "./dist/ai.d.ts",
       "bun": "./src/ai.ts",
       "import": "./dist/ai.js"
     },
     "./ai/openai": {
-      "types": "./src/ai-openai.ts",
+      "hermitbox-source": "./src/ai-openai.ts",
+      "types": "./dist/ai-openai.d.ts",
       "bun": "./src/ai-openai.ts",
       "import": "./dist/ai-openai.js"
     },
     "./ai/anthropic": {
-      "types": "./src/ai-anthropic.ts",
+      "hermitbox-source": "./src/ai-anthropic.ts",
+      "types": "./dist/ai-anthropic.d.ts",
       "bun": "./src/ai-anthropic.ts",
       "import": "./dist/ai-anthropic.js"
     },
     "./ai/langchain": {
-      "types": "./src/ai-langchain.ts",
+      "hermitbox-source": "./src/ai-langchain.ts",
+      "types": "./dist/ai-langchain.d.ts",
       "bun": "./src/ai-langchain.ts",
       "import": "./dist/ai-langchain.js"
     },
     "./ai/claude": {
-      "types": "./src/ai-claude.ts",
+      "hermitbox-source": "./src/ai-claude.ts",
+      "types": "./dist/ai-claude.d.ts",
       "bun": "./src/ai-claude.ts",
       "import": "./dist/ai-claude.js"
     },
     "./ai/mastra": {
-      "types": "./src/ai-mastra.ts",
+      "hermitbox-source": "./src/ai-mastra.ts",
+      "types": "./dist/ai-mastra.d.ts",
       "bun": "./src/ai-mastra.ts",
       "import": "./dist/ai-mastra.js"
     },
     "./ai/llamaindex": {
-      "types": "./src/ai-llamaindex.ts",
+      "hermitbox-source": "./src/ai-llamaindex.ts",
+      "types": "./dist/ai-llamaindex.d.ts",
       "bun": "./src/ai-llamaindex.ts",
       "import": "./dist/ai-llamaindex.js"
     },
     "./coding-agents": {
-      "types": "./src/coding-agents.ts",
+      "hermitbox-source": "./src/coding-agents.ts",
+      "types": "./dist/coding-agents.d.ts",
       "bun": "./src/coding-agents.ts",
       "import": "./dist/coding-agents.js"
     },
     "./provider": {
-      "types": "./src/provider.ts",
+      "hermitbox-source": "./src/provider.ts",
+      "types": "./dist/provider.d.ts",
       "bun": "./src/provider.ts",
       "import": "./dist/provider.js"
     },
     "./backend": {
-      "types": "./src/backend.ts",
+      "hermitbox-source": "./src/backend.ts",
+      "types": "./dist/backend.d.ts",
       "bun": "./src/backend.ts",
       "import": "./dist/backend.js"
     }
@@ -138,6 +149,6 @@
     }
   },
   "scripts": {
-    "build": "bun build src/index.ts src/backend.ts src/ai.ts src/ai-openai.ts src/ai-anthropic.ts src/ai-langchain.ts src/ai-claude.ts src/ai-mastra.ts src/ai-llamaindex.ts src/coding-agents.ts --root src --splitting --external '@anthropic-ai/claude-agent-sdk/*' --external '@mastra/core/*' --external '@llamaindex/core/*' --external '@langchain/core/*' --external '@anthropic-ai/sdk' --external '@openai/agents' --external 'zod-to-json-schema' --external 'ai' --external 'zod/*' --target node --format esm --outdir dist && bun build src/provider.ts --target node --format esm --packages=external --outfile dist/provider.js"
+    "build": "bun build src/index.ts src/backend.ts src/ai.ts src/ai-openai.ts src/ai-anthropic.ts src/ai-langchain.ts src/ai-claude.ts src/ai-mastra.ts src/ai-llamaindex.ts src/coding-agents.ts --root src --splitting --external '@anthropic-ai/claude-agent-sdk/*' --external '@mastra/core/*' --external '@llamaindex/core/*' --external '@langchain/core/*' --external '@anthropic-ai/sdk' --external '@openai/agents' --external 'zod-to-json-schema' --external 'ai' --external 'zod/*' --target node --format esm --outdir dist && bun build src/provider.ts --target node --format esm --packages=external --outfile dist/provider.js && bun ../../node_modules/typescript-native/bin/tsc -p tsconfig.build.json"
   }
 }
