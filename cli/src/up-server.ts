@@ -32,7 +32,12 @@ import nodeSchema from '../../openapi/node-writes.openapi.json'
 import { installClientConfig } from './client-config.ts'
 import { streamProgress } from './progress.ts'
 import { flags } from './sandbox.ts'
-import { apiTlsReady, configureApiTls } from './up-acme.ts'
+import {
+  API_TLS_WAIT_MS,
+  apiTlsReady,
+  configureApiTls,
+  edgeTlsFront,
+} from './up-acme.ts'
 import { managedApiTls, pebbleOptions, serverDomain } from './up-acme-config.ts'
 import { installAgentos } from './up-agentos.ts'
 import {
@@ -59,6 +64,7 @@ import {
   reconcileNamespaceProfile,
 } from './up-namespaces.ts'
 import { UP_FLAGS } from './up-preset.ts'
+import { localStorageImage } from './up-storage-image.ts'
 import { announce, printSummary } from './up-summary.ts'
 import { container, nodeUnits, service } from './up-units.ts'
 
@@ -134,8 +140,12 @@ export function upPlan(domain: string) {
     ],
   }
 }
-async function until(work: () => Promise<boolean>, what: string) {
-  const deadline = performance.now() + 2 * MINUTE_MS
+async function until(
+  work: () => Promise<boolean>,
+  what: string,
+  waitMs = 2 * MINUTE_MS,
+) {
+  const deadline = performance.now() + waitMs
   let lastError: string | undefined
   while (performance.now() < deadline) {
     try {
@@ -403,10 +413,11 @@ export async function up(args: string[]) {
         .exitCode !== 0
     )
       await runInstallCommand([docker, 'volume', 'create', `hermitbox-${name}`])
+    const image = await localStorageImage(name, docker, runInstallCommand)
     if (
       writeChanged(
         `/etc/systemd/system/hermitbox-${name}.service`,
-        container(name, docker),
+        container(name, docker, image),
         0o644,
       )
     )
@@ -431,11 +442,12 @@ export async function up(args: string[]) {
     'hermitbox-edge',
     ...(apiTls ? [API_TLS_UNIT] : []),
   ]
-  for (const unit of units) {
+  const start = async (unit: string) => {
     if (changed.has(unit) && active(unit))
       await runInstallCommand(['systemctl', 'restart', unit])
     else await runInstallCommand(['systemctl', 'enable', '--now', unit])
   }
+  for (const unit of units) if (unit !== API_TLS_UNIT) await start(unit)
   const control = config.control
   await until(async () => {
     const r = await fetch('http://127.0.0.1:8081/fleet/v1/summary', {
@@ -443,6 +455,12 @@ export async function up(args: string[]) {
     })
     return r.ok
   }, 'control')
+  if (apiTls) {
+    // Caddy asks for the certificate as it starts, through the edge's TLS front, which opens once
+    // control answers it: started earlier, a failed first try waits a minute for the next.
+    await until(edgeTlsFront, 'the edge on TCP 443')
+    await start(API_TLS_UNIT)
+  }
   await until(async () => {
     await ensureBucket({
       endpoint: control.S3_ENDPOINT as string,
@@ -523,6 +541,7 @@ export async function up(args: string[]) {
     await until(
       () => apiTlsReady(domain, pebble?.root),
       `HTTPS for ${domain}; check its public DNS and TCP 443 and the ${API_TLS_UNIT} journal`,
+      API_TLS_WAIT_MS,
     )
   starting.done('as systemd services')
   const report = {
