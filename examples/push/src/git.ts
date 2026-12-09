@@ -11,6 +11,7 @@
  */
 import { StatusCodes } from 'http-status-codes'
 import { HOUR_S, MINUTE_S, SECOND_MS } from '../../../control/src/durations.ts'
+import { readBody } from './body.ts'
 import { refill } from './copies.ts'
 import type { Env } from './env.ts'
 import { inferPushed, type Plan } from './infer.ts'
@@ -29,12 +30,12 @@ import {
 import {
   allowedHosts,
   firstPreview,
+  forkSource,
   LIVE_STATES,
   nextPreview,
   PREVIEW_LABEL,
   seconds,
   snapshotOf,
-  stillHere,
   ticking,
 } from './preview.ts'
 import { client, removeSandbox } from './remote.ts'
@@ -158,36 +159,6 @@ export function upload(request: Request) {
       'cache-control': 'no-cache',
     },
   })
-}
-
-/** Reads a request body, refusing one past `most` bytes. */
-async function readBody(request: Request, most: number) {
-  const reader = request.body?.getReader()
-  const parts: Uint8Array[] = []
-  let size = 0
-  for (;;) {
-    const next = await reader?.read()
-    if (!next || next.done) break
-    size += next.value.length
-    parts.push(next.value)
-    if (size > most) {
-      await reader?.cancel()
-      return { body: concat(parts), whole: false }
-    }
-  }
-  const body = concat(parts)
-  if (request.headers.get('content-encoding') === 'gzip')
-    return {
-      body: new Uint8Array(
-        await new Response(
-          new Blob([body])
-            .stream()
-            .pipeThrough(new DecompressionStream('gzip')),
-        ).arrayBuffer(),
-      ),
-      whole: true,
-    }
-  return { body, whole: true }
 }
 
 const mebibytes = (bytes: number) =>
@@ -319,11 +290,12 @@ async function pushed(
     }
     say(`hermitbox: a ${plan.stack} app on port ${plan.port}`)
     const build = branch.new
-    const previous = (await here.state())?.versions.at(-1)
-    const last =
-      previous && (await stillHere(hb, previous.sandbox)) ? previous : undefined
-    if (previous && !last)
-      say('the last preview is gone from this host; making a fresh one')
+    const { last, why } = await forkSource(
+      hb,
+      (await here.state())?.versions.at(-1),
+      plan,
+    )
+    if (why) say(why)
     const allowed = allowedHosts(push.env)
     // The place this push's preview runs in, taken at the gate like a
     // stopped preview's restart, so the two can't take the same one. The
@@ -378,6 +350,7 @@ async function pushed(
         origin: made.origin,
         commit: branch.new,
         stack: plan.stack,
+        image: plan.from,
         ms: total,
         at: Date.now(),
       },

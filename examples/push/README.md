@@ -45,7 +45,8 @@ git push ──▶ Worker ──▶ Artifacts (the repository)
   writes the files, installs and starts the app. Its entrypoint waits until `/data/.push/built`
   holds this push's commit, then runs `/data/.push/start.sh`. A later push snapshots the last
   preview and forks it with the new commit in its environment, so `node_modules` and `.venv` come
-  with it. Sandboxes reach package registries only.
+  with it; a commit that now runs in another image gets a fresh sandbox instead. Sandboxes reach
+  package registries only.
 - **The address** (`src/worker.ts`, `src/proxy.ts`). A preview host sends each request to the
   visitor's copy or its version's sandbox. A preview, like a copy, is stopped by the remote's alarm
   after five minutes without a request (files kept, memory freed) and started on the next request
