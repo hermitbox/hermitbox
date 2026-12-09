@@ -41,3 +41,17 @@ export function splitVerb(data) {
   const [cwd = '', name = 'help', ...args] = words
   return { cwd, name, args }
 }
+
+/** A word as a POSIX shell reads it: as it is when it holds nothing the shell would change, else
+ * in single quotes. */
+export function shellWord(word) {
+  return /^[\w@%+=:,./-]+$/.test(word)
+    ? word
+    : `'${word.replaceAll("'", `'\\''`)}'`
+}
+
+/** The command `hermitbox serve PORT …` saves: one argument is a shell line as written (`'npm i
+ * && npm start'`), several are a command and its arguments, each kept whole. */
+export function commandLine(args) {
+  return args.length === 1 ? args[0] : args.map(shellWord).join(' ')
+}

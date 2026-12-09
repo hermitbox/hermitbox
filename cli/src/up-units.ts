@@ -15,12 +15,18 @@ const rustfs =
 /** The storage images, each by its multi-architecture index digest, so a moved tag or a wrong
  * cached image never reaches the storage volume or the unit's credentials. PostgreSQL's is the
  * 17.12 index the mirror and Docker Hub serve for the tag (`docker buildx imagetools inspect`),
- * with linux/amd64 sha256:e80acae3… and linux/arm64 sha256:e5f8ac60…. */
-const STORAGE_IMAGES = {
-  postgres:
-    'mirror.gcr.io/library/postgres:17.12-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73',
-  store: rustfs,
-} as const
+ * with linux/amd64 sha256:e80acae3… and linux/arm64 sha256:e5f8ac60…. Each name lists where the
+ * image may come from, in order: Google's mirror of Docker Hub, then Docker Hub itself, so the
+ * mirror's per-minute quota doesn't stop an install. */
+const POSTGRES_INDEX =
+  'postgres:17.12-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73'
+export const STORAGE_IMAGES = {
+  postgres: [
+    `mirror.gcr.io/library/${POSTGRES_INDEX}`,
+    `docker.io/library/${POSTGRES_INDEX}`,
+  ],
+  store: rustfs ? [rustfs] : [],
+} as const satisfies Record<'postgres' | 'store', readonly string[]>
 export function service(name: 'control' | 'edge', managedApiTls = false) {
   return `[Unit]
 Description=hermitbox ${name}
@@ -44,9 +50,14 @@ ${name === 'edge' && managedApiTls ? `RuntimeDirectory=${MANAGED_API_RUNTIME}\nR
 WantedBy=multi-user.target
 `
 }
-export function container(name: 'postgres' | 'store', docker: string) {
+/** The unit that runs a storage container from `image`, one of `STORAGE_IMAGES[name]`: the one
+ * Docker holds (`localStorageImage`). */
+export function container(
+  name: 'postgres' | 'store',
+  docker: string,
+  image: string | undefined = STORAGE_IMAGES[name][0],
+) {
   const postgres = name === 'postgres'
-  const image = STORAGE_IMAGES[name]
   if (!image) throw new Error('The Dockerfile pins no RustFS index digest')
   const port = postgres ? '5432' : '9000',
     volume = postgres ? '/var/lib/postgresql/data' : '/data'

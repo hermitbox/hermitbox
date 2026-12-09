@@ -12,7 +12,12 @@ import { Autoscale } from './autoscale.ts'
 import { CaTrustSet, controlPlaneName, FleetCa } from './ca.ts'
 import { type ControlConfig, loadConfig } from './config.ts'
 import { ControlMetrics } from './control-metrics.ts'
-import { createDb, createPool, migrationsFolder } from './database.ts'
+import {
+  createDb,
+  createPool,
+  migrationsFolder,
+  waitForDatabase,
+} from './database.ts'
 import { DAY_MS, MAX_TIMEOUT_MS, MINUTE_MS } from './durations.ts'
 import { edgeApi } from './edge-api.ts'
 import { EdgeService } from './edge-service.ts'
@@ -58,6 +63,7 @@ export async function startControl(
     locks: lockPool,
     templates: templateLocks,
   })
+  await waitForDatabase(pool)
   await migrate(db, { migrationsFolder })
   await ensureProject(db, config.project)
   if (config.bootstrapKey)
