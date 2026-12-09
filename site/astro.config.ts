@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { fileURLToPath } from 'node:url'
 import starlight from '@astrojs/starlight'
 import { defineConfig } from 'astro/config'
 import {
@@ -204,6 +205,17 @@ export default defineConfig({
   // Code is deep water in both themes, in the design system's code tokens and code frame.
   markdown: {
     shikiConfig: { theme: deepWater, transformers: [codeFrame] },
+  },
+  // Mermaid draws the docs' diagrams in the page (src/diagrams.ts); its optional ELK layout is
+  // elkjs, EPL-2.0 or GPL-3.0, which the bundle leaves out (src/no-elk.ts).
+  vite: {
+    resolve: {
+      alias: {
+        'elkjs/lib/elk.bundled.js': fileURLToPath(
+          new URL('./src/no-elk.ts', import.meta.url),
+        ),
+      },
+    },
   },
   integrations: [
     {

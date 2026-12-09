@@ -302,6 +302,28 @@ body {
   overflow-x: auto;
 }
 
+/* A Mermaid diagram (diagrams.ts): its drawing in the article's flow, scrolling sideways like a
+ * table once it is as small as its labels can be read; its source frame keeps its place while
+ * the drawing is made, and stays when there is none. */
+.hb-diagram {
+  margin-inline: 0;
+  margin-block-end: 0;
+}
+:where(.hb-diagram) {
+  margin-block-start: 0;
+}
+.hb-diagram[aria-busy] > .hb-frame {
+  visibility: hidden;
+}
+.hb-diagram__svg {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.hb-diagram__svg > svg {
+  display: block;
+  height: auto;
+}
+
 /* Narrow screens: the header keeps the lockup, the menu and the search prompt; the version and
  * the source step out, and below 560px the theme switch moves into the drawer. */
 .hb-tree__theme {

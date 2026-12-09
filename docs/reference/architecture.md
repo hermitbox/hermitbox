@@ -6,7 +6,7 @@ epochs and the Postgres ledger, and it reaches hosts only through `hermitboxd`'s
 The edge takes public traffic to sandboxes and wakes them when it arrives.
 
 ```mermaid
-flowchart LR
+flowchart TD
   Client -->|TLS / HTTP / TCP| Edge
   Client -->|Bearer key /v1| Control
   Edge -->|private /edge/v1| Control
