@@ -33,7 +33,7 @@ platform templates (Coolify, Fly.io, Koyeb, Railway and Render) attach neither, 
 
 ## Platform notes
 
-The templates name the release image by version, `0.3.6`. Render builds the repository
+The templates name the release image by version, `0.3.7`. Render builds the repository
 Dockerfile, so its button uses the source directly. The platform documentation linked from each
 guide was checked on 2026-11-14; see each platform's own pricing link.
 
