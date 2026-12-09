@@ -31,6 +31,22 @@ export const SERVICES = `${DATA}/.agent/services`
 export const RUN = `${DATA}/.agent/run`
 export const LOGS = `${DATA}/.agent/logs`
 
+/** The folders an agent can fill, as the ordinary user the sandbox runs as:
+ * its data and the temporary ones. The host enforces no disk quota on a
+ * sandbox, so the demo counts these itself. */
+export const WRITABLE = [DATA, '/tmp', '/var/tmp']
+
+/** A shell function, `counted`, that prints the KiB in the `WRITABLE`
+ * folders that exist, and fails when `du` can't count all of them (an
+ * unreadable folder, say): a count that failed is never taken as small. */
+export const COUNTED = [
+  'counted() {',
+  `  set --; for d in ${WRITABLE.join(' ')}; do [ -d "$d" ] && set -- "$@" "$d"; done`,
+  '  out=$(du -skx "$@" 2>/dev/null) || return 1',
+  `  printf '%s\\n' "$out" | awk '{ s += $1 } END { print s + 0 }'`,
+  '}',
+].join('\n')
+
 /** The label every agent's sandbox carries, so the demo's awake ones can be
  * counted, and the one naming its agent. */
 export const LABEL = { 'agent.demo': 'agent' }
@@ -120,11 +136,19 @@ export async function wake(box: Sandbox) {
   return Date.now() - started
 }
 
-/** The bytes in the sandbox's data directory, as `du` counts them. */
+/** The bytes in the folders the agent can fill (`WRITABLE`), or `Infinity`
+ * when they can't all be counted, so a failed count ends the agent rather
+ * than letting its files grow unseen. */
 export async function dataBytes(box: Sandbox) {
-  const result = await box.run(['du', '-sk', DATA], {
-    timeout: limits.commandS,
-  })
-  const kib = Number.parseInt(result.stdout, 10)
-  return Number.isFinite(kib) ? kib * 1024 : 0
+  try {
+    const result = await box.run(['sh', '-c', `${COUNTED}\ncounted`], {
+      timeout: limits.commandS,
+    })
+    const kib = Number.parseInt(result.stdout, 10)
+    if (result.code !== 0 || result.timedOut || !Number.isFinite(kib))
+      return Number.POSITIVE_INFINITY
+    return kib * 1024
+  } catch {
+    return Number.POSITIVE_INFINITY
+  }
 }

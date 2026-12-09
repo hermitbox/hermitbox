@@ -21,7 +21,7 @@ import { type ToolSet, tool } from 'ai'
 import { HermitboxError, type Sandbox } from 'hermitbox'
 import { hermitboxTools } from 'hermitbox/ai'
 import { z } from 'zod'
-import { DATA, LOGS, RUN, SERVICES } from './computer.ts'
+import { COUNTED, DATA, LOGS, RUN, SERVICES } from './computer.ts'
 import { limits } from './limits.ts'
 
 /** What the session hears of each tool call. */
@@ -62,11 +62,58 @@ export function quoted(text: string) {
   return `'${text.replaceAll("'", "'\\''")}'`
 }
 
+/** The KiB the agent's files may take, which the guards below hold. */
+const LIMIT_KIB = limits.dataBytes / 1024
+
+/** What a guard says when it stops a command or a server. */
+const STOPPED = `Stopped: the computer's files passed ${limits.dataBytes / 1024 / 1024} MB, or could not be counted.`
+
+/** Shell lines that watch the agent's files every `seconds` while `$pid`'s
+ * process group runs, and kill the group when they pass `limitKib` or can't
+ * be counted, saying so on standard error. The session counts them again
+ * after every answer and ends the agent past the limit; this stops a command
+ * or a server while it is still writing. `after` ends the group's line: how
+ * it is started. */
+function guard(
+  target: string,
+  seconds: number,
+  limitKib: number,
+  after: string,
+) {
+  return [
+    COUNTED,
+    '(',
+    `  while sleep ${seconds} >/dev/null 2>&1; do`,
+    '    used=$(counted) || used=-1',
+    `    if [ "$used" -lt 0 ] || [ "$used" -gt ${limitKib} ]; then`,
+    `      kill -KILL "-${target}" 2>/dev/null`,
+    `      echo ${quoted(STOPPED)} >&2`,
+    '      exit',
+    '    fi',
+    '  done',
+    `) ${after}`,
+  ]
+}
+
 /** The command `sandbox_shell` runs: in `/data`, with a ceiling on the size
- * of any one file it writes. */
-export function shellCommand(command: string) {
+ * of any one file it writes, in a process group of its own that a guard kills
+ * if the agent's files pass their limit (`limitKib`, for tests). */
+export function shellCommand(command: string, limitKib = LIMIT_KIB) {
   const blocks = Math.floor(limits.fileBytes / 1024)
-  return ['sh', '-c', `ulimit -f ${blocks}; cd ${DATA} && ${command}`]
+  const script = [
+    `ulimit -f ${blocks}`,
+    `cd ${DATA} || exit`,
+    // `setsid` forks when its caller leads a process group, so the group's
+    // id is the one its shell writes down, not `$!`.
+    'group=$(mktemp)',
+    `setsid -w sh -c 'echo $$ > "$0"; exec sh -c "$1"' "$group" "$1" & pid=$!`,
+    ...guard('$(cat "$group")', 1, limitKib, '& watching=$!'),
+    'wait "$pid"; code=$?',
+    'kill "$watching" 2>/dev/null',
+    'rm -f "$group"',
+    'exit "$code"',
+  ].join('\n')
+  return ['sh', '-c', script, 'shell', command]
 }
 
 /** The script that runs a server on `port`: it stops the server an earlier
@@ -75,12 +122,26 @@ export function shellCommand(command: string) {
  * the agent can read. `setsid -w` stays until the server ends, so the
  * process `sandbox_serve` watches is the server's. The entrypoint runs every
  * such script on a wake. */
-export function serviceScript(command: string, port: number) {
+export function serviceScript(
+  command: string,
+  port: number,
+  limitKib = LIMIT_KIB,
+) {
   const pid = `${RUN}/${port}.pid`
+  const log = `${LOGS}/${port}.log`
   return [
-    `old=$(cat ${pid} 2>/dev/null) && kill -- "-$old" 2>/dev/null`,
+    `old=$(cat ${pid} 2>/dev/null) && kill -TERM "-$old" 2>/dev/null`,
+    `ulimit -f ${Math.floor(limits.fileBytes / 1024)}`,
     `cd ${DATA}`,
-    `exec setsid -w sh -c 'echo $$ > ${pid}; exec sh -c "$1"' service ${quoted(command)} >> ${LOGS}/${port}.log 2>&1`,
+    // The guard reads the group's id when it acts, so it stops whichever
+    // server holds the port then.
+    ...guard(
+      `$(cat ${pid} 2>/dev/null)`,
+      2,
+      limitKib,
+      `>/dev/null 2>>${log} &`,
+    ),
+    `exec setsid -w sh -c 'echo $$ > ${pid}; exec sh -c "$1"' service ${quoted(command)} >> ${log} 2>&1`,
   ].join('\n')
 }
 

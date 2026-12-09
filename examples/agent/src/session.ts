@@ -17,6 +17,7 @@
 
 import { DurableObject } from 'cloudflare:workers'
 import { generateText, type ModelMessage, stepCountIs } from 'ai'
+import type { Sandbox } from 'hermitbox'
 import { StatusCodes } from 'http-status-codes'
 import { createWorkersAI } from 'workers-ai-provider'
 import { SECOND_MS } from '../../../control/src/durations.ts'
@@ -287,6 +288,17 @@ export class AgentSession extends DurableObject<SessionEnv> {
     })
   }
 
+  /** Ends the agent, saying why, when its files pass `limits.dataBytes` or
+   * can't be counted (`dataBytes`). */
+  async #overfull(box: Sandbox, end: (message: string) => Promise<void>) {
+    if ((await dataBytes(box)) <= limits.dataBytes) return false
+    await end(
+      `This agent's files passed ${limits.dataBytes / 1024 / 1024} MB, the most an agent keeps, or could not be counted, so it and its computer were deleted. Reload for a new one.`,
+    )
+    await this.remove()
+    return true
+  }
+
   async #turn(text: string) {
     let meta = (await this.#meta()) as Meta
     const gate = this.env.GATE.get(this.env.GATE.idFromName('gate'))
@@ -303,6 +315,7 @@ export class AgentSession extends DurableObject<SessionEnv> {
     await this.#save(meta)
     let steps = 0
     let tokens = 0
+    let box: Sandbox | undefined
     try {
       const hb = this.#hb()
       const found = await find(hb, meta.sandbox)
@@ -323,7 +336,7 @@ export class AgentSession extends DurableObject<SessionEnv> {
       // is the visitor's to send again.
       meta = { ...meta, turns: meta.turns + 1 }
       await this.#save(meta)
-      const box = found.box
+      box = found.box
       const history = await this.#history()
       history.push({ role: 'user', content: text })
       const tools = agentTools(box, {
@@ -358,14 +371,11 @@ export class AgentSession extends DurableObject<SessionEnv> {
       await this.#remember([...history, ...result.response.messages])
       const latest = (await this.#meta()) as Meta
       await this.#save({ ...latest, servers: meta.servers })
-      if ((await dataBytes(box)) > limits.dataBytes) {
-        await end(
-          `This agent's files passed ${limits.dataBytes / 1024 / 1024} MB, the most an agent keeps, so it and its computer were deleted. Reload for a new one.`,
-        )
-        return this.remove()
-      }
+      if (await this.#overfull(box, end)) return
       await end()
     } catch (error) {
+      // An answer that failed may have written as much as one that didn't.
+      if (box && (await this.#overfull(box, end))) return
       const why =
         error instanceof DOMException && error.name === 'TimeoutError'
           ? `This answer took over ${limits.turnMs / SECOND_MS} s and was stopped. Send the message again.`

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { HermitboxError, type Sandbox } from 'hermitbox'
 import { StatusCodes } from 'http-status-codes'
-import { DATA, SERVICES } from '../src/computer.ts'
+import { DATA, dataBytes, SERVICES, WRITABLE } from '../src/computer.ts'
 import { limits } from '../src/limits.ts'
 import {
   agentTools,
@@ -79,7 +79,74 @@ test('a shell command runs in /data with a ceiling on a file it writes', () => {
   const argv = shellCommand('ls')
   expect(argv.slice(0, 2)).toEqual(['sh', '-c'])
   expect(argv[2]).toContain(`ulimit -f ${Math.floor(limits.fileBytes / 1024)}`)
-  expect(argv[2]).toEndWith(`cd ${DATA} && ls`)
+  expect(argv[2]).toContain(`cd ${DATA} || exit`)
+  expect(argv.slice(3)).toEqual(['shell', 'ls'])
+})
+
+/** Runs `shellCommand` here, on a folder of its own standing in for the
+ * agent's writable ones, with a limit of `limitKib`. */
+function runHere(command: string, limitKib: number) {
+  const root = mkdtempSync(join(tmpdir(), 'agent-shell-'))
+  const [sh, flag, script, ...rest] = shellCommand(command, limitKib)
+  const here = (script as string)
+    .replaceAll(` ${WRITABLE.join(' ')};`, ` ${root};`)
+    .replaceAll(DATA, root)
+  const started = Date.now()
+  const run = Bun.spawnSync([sh as string, flag as string, here, ...rest])
+  return {
+    code: run.exitCode,
+    stdout: run.stdout.toString(),
+    stderr: run.stderr.toString(),
+    ms: Date.now() - started,
+    root,
+  }
+}
+
+test('a quick command answers at once, in its folder, with its exit', () => {
+  const run = runHere('pwd; exit 3', 1000)
+  expect(run.code).toBe(3)
+  expect(run.stdout.trim()).toBe(run.root)
+  expect(run.ms).toBeLessThan(900)
+})
+
+test('a command that fills the files past their limit is stopped', () => {
+  const run = runHere('head -c 3000000 /dev/zero > big; sleep 20', 1000)
+  expect(run.code).not.toBe(0)
+  expect(run.stderr).toContain('Stopped')
+  expect(run.ms).toBeLessThan(10_000)
+})
+
+test.skipIf(process.getuid?.() === 0)(
+  'files that cannot be counted stop the command too',
+  () => {
+    const run = runHere(
+      'mkdir shut; touch shut/f; chmod 000 shut; sleep 20',
+      1e9,
+    )
+    expect(run.stderr).toContain('Stopped')
+    expect(run.ms).toBeLessThan(10_000)
+  },
+)
+
+test('a count that fails or is missing is never small', async () => {
+  const box = (answer: () => Promise<object>) =>
+    ({ run: answer }) as unknown as Sandbox
+  const ok = { code: 0, stdout: '5\n', stderr: '', timedOut: false }
+  expect(await dataBytes(box(async () => ok))).toBe(5 * 1024)
+  for (const answer of [
+    async () => ({ ...ok, code: 1 }),
+    async () => ({ ...ok, timedOut: true }),
+    async () => ({ ...ok, stdout: '' }),
+    async () => {
+      throw new Error('gone')
+    },
+  ])
+    expect(await dataBytes(box(answer))).toBe(Number.POSITIVE_INFINITY)
+})
+
+test('the scripts are valid shell', () => {
+  for (const script of [shellCommand('ls')[2], serviceScript('ls', 8000)])
+    expect(Bun.spawnSync(['sh', '-n', '-c', script as string]).exitCode).toBe(0)
 })
 
 test('long answers are cut for the model, and say how much', () => {
@@ -109,7 +176,9 @@ test('serving again on a port stops the server started there before', async () =
   const second = Bun.spawn(['sh', join(root, 'second.sh')])
   expect(await first.exited).not.toBe(0)
   for (let i = 0; i < 100; i++) {
-    if (readFileSync(pidFile, 'utf8').trim() !== firstGroup) break
+    const group = readFileSync(pidFile, 'utf8').trim()
+    const log = readFileSync(join(root, '.agent/logs/8000.log'), 'utf8')
+    if (group && group !== firstGroup && log.includes('second')) break
     await Bun.sleep(20)
   }
   const secondGroup = readFileSync(pidFile, 'utf8').trim()
