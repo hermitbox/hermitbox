@@ -132,6 +132,8 @@ class Pane {
     this.snapshots = []
     this.taken = 0
     this.waking = null
+    /** A sleep's snapshot while it is being taken; settles once it is kept or has failed. */
+    this.dozing = null
 
     this.el = document.createElement('section')
     this.el.className = 'pane'
@@ -473,6 +475,12 @@ class Pane {
     this.gen++
     this.pty = null
     let bytes
+    let settle
+    // The pane says asleep at once, so a key or a returning tab can ask to wake before the
+    // snapshot is in: wake waits for this.
+    this.dozing = new Promise((resolve) => {
+      settle = resolve
+    })
     try {
       await vm.snapshot({
         dropCaches: true,
@@ -480,12 +488,15 @@ class Pane {
           bytes = encodeSnapshot(snap)
         },
       })
+      this.vm = null
+      this.sleeping = bytes
     } catch (error) {
       this.line(failed(`Sleep: ${error.message}`))
       return this.reset()
+    } finally {
+      this.dozing = null
+      settle()
     }
-    this.vm = null
-    this.sleeping = bytes
     this.line()
     this.line(
       ok(
@@ -501,7 +512,10 @@ class Pane {
   wake(data) {
     this.waking ??= (async () => {
       const t = now()
+      await this.dozing
       const bytes = this.sleeping
+      // The sleep failed, and the pane booted afresh instead.
+      if (!bytes) return
       this.sleeping = null
       this.setLabel('')
       await this.boot({
