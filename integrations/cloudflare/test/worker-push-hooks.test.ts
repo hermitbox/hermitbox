@@ -100,25 +100,31 @@ function createMemoryBucket() {
   const objects = new Map<string, Uint8Array>()
   const deletes: string[] = []
   const bucket = {
-    put: async (key: string, value: Uint8Array | ArrayBuffer | string) => {
+    put: async (
+      key: string,
+      value: Uint8Array | ArrayBuffer | ReadableStream<Uint8Array> | string,
+    ) => {
       const bytes =
         typeof value === 'string'
           ? new TextEncoder().encode(value)
           : value instanceof Uint8Array
             ? new Uint8Array(value)
-            : new Uint8Array(value)
+            : value instanceof ArrayBuffer
+              ? new Uint8Array(value)
+              : new Uint8Array(await new Response(value).arrayBuffer())
       objects.set(key, bytes)
     },
     get: async (key: string) => {
       const bytes = objects.get(key)
       if (!bytes) return null
       return {
+        size: bytes.byteLength,
         body: new Blob([new Uint8Array(bytes)]).stream(),
-        arrayBuffer: async () =>
-          bytes.buffer.slice(
-            bytes.byteOffset,
-            bytes.byteOffset + bytes.byteLength,
-          ),
+        arrayBuffer: async () => {
+          throw new Error(
+            'Unexpected arrayBuffer() buffering during stream clone',
+          )
+        },
         json: async () => JSON.parse(new TextDecoder().decode(bytes)),
       }
     },
@@ -573,6 +579,9 @@ describe('Cloudflare push preset hooks and snapshot preservation', () => {
     const clonedTarSnap = await h.instance.snapshotData('sbx-arch')
     expect(h.objects.has(`snapshots/${clonedTarSnap.id}.tar.gz`)).toBe(true)
     expect(`snapshots/${clonedTarSnap.id}.tar.gz`).not.toBe(firstArchiveKey)
+    expect(clonedTarSnap.sizeBytes).toBe(
+      h.objects.get(firstArchiveKey)?.byteLength ?? -1,
+    )
 
     // SIGKILL preserves prior sleepSnapshotId
     await h.instance.wakeInstance(1)
@@ -668,24 +677,46 @@ describe('Cloudflare push preset hooks and snapshot preservation', () => {
           const bytes = h.objects.get(key)
           if (!bytes) return null
           return {
-            arrayBuffer: async () =>
-              bytes.buffer.slice(
-                bytes.byteOffset,
-                bytes.byteOffset + bytes.byteLength,
-              ),
+            size: bytes.byteLength,
+            body: new Blob([new Uint8Array(bytes)]).stream(),
+            arrayBuffer: async () => {
+              throw new Error(
+                'Unexpected arrayBuffer() buffering during stream clone',
+              )
+            },
             json: async () => JSON.parse(new TextDecoder().decode(bytes)),
           }
         },
-        put: async (key: string, bytes: Uint8Array) => {
-          h.objects.set(key, new Uint8Array(bytes))
+        put: async (
+          key: string,
+          value: Uint8Array | ArrayBuffer | ReadableStream<Uint8Array> | string,
+        ) => {
+          if (typeof value === 'string') {
+            h.objects.set(key, new TextEncoder().encode(value))
+          } else if (value instanceof Uint8Array) {
+            h.objects.set(key, new Uint8Array(value))
+          } else if (value instanceof ArrayBuffer) {
+            h.objects.set(key, new Uint8Array(value))
+          } else {
+            h.objects.set(
+              key,
+              new Uint8Array(await new Response(value).arrayBuffer()),
+            )
+          }
         },
       } as never,
       dirId,
       'sbx-arch',
     )
     expect(dirClone.id).not.toBe(dirId)
+    expect(dirClone.sizeBytes).toBe(dirBytes.byteLength)
     expect(h.objects.has(`snapshots/records/${dirClone.id}.json`)).toBe(true)
     expect(h.objects.has(`snapshots/${dirClone.id}.tar.zst`)).toBe(true)
+    expect(
+      new TextDecoder().decode(
+        h.objects.get(`snapshots/${dirClone.id}.tar.zst`),
+      ),
+    ).toBe('zstd-directory-backup')
     expect(keptKey).toBeDefined()
   })
 })

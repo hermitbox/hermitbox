@@ -316,16 +316,15 @@ export async function cloneSnapshotArchive(
   if (metaObj) {
     const record = (await metaObj.json()) as DirectoryBackupRecord
     const archiveObj = await bucket.get(`${SNAPSHOT_PREFIX}${sourceId}.tar.zst`)
-    if (!archiveObj) {
+    if (!archiveObj?.body) {
       throw new ContainerBackendError(
         'not_found',
         `Saved snapshot archive ${sourceId} not found`,
         sourceId,
       )
     }
-    const bytes = new Uint8Array(await archiveObj.arrayBuffer())
     const newId = crypto.randomUUID()
-    await bucket.put(`${SNAPSHOT_PREFIX}${newId}.tar.zst`, bytes)
+    await bucket.put(`${SNAPSHOT_PREFIX}${newId}.tar.zst`, archiveObj.body)
     await bucket.put(
       `${SNAPSHOT_PREFIX}records/${newId}.json`,
       JSON.stringify({ ...record, id: newId }),
@@ -339,19 +338,18 @@ export async function cloneSnapshotArchive(
   }
 
   const tarObj = await bucket.get(`${SNAPSHOT_PREFIX}${sourceId}.tar.gz`)
-  if (!tarObj) {
+  if (!tarObj?.body) {
     throw new ContainerBackendError(
       'not_found',
       `Saved snapshot archive ${sourceId} not found`,
       sourceId,
     )
   }
-  const bytes = new Uint8Array(await tarObj.arrayBuffer())
   const newId = crypto.randomUUID()
-  await bucket.put(`${SNAPSHOT_PREFIX}${newId}.tar.gz`, bytes)
+  await bucket.put(`${SNAPSHOT_PREFIX}${newId}.tar.gz`, tarObj.body)
   return {
     id: newId,
-    sizeBytes: bytes.byteLength,
+    sizeBytes: tarObj.size,
     at: new Date().toISOString(),
     dir: `${SANDBOX_DATA_DIR} (${sandboxId})`,
   }

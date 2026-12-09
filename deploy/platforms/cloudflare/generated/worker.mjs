@@ -4006,16 +4006,15 @@ async function cloneSnapshotArchive(bucket, sourceId, sandboxId) {
   if (metaObj) {
     const record = await metaObj.json();
     const archiveObj = await bucket.get(`${SNAPSHOT_PREFIX2}${sourceId}.tar.zst`);
-    if (!archiveObj) {
+    if (!archiveObj?.body) {
       throw new ContainerBackendError(
         "not_found",
         `Saved snapshot archive ${sourceId} not found`,
         sourceId
       );
     }
-    const bytes2 = new Uint8Array(await archiveObj.arrayBuffer());
     const newId2 = crypto.randomUUID();
-    await bucket.put(`${SNAPSHOT_PREFIX2}${newId2}.tar.zst`, bytes2);
+    await bucket.put(`${SNAPSHOT_PREFIX2}${newId2}.tar.zst`, archiveObj.body);
     await bucket.put(
       `${SNAPSHOT_PREFIX2}records/${newId2}.json`,
       JSON.stringify({ ...record, id: newId2 })
@@ -4028,19 +4027,18 @@ async function cloneSnapshotArchive(bucket, sourceId, sandboxId) {
     };
   }
   const tarObj = await bucket.get(`${SNAPSHOT_PREFIX2}${sourceId}.tar.gz`);
-  if (!tarObj) {
+  if (!tarObj?.body) {
     throw new ContainerBackendError(
       "not_found",
       `Saved snapshot archive ${sourceId} not found`,
       sourceId
     );
   }
-  const bytes = new Uint8Array(await tarObj.arrayBuffer());
   const newId = crypto.randomUUID();
-  await bucket.put(`${SNAPSHOT_PREFIX2}${newId}.tar.gz`, bytes);
+  await bucket.put(`${SNAPSHOT_PREFIX2}${newId}.tar.gz`, tarObj.body);
   return {
     id: newId,
-    sizeBytes: bytes.byteLength,
+    sizeBytes: tarObj.size,
     at: (/* @__PURE__ */ new Date()).toISOString(),
     dir: `${SANDBOX_DATA_DIR} (${sandboxId})`
   };

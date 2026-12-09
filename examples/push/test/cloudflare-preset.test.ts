@@ -159,6 +159,7 @@ function createPushCloudflareHarness(options?: { turnstileSecret?: string }) {
       const bytes = r2Objects.get(key)
       if (!bytes) return null
       return {
+        size: bytes.byteLength,
         body: new Blob([new Uint8Array(bytes)]).stream(),
         arrayBuffer: async () =>
           bytes.buffer.slice(
