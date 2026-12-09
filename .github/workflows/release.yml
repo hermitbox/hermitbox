@@ -1124,15 +1124,15 @@ jobs:
             tag_args=(--tag nightly)
           fi
           # npm answers E409 for a version it already holds, published or still staged, which
-          # `npm view` doesn't show yet: the dispatched crates.io run must get past it.
-          publish() {
+          # `npm view` doesn't show yet: the dispatched run that publishes the crate must get past it.
+          publish_npm() {
             local name=$1 source=$2 log
             if npm view "$name@$version" version > /dev/null 2>&1; then
               echo "npm already has $name $version."
               return
             fi
             log=$(mktemp)
-            npx --yes npm@11.6.2 publish "$source" "${tag_args[@]}" --access public 2>&1 | tee "$log"
+            npx --yes npm@11.6.2 publish "./$source" "${tag_args[@]}" --access public 2>&1 | tee "$log"
             status=${PIPESTATUS[0]}
             if [ "$status" != 0 ]; then
               if grep -q 'E409' "$log"; then
@@ -1142,14 +1142,14 @@ jobs:
               return "$status"
             fi
           }
-          publish hermitbox "./npm/hermitbox-$version.tgz"
+          publish_npm hermitbox "npm/hermitbox-$version.tgz"
           # Each platform's binary before @hermitbox/cli, whose optional dependencies name them, and
           # the CLI only once npm serves every one: npm can hold a version staged for a maintainer's
           # approval, and a CLI published before its binary installs without it.
           unserved=()
           for dir in cli-linux-x64 cli-linux-arm64; do
             name=$(jq -r .name "npm-cli/$dir/package.json")
-            publish "$name" "./npm-cli/$dir"
+            publish_npm "$name" "npm-cli/$dir"
             for _ in $(seq 1 20); do
               npm view "$name@$version" version > /dev/null 2>&1 && continue 2
               sleep 30
@@ -1161,7 +1161,7 @@ jobs:
             echo "::warning::$message"
             echo "$message" >> "$GITHUB_STEP_SUMMARY"
           else
-            publish "$(jq -r .name npm-cli/cli/package.json)" ./npm-cli/cli
+            publish_npm "$(jq -r .name npm-cli/cli/package.json)" npm-cli/cli
           fi
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
