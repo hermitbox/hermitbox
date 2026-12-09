@@ -1,0 +1,143 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, interactive-widget=resizes-content"
+    />
+    <title>hermitbox · box</title>
+    <meta
+      name="description"
+      content="Your own Linux computer, kept for you: a terminal in the page, packages you install, files you keep, and a port served at its own URL. It sleeps when you leave and wakes when you come back."
+    />
+    <meta property="og:title" content="hermitbox · box" />
+    <meta
+      property="og:description"
+      content="Your own Linux computer, kept for you. Install packages, keep files, serve a port at its own URL. Leave, and it sleeps; come back, and it wakes as you left it."
+    />
+    <meta property="og:url" content="https://box.hermitbox.dev/" />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="hermitbox · box" />
+    <meta name="theme-color" content="#0a0a0a" />
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css"
+      integrity="sha384-8Xk9wy/gzEDUKrXtrmCFa2bBuK3BpjpDuL/p0SeKQX19Khl/M+lHOgD/CyYf7efP"
+      crossorigin="anonymous"
+    />
+    <link rel="stylesheet" href="/console.css" />
+    <link rel="stylesheet" href="/style.css" />
+    <script
+      src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.js"
+      integrity="sha384-M169f14mRZOXm3hD/v2Ti0ThIT/RnAQagXA9nlE15yHAtrW19gdePJh/HaTzUOe/"
+      crossorigin="anonymous"
+    ></script>
+    <script
+      src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.js"
+      integrity="sha384-iF+jqbuti4XlB64clWgFWYEscb+UnSRv3VgVikGYZu+otNFnSHr7y7NcKfBnGizn"
+      crossorigin="anonymous"
+    ></script>
+    <script
+      src="https://cdn.jsdelivr.net/npm/@xterm/addon-web-links@0.11.0/lib/addon-web-links.js"
+      integrity="sha384-Zb/L38m4THfRbsxxv8gWAi8cQ6xcWQnv0BgR0qwbTDwtBDaPi6pkyfgfBIH6C8ZG"
+      crossorigin="anonymous"
+    ></script>
+    <script type="module" src="/box.js"></script>
+  </head>
+  <body>
+    <main class="screen" aria-label="Your computer">
+      <div id="term" class="term"></div>
+    </main>
+    <div id="first" class="first" hidden>
+      <div class="door">
+        <h1 class="one">Your own Linux computer.</h1>
+        <p class="two">
+          Install packages, keep files, serve a port at its own URL. Leave,
+          and it sleeps; come back, and it wakes as you left it.
+        </p>
+        <button type="button" class="go" id="get">get my computer</button>
+        <p class="or">or in your terminal, on any Linux:</p>
+        <div class="cli">
+          <code>curl -fsSL https://hbx.sh | sh</code>
+          <code>export PATH="$HOME/.local/bin:$PATH"</code>
+          <code>hermitbox sandbox terminal</code>
+          <button type="button" id="copy-cli">copy</button>
+        </div>
+        <p class="is">
+          <b>This is Hermitbox.</b> Install it on your own Linux machine and
+          each of your AI agents gets a computer like this one. It sleeps when
+          nobody uses it, and wakes on the next command or the next visit to
+          its URL.
+        </p>
+        <p class="small">
+          a demo · <span id="limits">kept a day after your last visit, a week at most</span>
+          · <a href="#how" id="how-link">how it works</a>
+        </p>
+      </div>
+      <section id="how" class="how" hidden>
+        <p class="hi">How it works</p>
+        <p>
+          The button makes a Hermitbox sandbox for you on a server we run: a
+          Debian computer with Node.js, Python, Git and a C compiler. Your
+          files live in <span class="hi">/data/home</span>, which Hermitbox
+          keeps. pip and npm install there; the computer reaches package
+          registries and GitHub, and nothing else.
+        </p>
+        <p id="how-sleep">
+          A minute after you close this page, the computer sleeps: its memory
+          is freed and its files stay. Open the page again and it wakes; the
+          bottom line says how long the wake took and how long it slept.
+        </p>
+        <p>
+          <span class="hi">hermitbox serve 8000 python3 -m http.server 8000</span>
+          starts a server and gives its port a URL anyone can open. The command
+          is kept: when someone opens the URL while the computer sleeps,
+          Hermitbox wakes it and the server starts again.
+        </p>
+        <p>
+          <a href="https://play.hermitbox.dev">play.hermitbox.dev</a> is the
+          other demo: Hermitbox's verbs (sleep, snapshot, fork, isolation
+          tiers) on a sandbox you have for fifteen minutes. This one is one
+          computer you keep across visits and serve from.
+        </p>
+        <p class="dim">The same with Hermitbox's TypeScript SDK, on a Linux machine you own:</p>
+        <pre>import { Hermitbox } from 'hermitbox'
+
+const box = await new Hermitbox().sandbox({ image: 'node:24-bookworm' })
+const server = await box.spawn('python3 -m http.server 8000')
+console.log(await server.expose(8000)) // a URL anyone can open
+await box.sleep() // memory freed, files kept; a visit to the URL wakes it</pre>
+        <p>
+          <a href="https://docs.hermitbox.dev/showcases/get-your-own-linux/">Build this on your own server</a>
+          ·
+          <a href="https://github.com/hermitbox/hermitbox/tree/main/examples/box">source</a>
+        </p>
+      </section>
+    </div>
+    <footer class="status" aria-live="polite">
+      <span class="mark">hermitbox</span>
+      <span class="seg">box</span>
+      <span class="seg" id="state"></span>
+      <span class="seg" id="wake"></span>
+      <span class="fill" id="event"></span>
+      <span class="seg" id="ports"></span>
+      <span class="seg wide" id="kept"></span>
+      <span class="seg wide" id="hint" hidden>type <b>hermitbox help</b></span>
+      <a
+        class="seg wide"
+        href="https://github.com/hermitbox/hermitbox/tree/main/examples/box"
+        >source</a
+      >
+    </footer>
+    <div id="human-check" class="turnstile"></div>
+    <noscript
+      ><p class="nojs">
+        This page opens a terminal on your own Hermitbox computer, and needs
+        JavaScript for it.
+      </p></noscript
+    >
+  </body>
+</html>

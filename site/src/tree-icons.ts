@@ -138,6 +138,7 @@ export const pageIcons: Record<string, TreeIcon> = {
   'showcases/get-a-preview-from-git-push': 'branch',
   'showcases/get-your-own-agent': 'agent',
   'showcases/get-your-own-app-builder': 'tool',
+  'showcases/get-your-own-linux': 'terminal',
   'showcases/get-your-own-sandbox': 'cube',
   'showcases/get-your-own-browser': 'browser',
   'guides/docker-clients': 'container',

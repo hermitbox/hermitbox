@@ -1,0 +1,16 @@
+{
+  "name": "hermitbox-example-box",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "scripts": {
+    "dev": "bunx wrangler@4.160.0 dev",
+    "deploy": "bunx wrangler@4.160.0 deploy"
+  },
+  "dependencies": {
+    "http-status-codes": "2.3.0"
+  },
+  "devDependencies": {
+    "hermitbox": "workspace:*"
+  }
+}
