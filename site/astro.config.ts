@@ -104,6 +104,10 @@ const sidebar = [
         link: '/showcases/get-your-own-app-builder/',
       },
       {
+        label: 'Get your own Postgres',
+        link: '/showcases/get-your-own-postgres/',
+      },
+      {
         label: 'Get your own sandbox',
         link: '/showcases/get-your-own-sandbox/',
       },

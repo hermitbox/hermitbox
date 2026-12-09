@@ -63,6 +63,8 @@ Every page of the Hermitbox documentation, grouped as in the sidebar. New here? 
   rebuilds it in your own account.
 - [Get your own agent](showcases/get-your-own-agent.md): a chat with an AI agent that has its own
   sandbox, runs commands and servers there, and gives you a link to what it serves.
+- [Get your own Postgres](showcases/get-your-own-postgres.md): a real PostgreSQL server per visitor,
+  reached with psql from anywhere, asleep while nobody is connected and copied with a fork.
 - [Get your own sandbox on a real server](showcases/get-your-own-sandbox.md): a real Hermitbox
   sandbox per visitor on a server you run, with a terminal in the browser.
 - [Get your own browser on Cloudflare](showcases/get-your-own-browser.md): a web browser per
