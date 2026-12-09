@@ -250,6 +250,7 @@ const pages: Record<string, Page> = {
           '--branch <branch>  clone: the branch to check out',
           '--depth <depth>  clone: how many commits to fetch',
           '--token-env <name>  clone, push: read the token from this environment variable',
+          '--remote-url <url>  push: the HTTPS URL to push to; a push with --token-env needs it',
           '--staged  diff: show staged changes',
           '--create  checkout: create the branch',
           '--author <author>  commit: the author, as "Name <email>"',

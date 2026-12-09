@@ -126,7 +126,7 @@ takes `str`, `bytes` or an iterable of `bytes`. Rust takes `&str`, `String`, `&[
 import { Hermitbox } from 'hermitbox'
 
 const hb = new Hermitbox()
-const box = await hb.sandbox()
+const box = await hb.sandbox('<sandbox-id>') // one with your app in it
 
 const config = JSON.parse(await box.files.read('data/config.json'))
 const logo = await box.files.readBytes('data/logo.png')
@@ -139,7 +139,7 @@ import json
 from hermitbox import Hermitbox
 
 hb = Hermitbox()
-box = hb.sandbox()
+box = hb.sandbox('<sandbox-id>')  # one with your app in it
 
 config = json.loads(box.files.read('data/config.json'))
 logo = box.files.read_bytes('data/logo.png')
@@ -151,7 +151,7 @@ for chunk in box.files.read_stream('data/big.log'):
 use hermitbox::Hermitbox;
 
 let hb = Hermitbox::new()?;
-let sandbox = hb.sandbox().await?;
+let sandbox = hb.get_sandbox("<sandbox-id>").await?; // one with your app in it
 
 let config = sandbox.files().read("data/config.json").await?;
 let logo = sandbox.files().read_bytes("data/logo.png").await?;
@@ -176,7 +176,7 @@ the data directory itself.
 import { Hermitbox } from 'hermitbox'
 
 const hb = new Hermitbox()
-const box = await hb.sandbox()
+const box = await hb.sandbox('<sandbox-id>') // one with your app in it
 
 for (const entry of await box.files.list('app'))
   console.log(entry.kind, entry.name, entry.size)
@@ -186,7 +186,7 @@ for (const entry of await box.files.list('app'))
 from hermitbox import Hermitbox
 
 hb = Hermitbox()
-box = hb.sandbox()
+box = hb.sandbox('<sandbox-id>')  # one with your app in it
 
 for entry in box.files.list('app'):
     print(entry['kind'], entry['name'], entry['size'])
@@ -196,7 +196,7 @@ for entry in box.files.list('app'):
 use hermitbox::Hermitbox;
 
 let hb = Hermitbox::new()?;
-let sandbox = hb.sandbox().await?;
+let sandbox = hb.get_sandbox("<sandbox-id>").await?; // one with your app in it
 
 for entry in sandbox.files().list("app").await? {
     println!("{} {} {}", entry.kind, entry.name, entry.size);
@@ -262,7 +262,7 @@ renames a file or folder. `files.delete(path)` deletes a file or an empty folder
 import { Hermitbox } from 'hermitbox'
 
 const hb = new Hermitbox()
-const box = await hb.sandbox()
+const box = await hb.sandbox('<sandbox-id>') // one with your app in it
 
 await box.files.mkdir('app/build/out')
 await box.files.move('app/old.js', 'app/new.js')
@@ -274,7 +274,7 @@ await box.files.delete('app/new.js')
 from hermitbox import Hermitbox
 
 hb = Hermitbox()
-box = hb.sandbox()
+box = hb.sandbox('<sandbox-id>')  # one with your app in it
 
 box.files.mkdir('app/build/out')
 box.files.move('app/old.js', 'app/new.js')
@@ -286,7 +286,7 @@ box.files.delete('app/new.js')
 use hermitbox::Hermitbox;
 
 let hb = Hermitbox::new()?;
-let sandbox = hb.sandbox().await?;
+let sandbox = hb.get_sandbox("<sandbox-id>").await?; // one with your app in it
 
 let files = sandbox.files();
 files.mkdir("app/build/out").await?;
@@ -340,7 +340,7 @@ and folders you name.
 import { Hermitbox } from 'hermitbox'
 
 const hb = new Hermitbox()
-const box = await hb.sandbox()
+const box = await hb.sandbox('<sandbox-id>') // one with your app in it
 
 const matches = await box.files.grep('TODO', { paths: ['app/src'] })
 for (const { path, line, text } of matches) console.log(`${path}:${line} ${text}`)
@@ -350,7 +350,7 @@ for (const { path, line, text } of matches) console.log(`${path}:${line} ${text}
 from hermitbox import Hermitbox
 
 hb = Hermitbox()
-box = hb.sandbox()
+box = hb.sandbox('<sandbox-id>')  # one with your app in it
 
 matches = box.files.grep('TODO', paths=['app/src'])
 for match in matches:
@@ -361,7 +361,7 @@ for match in matches:
 use hermitbox::Hermitbox;
 
 let hb = Hermitbox::new()?;
-let sandbox = hb.sandbox().await?;
+let sandbox = hb.get_sandbox("<sandbox-id>").await?; // one with your app in it
 
 let matches = sandbox.files().grep("TODO", &["app/src"]).await?;
 for m in matches {
@@ -378,7 +378,7 @@ and returns how many it replaced. `text` is used as written: `$1` stays `$1`.
 import { Hermitbox } from 'hermitbox'
 
 const hb = new Hermitbox()
-const box = await hb.sandbox()
+const box = await hb.sandbox('<sandbox-id>') // one with your app in it
 
 const { replacements } = await box.files.replace('localhost', '0.0.0.0', {
   paths: ['app/config'],
@@ -389,7 +389,7 @@ const { replacements } = await box.files.replace('localhost', '0.0.0.0', {
 from hermitbox import Hermitbox
 
 hb = Hermitbox()
-box = hb.sandbox()
+box = hb.sandbox('<sandbox-id>')  # one with your app in it
 
 result = box.files.replace('localhost', '0.0.0.0', paths=['app/config'])
 print(result['replacements'])
@@ -399,7 +399,7 @@ print(result['replacements'])
 use hermitbox::Hermitbox;
 
 let hb = Hermitbox::new()?;
-let sandbox = hb.sandbox().await?;
+let sandbox = hb.get_sandbox("<sandbox-id>").await?; // one with your app in it
 
 let replacements = sandbox
     .files()
@@ -422,7 +422,7 @@ report progress.
 import { Hermitbox } from 'hermitbox'
 
 const hb = new Hermitbox()
-const box = await hb.sandbox()
+const box = await hb.sandbox('<sandbox-id>') // one with your app in it
 
 await box.files.upload('./dist/app.tar.gz', 'app.tar.gz', {
   onProgress: (bytes, total) => console.log(bytes, total),
@@ -434,7 +434,7 @@ await box.files.download('app/report.pdf', './report.pdf')
 from hermitbox import Hermitbox
 
 hb = Hermitbox()
-box = hb.sandbox()
+box = hb.sandbox('<sandbox-id>')  # one with your app in it
 
 box.files.upload(
     './dist/app.tar.gz',
@@ -449,7 +449,7 @@ use hermitbox::{Hermitbox, ProgressCallback};
 use std::sync::Arc;
 
 let hb = Hermitbox::new()?;
-let sandbox = hb.sandbox().await?;
+let sandbox = hb.get_sandbox("<sandbox-id>").await?; // one with your app in it
 
 let progress: ProgressCallback = Arc::new(|sent, total| println!("{sent} {total:?}"));
 sandbox
@@ -473,7 +473,7 @@ The progress callback gets the bytes moved so far and the total when it is known
 import { Hermitbox } from 'hermitbox'
 
 const hb = new Hermitbox()
-const box = await hb.sandbox()
+const box = await hb.sandbox('<sandbox-id>') // one with your app in it
 
 await box.files.uploadDir('./site', 'site')
 await box.files.downloadDir('site/dist', './dist')
@@ -483,7 +483,7 @@ await box.files.downloadDir('site/dist', './dist')
 from hermitbox import Hermitbox
 
 hb = Hermitbox()
-box = hb.sandbox()
+box = hb.sandbox('<sandbox-id>')  # one with your app in it
 
 box.files.upload_dir('./site', 'site')
 box.files.download_dir('site/dist', './dist')
@@ -493,7 +493,7 @@ box.files.download_dir('site/dist', './dist')
 use hermitbox::Hermitbox;
 
 let hb = Hermitbox::new()?;
-let sandbox = hb.sandbox().await?;
+let sandbox = hb.get_sandbox("<sandbox-id>").await?; // one with your app in it
 
 sandbox.files().upload_dir("./site", "site", None).await?;
 sandbox.files().download_dir("site/dist", "./dist", None).await?;
@@ -551,7 +551,7 @@ with no key, for up to a minute. Give it to a browser, `curl` or another service
 import { Hermitbox } from 'hermitbox'
 
 const hb = new Hermitbox()
-const box = await hb.sandbox()
+const box = await hb.sandbox('<sandbox-id>') // one with your app in it
 
 const { url, expiresAt } = await box.files.url('app/report.pdf')
 const upload = await box.files.url('inbox/data.csv', 'PUT')
@@ -561,7 +561,7 @@ const upload = await box.files.url('inbox/data.csv', 'PUT')
 from hermitbox import Hermitbox
 
 hb = Hermitbox()
-box = hb.sandbox()
+box = hb.sandbox('<sandbox-id>')  # one with your app in it
 
 grant = box.files.url('app/report.pdf')
 upload = box.files.url('inbox/data.csv', 'PUT')
@@ -572,7 +572,7 @@ print(grant['url'], grant['expiresAt'])
 use hermitbox::{FileUrlMethod, Hermitbox};
 
 let hb = Hermitbox::new()?;
-let sandbox = hb.sandbox().await?;
+let sandbox = hb.get_sandbox("<sandbox-id>").await?; // one with your app in it
 
 let grant = sandbox
     .files()
@@ -596,7 +596,7 @@ then a `{ type: 'change', kind, paths }` for each change, with paths relative to
 import { Hermitbox } from 'hermitbox'
 
 const hb = new Hermitbox()
-const box = await hb.sandbox()
+const box = await hb.sandbox('<sandbox-id>') // one with your app in it
 
 for await (const event of box.files.watch('app/src')) {
   console.log(event)
@@ -607,7 +607,7 @@ for await (const event of box.files.watch('app/src')) {
 from hermitbox import Hermitbox
 
 hb = Hermitbox()
-box = hb.sandbox()
+box = hb.sandbox('<sandbox-id>')  # one with your app in it
 
 for event in box.files.watch('app/src'):
     print(event)
@@ -618,7 +618,7 @@ use hermitbox::Hermitbox;
 use futures_util::StreamExt; // futures-util in your Cargo.toml
 
 let hb = Hermitbox::new()?;
-let sandbox = hb.sandbox().await?;
+let sandbox = hb.get_sandbox("<sandbox-id>").await?; // one with your app in it
 
 let mut events = sandbox.files().watch("app/src").await?;
 while let Some(event) = events.next().await {

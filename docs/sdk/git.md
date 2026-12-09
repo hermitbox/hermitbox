@@ -168,7 +168,7 @@ is nothing to commit.
 import { Hermitbox } from 'hermitbox'
 
 const hb = new Hermitbox()
-const box = await hb.sandbox()
+const box = await hb.sandbox({ repo: 'https://github.com/acme/web.git' })
 
 const { value } = await box.git.status()
 for (const entry of value.entries) console.log(entry.status, entry.path)
@@ -178,7 +178,7 @@ for (const entry of value.entries) console.log(entry.status, entry.path)
 from hermitbox import Hermitbox
 
 hb = Hermitbox()
-box = hb.sandbox()
+box = hb.sandbox(repo='https://github.com/acme/web.git')
 
 status = box.git.status()['value']
 for entry in status['entries']:
@@ -186,10 +186,12 @@ for entry in status['entries']:
 ```
 
 ```rust
-use hermitbox::Hermitbox;
+use hermitbox::{Hermitbox, SandboxOptions};
 
 let hb = Hermitbox::new()?;
-let sandbox = hb.sandbox().await?;
+let sandbox = hb
+    .create_sandbox(SandboxOptions::new().repo("https://github.com/acme/web.git"))
+    .await?;
 
 let status = sandbox.git().status(None).await?.value;
 for entry in status.entries {
@@ -209,7 +211,7 @@ Each entry's `status` is Git's two-letter short status, such as ` M` (changed), 
 import { Hermitbox } from 'hermitbox'
 
 const hb = new Hermitbox()
-const box = await hb.sandbox()
+const box = await hb.sandbox({ repo: 'https://github.com/acme/web.git' })
 
 const { value } = await box.git.diff({ staged: true })
 console.log(value.patch)
@@ -219,16 +221,18 @@ console.log(value.patch)
 from hermitbox import Hermitbox
 
 hb = Hermitbox()
-box = hb.sandbox()
+box = hb.sandbox(repo='https://github.com/acme/web.git')
 
 patch = box.git.diff(staged=True)['value']['patch']
 ```
 
 ```rust
-use hermitbox::{GitDiffOptions, Hermitbox};
+use hermitbox::{GitDiffOptions, Hermitbox, SandboxOptions};
 
 let hb = Hermitbox::new()?;
-let sandbox = hb.sandbox().await?;
+let sandbox = hb
+    .create_sandbox(SandboxOptions::new().repo("https://github.com/acme/web.git"))
+    .await?;
 
 let patch = sandbox
     .git()
@@ -251,7 +255,7 @@ pass a `limit`.
 import { Hermitbox } from 'hermitbox'
 
 const hb = new Hermitbox()
-const box = await hb.sandbox()
+const box = await hb.sandbox({ repo: 'https://github.com/acme/web.git' })
 
 const { value } = await box.git.log({ limit: 5 })
 for (const commit of value) console.log(commit.hash, commit.subject)
@@ -261,17 +265,19 @@ for (const commit of value) console.log(commit.hash, commit.subject)
 from hermitbox import Hermitbox
 
 hb = Hermitbox()
-box = hb.sandbox()
+box = hb.sandbox(repo='https://github.com/acme/web.git')
 
 for commit in box.git.log(limit=5)['value']:
     print(commit['hash'], commit['subject'])
 ```
 
 ```rust
-use hermitbox::{GitLogOptions, Hermitbox};
+use hermitbox::{GitLogOptions, Hermitbox, SandboxOptions};
 
 let hb = Hermitbox::new()?;
-let sandbox = hb.sandbox().await?;
+let sandbox = hb
+    .create_sandbox(SandboxOptions::new().repo("https://github.com/acme/web.git"))
+    .await?;
 
 let log = sandbox
     .git()
@@ -298,7 +304,7 @@ current commit without switching to it.
 import { Hermitbox } from 'hermitbox'
 
 const hb = new Hermitbox()
-const box = await hb.sandbox()
+const box = await hb.sandbox({ repo: 'https://github.com/acme/web.git' })
 
 const { value: branches } = await box.git.branch()
 await box.git.branch('feature/login')
@@ -308,17 +314,19 @@ await box.git.branch('feature/login')
 from hermitbox import Hermitbox
 
 hb = Hermitbox()
-box = hb.sandbox()
+box = hb.sandbox(repo='https://github.com/acme/web.git')
 
 branches = box.git.branch()['value']
 box.git.branch('feature/login')
 ```
 
 ```rust
-use hermitbox::Hermitbox;
+use hermitbox::{Hermitbox, SandboxOptions};
 
 let hb = Hermitbox::new()?;
-let sandbox = hb.sandbox().await?;
+let sandbox = hb
+    .create_sandbox(SandboxOptions::new().repo("https://github.com/acme/web.git"))
+    .await?;
 
 let branches = sandbox.git().branch(None, None).await?.value;
 sandbox.git().branch(Some("feature/login"), None).await?;
@@ -333,7 +341,7 @@ first, like `git checkout -b`.
 import { Hermitbox } from 'hermitbox'
 
 const hb = new Hermitbox()
-const box = await hb.sandbox()
+const box = await hb.sandbox({ repo: 'https://github.com/acme/web.git' })
 
 await box.git.checkout('feature/login', { create: true })
 ```
@@ -342,16 +350,18 @@ await box.git.checkout('feature/login', { create: true })
 from hermitbox import Hermitbox
 
 hb = Hermitbox()
-box = hb.sandbox()
+box = hb.sandbox(repo='https://github.com/acme/web.git')
 
 box.git.checkout('feature/login', create=True)
 ```
 
 ```rust
-use hermitbox::{GitCheckoutOptions, Hermitbox};
+use hermitbox::{GitCheckoutOptions, Hermitbox, SandboxOptions};
 
 let hb = Hermitbox::new()?;
-let sandbox = hb.sandbox().await?;
+let sandbox = hb
+    .create_sandbox(SandboxOptions::new().repo("https://github.com/acme/web.git"))
+    .await?;
 
 sandbox
     .git()
@@ -378,7 +388,7 @@ options)` commits what is staged and returns the new commit's hash.
 import { Hermitbox } from 'hermitbox'
 
 const hb = new Hermitbox()
-const box = await hb.sandbox()
+const box = await hb.sandbox({ repo: 'https://github.com/acme/web.git' })
 
 await box.git.add(['src', 'package.json'])
 const { value } = await box.git.commit('Add the login page', {
@@ -390,7 +400,7 @@ const { value } = await box.git.commit('Add the login page', {
 from hermitbox import Hermitbox
 
 hb = Hermitbox()
-box = hb.sandbox()
+box = hb.sandbox(repo='https://github.com/acme/web.git')
 
 box.git.add(['src', 'package.json'])
 result = box.git.commit(
@@ -400,10 +410,12 @@ result = box.git.commit(
 ```
 
 ```rust
-use hermitbox::{GitAuthor, GitCommitOptions, Hermitbox};
+use hermitbox::{GitAuthor, GitCommitOptions, Hermitbox, SandboxOptions};
 
 let hb = Hermitbox::new()?;
-let sandbox = hb.sandbox().await?;
+let sandbox = hb
+    .create_sandbox(SandboxOptions::new().repo("https://github.com/acme/web.git"))
+    .await?;
 
 sandbox.git().add(&["src", "package.json"], None).await?;
 let hash = sandbox
@@ -427,16 +439,21 @@ config, and fails with `git_failed` if that has no name and email. Commits are n
 
 ### Push and pull
 
-`git.push({ token })` pushes the current branch to its remote. `git.pull()` pulls and fast-forwards,
-and fails rather than make a merge commit.
+`git.push({ token })` pushes the current branch to the repository this sandbox handle cloned.
+Pass `remoteUrl` to push somewhere else, or from a handle that didn't clone, such as a sandbox
+looked up by ID. `git.pull()` pulls and fast-forwards, and fails rather than make a merge commit.
 
 ```ts
 import { Hermitbox } from 'hermitbox'
 
 const hb = new Hermitbox()
-const box = await hb.sandbox()
+const box = await hb.sandbox({ repo: 'https://github.com/acme/web.git' })
 
 await box.git.push({ token: process.env.GITHUB_TOKEN })
+await box.git.push({
+  token: process.env.GITHUB_TOKEN,
+  remoteUrl: 'https://github.com/acme/web-preview.git',
+})
 await box.git.pull()
 ```
 
@@ -446,27 +463,46 @@ import os
 from hermitbox import Hermitbox
 
 hb = Hermitbox()
-box = hb.sandbox()
+box = hb.sandbox(repo='https://github.com/acme/web.git')
 
 box.git.push(token=os.environ['GITHUB_TOKEN'])
+box.git.push(
+    token=os.environ['GITHUB_TOKEN'],
+    remote_url='https://github.com/acme/web-preview.git',
+)
 box.git.pull()
 ```
 
 ```rust
-use hermitbox::{GitPushOptions, Hermitbox};
+use hermitbox::{GitPushOptions, Hermitbox, SandboxOptions};
 
 let hb = Hermitbox::new()?;
-let sandbox = hb.sandbox().await?;
+let sandbox = hb
+    .create_sandbox(SandboxOptions::new().repo("https://github.com/acme/web.git"))
+    .await?;
 
 let git = sandbox.git();
-git.push(GitPushOptions::new().token(std::env::var("GITHUB_TOKEN")?))
-    .await?;
+let token = std::env::var("GITHUB_TOKEN")?;
+git.push(GitPushOptions::new().token(token.clone())).await?;
+git.push(
+    GitPushOptions::new()
+        .token(token)
+        .remote_url("https://github.com/acme/web-preview.git"),
+)
+.await?;
 git.pull(None).await?;
 ```
 
-A token is sent only to the host of the `origin` remote, over HTTPS. Push and pull wait up to 5
-minutes, and each takes a `timeout`. In Rust, a push with a token goes to the repository this
-handle cloned, or to `remote_url` if you set one.
+| Option | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `token` | string | none | A token for the push, sent over HTTPS to the push URL's host only |
+| `remoteUrl` | string | the URL this handle cloned | The HTTPS URL to push to (`remote_url` in Python and Rust) |
+| `timeout` | duration | 5 minutes | Stops the push after this long |
+
+A push with a token never goes to the sandbox's own `origin`, which code in the sandbox can
+change. Without `remoteUrl` and without a clone by this handle, it fails with
+`untrusted_git_remote`. A repository setting that could send the request elsewhere, such as
+`url.*`, `http.*`, `credential.*` or `include.*`, fails it with `unsafe_git_config`.
 
 ## Errors
 
@@ -474,6 +510,8 @@ handle cloned, or to `remote_url` if you set one.
 | --- | --- |
 | `git_failed` | Git exited with an error. The message has Git's own words, and `details.raw` the whole result |
 | `git_output_truncated` | Git printed more than 1 MiB, so the parsed answer would be incomplete |
+| `untrusted_git_remote` | A push with a token has no `remoteUrl` and this handle cloned nothing |
+| `unsafe_git_config` | A push with a token found a repository setting that could redirect it |
 
 Each call except clone, push and pull stops after 30 seconds unless you pass `timeout`. A token
 that appears in Git's output is replaced with `[redacted]` before you see it.
@@ -482,7 +520,9 @@ that appears in Git's output is replaced with `[redacted]` before you see it.
 
 Each method runs one `git` command in the sandbox with fixed arguments, so nothing you pass is read
 by a shell. A token goes to Git through a credential helper limited to one host, for that one
-command; it never appears in a URL, an argument, a file or the repository's config. Clone, push
+command; it never appears in a URL, an argument, a file or the repository's config. It is in the
+`git` process's environment while that command runs, where other code in the sandbox can read it,
+so give an untrusted sandbox a short-lived token scoped to one repository. Clone, push
 and pull need a sandbox whose network reaches the remote.
 
 ## Next steps

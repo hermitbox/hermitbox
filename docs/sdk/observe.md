@@ -64,7 +64,7 @@ and a timestamp. It reads a sandbox that isn't running from its stored log.
 import { Hermitbox } from 'hermitbox'
 
 const hb = new Hermitbox()
-const box = await hb.sandbox()
+const box = await hb.sandbox('<sandbox-id>') // one with your app in it
 
 await box.spawn('npm run dev')
 for await (const record of box.logs({ follow: true })) {
@@ -77,7 +77,7 @@ for await (const record of box.logs({ follow: true })) {
 from hermitbox import Hermitbox
 
 hb = Hermitbox()
-box = hb.sandbox()
+box = hb.sandbox('<sandbox-id>')  # one with your app in it
 
 box.spawn('npm run dev')
 for record in box.logs(follow=True):
@@ -92,7 +92,7 @@ use futures_util::StreamExt; // futures-util in your Cargo.toml
 use hermitbox::{Hermitbox, LogRecord, LogsOptions};
 
 let hb = Hermitbox::new()?;
-let sandbox = hb.sandbox().await?;
+let sandbox = hb.get_sandbox("<sandbox-id>").await?; // one with your app in it
 
 sandbox.spawn("npm run dev").await?;
 let mut logs = sandbox.logs(LogsOptions::new().follow(true)).await?;

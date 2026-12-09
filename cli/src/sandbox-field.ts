@@ -49,6 +49,7 @@ export const FIELD_FLAGS = {
   metrics: ['--since'],
   git: [
     '--token-env',
+    '--remote-url',
     '--path',
     '--branch',
     '--depth',
@@ -260,7 +261,10 @@ export async function field(
           break
         }
         case 'push':
-          result = await box.git.push({ token })
+          result = await box.git.push({
+            token,
+            remoteUrl: flag(args, '--remote-url'),
+          })
           break
         case 'pull':
           result = await box.git.pull()

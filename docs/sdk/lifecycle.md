@@ -74,7 +74,7 @@ processes carry on when it wakes; elsewhere it stops, keeping its files. `box.wa
 import { Hermitbox } from 'hermitbox'
 
 const hb = new Hermitbox()
-const box = await hb.sandbox()
+const box = await hb.sandbox('<sandbox-id>') // one with your app in it
 
 await box.spawn('npm run dev')
 await box.sleep()
@@ -85,7 +85,7 @@ await box.wake() // the dev server is still running where memory sleep is suppor
 from hermitbox import Hermitbox
 
 hb = Hermitbox()
-box = hb.sandbox()
+box = hb.sandbox('<sandbox-id>')  # one with your app in it
 
 box.spawn('npm run dev')
 box.sleep()
@@ -96,7 +96,7 @@ box.wake()  # the dev server is still running where memory sleep is supported
 use hermitbox::Hermitbox;
 
 let hb = Hermitbox::new()?;
-let sandbox = hb.sandbox().await?;
+let sandbox = hb.get_sandbox("<sandbox-id>").await?; // one with your app in it
 
 sandbox.spawn("npm run dev").await?;
 sandbox.sleep().await?;

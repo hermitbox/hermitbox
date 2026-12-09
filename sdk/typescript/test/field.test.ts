@@ -21,7 +21,7 @@ import { join } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import { StatusCodes } from 'http-status-codes'
 import { SDK_DEFAULTS } from '../src/generated/defaults.ts'
-import { Git } from '../src/git.ts'
+import { Git, unsafeRepoConfigKey } from '../src/git.ts'
 import { Hermitbox, HermitboxError } from '../src/index.ts'
 
 test('guest Git bridge accepts bounded binary POST without async request iteration', async () => {
@@ -628,7 +628,10 @@ test('Git trace environment cannot persist the one-call token', async () => {
       ).exitCode,
     ).toBe(0)
     await expect(
-      git.push({ token: 'one-call-fixture-token' }),
+      git.push({
+        token: 'one-call-fixture-token',
+        remoteUrl: `https://127.0.0.1:${port}/fixture.git`,
+      }),
     ).rejects.toMatchObject({ code: 'git_failed' })
     expect(existsSync(trace)).toBe(false)
   } finally {
@@ -673,6 +676,59 @@ test('virtual Git clone and push share the scoped bridge and persistent metadata
     ),
   ).toBe(true)
   expect(JSON.stringify(push?.body.command)).not.toContain('fixture-only')
+})
+
+test("an authenticated push never trusts the sandbox's origin", async () => {
+  const p = peer(),
+    box = await p.client.sandbox('box')
+  const before = p.calls.length
+  await expect(box.git.push({ token: 'fixture-only' })).rejects.toMatchObject({
+    code: 'untrusted_git_remote',
+  })
+  expect(
+    p.calls
+      .slice(before)
+      .filter((call) => call.path === '/_hermitbox/processes'),
+  ).toHaveLength(0)
+  await box.git.push({
+    token: 'fixture-only',
+    remoteUrl: 'https://git.example.com/team/app.git',
+  })
+  const starts = p.calls
+    .slice(before)
+    .filter(
+      (call) => call.path === '/_hermitbox/processes' && call.method === 'POST',
+    )
+  expect(
+    starts.some((call) => (call.body.command as string[]).includes('get-url')),
+  ).toBe(false)
+  const push = starts.find((call) =>
+    (call.body.command as string[]).includes('push'),
+  )
+  expect((push!.body.command as string[]).slice(-4)).toEqual([
+    'push',
+    '--',
+    'https://git.example.com/team/app.git',
+    'HEAD',
+  ])
+  expect((push!.body.env as Record<string, string>).HERMITBOX_GIT_HOST).toBe(
+    'git.example.com',
+  )
+  expect(
+    starts.some((call) =>
+      (call.body.command as string[]).includes('--name-only'),
+    ),
+  ).toBe(true)
+  for (const key of [
+    'url.https://evil.example/.insteadof',
+    'http.sslverify',
+    'remote.origin.pushurl',
+    'include.path',
+    'core.sshCommand',
+  ])
+    expect(unsafeRepoConfigKey(key)).toBe(true)
+  for (const key of ['user.name', 'remote.origin.url', 'core.bare'])
+    expect(unsafeRepoConfigKey(key)).toBe(false)
 })
 
 test('a template probes the project before exposing its preview and retains failures for inspection', async () => {

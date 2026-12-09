@@ -24,6 +24,21 @@ def status(raw):
 def history(raw):
     fields=raw.stdout.split('\0')
     return {'value':[{'hash':fields[i].strip(),'author':{'name':fields[i+1],'email':fields[i+2]},'at':fields[i+3],'subject':fields[i+4]} for i in range(0,len(fields)-4,5)],'raw':raw}
+UNSAFE_PREFIXES=('http.','url.','credential.','protocol.','include.','includeif.')
+def unsafe_repo_config_key(key):
+    """A repository setting that can send an authenticated request elsewhere or change how it is sent."""
+    lower=key.lower()
+    if lower.startswith(UNSAFE_PREFIXES) or lower in ('core.gitproxy','core.sshcommand'):return True
+    return lower.startswith('remote.') and lower.endswith(('.proxy','.pushurl','.receivepack','.uploadpack'))
+def untrusted(message):return HermitboxError(0,{'error':{'code':'untrusted_git_remote','message':message}})
+def check_config(raw):
+    for line in raw.stdout.splitlines():
+        if unsafe_repo_config_key(line.strip()):raise HermitboxError(0,{'error':{'code':'unsafe_git_config','message':f'Refusing authenticated Git operation with repository transport setting: {line.strip()}'}})
+CONFIG_LIST=['config','--local','--includes','--list','--name-only']
+def push_target(remote_url,token,trusted):
+    if remote_url:return remote_url
+    if token and not trusted:raise untrusted('Authenticated push requires remote_url or a repository cloned by this handle')
+    return trusted if token else None
 def clone_args(url,path,branch,depth,token,isolation=None):
     remote=urlparse(url)
     if remote.scheme in ('http','https') and (remote.username or remote.password or remote.query or remote.fragment):raise ValueError('Git URLs cannot contain credentials, queries or fragments')
@@ -31,12 +46,14 @@ def clone_args(url,path,branch,depth,token,isolation=None):
     if depth is not None and (not isinstance(depth,int) or isinstance(depth,bool) or depth<=0):raise ValueError('depth must be a positive integer')
     return ['clone',*(['--separate-git-dir=/tmp/.hermitbox-git-'+str(uuid4())] if isolation=='wasm' else []),*(['--branch',branch] if branch else []),*(['--depth',str(depth)] if depth else []),'--',url,path]
 class Git:
-    def __init__(self,run,spawn=None,isolation=None):self._run,self._path,self._spawn,self._isolation=run,'repo',spawn,isolation
+    def __init__(self,run,spawn=None,isolation=None):self._run,self._path,self._spawn,self._isolation,self._trusted_origin=run,'repo',spawn,isolation,None
     def _call(self,command,*,token=None,extra=None,root=False,credential_url=None,timeout=None):
         duration=timeout if timeout is not None else SDK_DEFAULTS['gitTimeoutSeconds' if command[0] in ('clone','push','pull') else 'runTimeoutSeconds']
         host=''
         if token:
-            remote=urlparse(credential_url or self._call(['remote','get-url','origin'],timeout=timeout).stdout.strip())
+            if not credential_url:raise untrusted('Authenticated Git operations require an explicit caller-approved remote URL')
+            if not root:check_config(self._call(CONFIG_LIST,timeout=timeout))
+            remote=urlparse(credential_url)
             if remote.scheme!='https' or remote.username or remote.password or remote.query or remote.fragment or any(c in token for c in '\r\n\0'):raise ValueError('Git token requires a clean HTTPS remote and a single line')
             host=remote.netloc
         bridge=None
@@ -52,7 +69,7 @@ class Git:
         finally:
             if bridge:bridge.close()
     def clone(self,url,*,path='repo',branch=None,depth=None,token=None,timeout=None):
-        raw=self._call(clone_args(url,path,branch,depth,token,self._isolation),token=token,root=True,credential_url=url,timeout=timeout);self._path=path;return {'value':{'path':path},'raw':raw}
+        raw=self._call(clone_args(url,path,branch,depth,token,self._isolation),token=token,root=True,credential_url=url,timeout=timeout);self._path=path;self._trusted_origin=url;return {'value':{'path':path},'raw':raw}
     def status(self,*,timeout=None):return status(self._call(['status','--porcelain=v1','-z'],timeout=timeout))
     def diff(self,*,staged=False,timeout=None):
         raw=self._call(['diff',*(['--cached'] if staged else []),'--no-ext-diff','--no-textconv'],timeout=timeout);return {'value':{'patch':raw.stdout},'raw':raw}
@@ -64,7 +81,10 @@ class Git:
         extra={f'GIT_{role}_{key.upper()}':value for role in ['AUTHOR','COMMITTER'] for key,value in (author or {}).items()}
         raw=self._call(['commit','--no-gpg-sign','-m',message],extra=extra,timeout=timeout)
         return {'value':{'hash':self._call(['rev-parse','HEAD'],timeout=timeout).stdout.strip()},'raw':raw}
-    def push(self,*,token=None,timeout=None):return {'value':{'pushed':True},'raw':self._call(['push'],token=token,timeout=timeout)}
+    def push(self,*,token=None,remote_url=None,timeout=None):
+        """With a token, pushes HEAD to remote_url or to the URL this handle cloned, never to the sandbox's own origin."""
+        target=push_target(remote_url,token,self._trusted_origin)
+        return {'value':{'pushed':True},'raw':self._call(['push','--',target,'HEAD'] if target else ['push'],token=token,credential_url=target,timeout=timeout)}
     def pull(self,*,timeout=None):return {'value':{'pulled':True},'raw':self._call(['pull','--ff-only'],timeout=timeout)}
     def log(self,*,limit=10,timeout=None):
         if not isinstance(limit,int) or isinstance(limit,bool) or limit<=0:raise ValueError('limit must be a positive integer')
@@ -74,7 +94,9 @@ class AsyncGit(Git):
         duration=timeout if timeout is not None else SDK_DEFAULTS['gitTimeoutSeconds' if command[0] in ('clone','push','pull') else 'runTimeoutSeconds']
         host=''
         if token:
-            remote=urlparse(credential_url or (await self._call(['remote','get-url','origin'],timeout=timeout)).stdout.strip())
+            if not credential_url:raise untrusted('Authenticated Git operations require an explicit caller-approved remote URL')
+            if not root:check_config(await self._call(CONFIG_LIST,timeout=timeout))
+            remote=urlparse(credential_url)
             if remote.scheme!='https' or remote.username or remote.password or remote.query or remote.fragment or any(c in token for c in '\r\n\0'):raise ValueError('Git token requires a clean HTTPS remote and a single line')
             host=remote.netloc
         bridge=None
@@ -90,7 +112,7 @@ class AsyncGit(Git):
         finally:
             if bridge:await bridge.close()
     async def clone(self,url,*,path='repo',branch=None,depth=None,token=None,timeout=None):
-        raw=await self._call(clone_args(url,path,branch,depth,token,self._isolation),token=token,root=True,credential_url=url,timeout=timeout);self._path=path;return {'value':{'path':path},'raw':raw}
+        raw=await self._call(clone_args(url,path,branch,depth,token,self._isolation),token=token,root=True,credential_url=url,timeout=timeout);self._path=path;self._trusted_origin=url;return {'value':{'path':path},'raw':raw}
     async def status(self,*,timeout=None):return status(await self._call(['status','--porcelain=v1','-z'],timeout=timeout))
     async def diff(self,*,staged=False,timeout=None):
         raw=await self._call(['diff',*(['--cached'] if staged else []),'--no-ext-diff','--no-textconv'],timeout=timeout);return {'value':{'patch':raw.stdout},'raw':raw}
@@ -102,7 +124,9 @@ class AsyncGit(Git):
         extra={f'GIT_{role}_{key.upper()}':value for role in ['AUTHOR','COMMITTER'] for key,value in (author or {}).items()}
         raw=await self._call(['commit','--no-gpg-sign','-m',message],extra=extra,timeout=timeout)
         return {'value':{'hash':(await self._call(['rev-parse','HEAD'],timeout=timeout)).stdout.strip()},'raw':raw}
-    async def push(self,*,token=None,timeout=None):return {'value':{'pushed':True},'raw':await self._call(['push'],token=token,timeout=timeout)}
+    async def push(self,*,token=None,remote_url=None,timeout=None):
+        target=push_target(remote_url,token,self._trusted_origin)
+        return {'value':{'pushed':True},'raw':await self._call(['push','--',target,'HEAD'] if target else ['push'],token=token,credential_url=target,timeout=timeout)}
     async def pull(self,*,timeout=None):return {'value':{'pulled':True},'raw':await self._call(['pull','--ff-only'],timeout=timeout)}
     async def log(self,*,limit=10,timeout=None):
         if not isinstance(limit,int) or isinstance(limit,bool) or limit<=0:raise ValueError('limit must be a positive integer')
