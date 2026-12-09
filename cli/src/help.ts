@@ -167,7 +167,7 @@ const pages: Record<string, Page> = {
         'Run commands',
         [
           'exec <sandbox-id> [options] -- <command...>  Run a command, stream its output and exit with its code',
-          'spawn <sandbox-id> [--stdin] -- <command...>  Start a background process and print it',
+          'spawn <sandbox-id> [--stdin] [--expose <port>] -- <command...>  Start a background process and print it',
           'ps <sandbox-id>  List its processes',
           'kill-all <sandbox-id>  Stop every process in it',
           'wait-port <sandbox-id> <process-id> <port>  Wait until a process listens (--http, --path <path>)',
@@ -238,8 +238,9 @@ const pages: Record<string, Page> = {
         'Command options',
         [
           '--timeout <duration>  exec: stop the command after this long',
-          `--timeout <duration>  wait, wait-port, wait-log, wait-exit: give up after this long (default: ${timeout})`,
+          `--timeout <duration>  wait, wait-port, wait-log, wait-exit, spawn --expose: give up after this long (default: ${timeout})`,
           "--stdin  exec, spawn: send this command's stdin to the process",
+          '--expose <port>  spawn: wait until the process listens on the port, then give it a URL and print it as url (--http, --path <path>)',
           '--idempotency-key <key>  exec: run it once for this key, however often it is sent',
         ],
       ],

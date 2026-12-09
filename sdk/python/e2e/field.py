@@ -11,8 +11,7 @@ async def exercise(client,suffix):
     box=await take(client.sandbox(os.environ['HERMITBOX_FIELD_SANDBOX']))
     assert (await take(box.run('cat',stdin='python-input'))).stdout=='python-input'
     await take(box.write('index.html','python-web'))
-    web=await take(box.spawn(web_command()));await take(web.wait_for_port(3000,mode='http'))
-    url=await take(box.expose(3000))
+    web=await take(box.spawn(web_command()));url=await take(web.expose(3000,mode='http'))
     async with httpx.AsyncClient() as http:response=await http.get(os.environ['HERMITBOX_TEST_EDGE_URL'],headers={'host':urlparse(url).hostname})
     assert response.status_code==200 and response.text=='python-web'
     await take(web.kill());await take(web.wait_for_exit())

@@ -422,6 +422,25 @@ test('process waits preserve errors, use one start and close one-shot stdin', as
       expect((error as HermitboxError).code).toBe(code)
     }
   }
+  p.fail(undefined)
+  const before = p.calls.length
+  expect(
+    await process.expose(3000, { mode: 'http', path: '/', timeout: '2s' }),
+  ).toBe('https://box-3000.test')
+  expect(
+    p.calls.slice(before).map((c) => [c.path, c.body.kind, c.body.port]),
+  ).toEqual([
+    ['/_hermitbox/processes/proc/ready', 'port', 3000],
+    ['/_hermitbox/ports', undefined, 3000],
+  ])
+  p.fail('process_exited')
+  const exited = p.calls.length
+  await expect(process.expose(3000)).rejects.toMatchObject({
+    code: 'process_exited',
+  })
+  expect(
+    p.calls.slice(exited).some((c) => c.path === '/_hermitbox/ports'),
+  ).toBe(false)
   const old = peer(1)
   await expect((await old.client.sandbox('box')).shell()).rejects.toMatchObject(
     { code: 'unsupported' },

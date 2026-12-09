@@ -92,8 +92,7 @@ test(
       const id = box.id
       const web = await box.spawn(webCommand())
       await box.write('index.html', 'field-ready')
-      await web.waitForPort(3000, { mode: 'http', timeout: '30s' })
-      const url = await box.expose(3000)
+      const url = await web.expose(3000, { mode: 'http', timeout: '30s' })
       const response = await c.app(url)
       expect(response.status).toBe(StatusCodes.OK)
       expect(await response.text()).toBe('field-ready')

@@ -108,8 +108,7 @@ test.skipIf(!ready)(
       stage = 'ports'
       await box.write('index.html', 'exposed')
       const web = await box.spawn(webCommand())
-      await web.waitForPort(3000, { mode: 'http', timeout: '30s' })
-      const url = await box.expose(3000)
+      const url = await web.expose(3000, { mode: 'http', timeout: '30s' })
       expect(await c.app(url).then((r) => r.text())).toBe('exposed')
       await expect(box.expose(3001)).rejects.toMatchObject({
         code: 'no_spare_port',
