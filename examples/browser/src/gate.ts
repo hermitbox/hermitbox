@@ -14,7 +14,6 @@
  */
 import { DurableObject } from 'cloudflare:workers'
 import { HOUR_MS } from '../../../control/src/durations.ts'
-import type { Browser } from './browser.ts'
 import { type Bounds, bounds, limits, type VARS } from './limits.ts'
 
 /** An admitted browser is deleted at `maxAt` at the latest: its maximum age from now. */
@@ -43,9 +42,12 @@ export const FULL =
 export const ADDRESS =
   'This address holds as many browsers as it may. Use one of them, or try again when one has ended.'
 
+/** What the gate asks of a browser's object (`browser.ts`, which imports this file). */
+type Evicts = Rpc.DurableObjectBranded & { evict(): Promise<void> }
+
 /** What the gate reads of the Worker's bindings (`env.ts` has them all). */
 type GateEnv = { [Name in (typeof VARS)[keyof typeof VARS]]?: string } & {
-  BROWSERS: DurableObjectNamespace<Browser>
+  BROWSERS: DurableObjectNamespace<Evicts>
 }
 
 export class Gate extends DurableObject<GateEnv> {
