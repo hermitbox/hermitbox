@@ -377,3 +377,11 @@ body {
     display: none;
   }
 }
+
+/* The language tabs share the code frame's strip with the copy button; on a narrow screen they
+ * scroll inside the strip instead of widening the page. */
+.hb-frame__tabs {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
