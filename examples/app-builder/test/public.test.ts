@@ -184,6 +184,12 @@ test('open to anyone, the server refuses a visitor Turnstile failed, past the ca
       visitorKeys: true,
       push: false,
     })
+    // No other page may frame the builder, so none can lay a decoy over it.
+    const opened = await fetch(at)
+    expect(opened.headers.get('content-security-policy')).toBe(
+      "frame-ancestors 'none'",
+    )
+    expect(opened.headers.get('x-frame-options')).toBe('DENY')
   } finally {
     builder.stop()
     rmSync(dir, { recursive: true, force: true })

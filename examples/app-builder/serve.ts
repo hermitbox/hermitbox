@@ -43,6 +43,12 @@ const TYPES: Record<string, string> = {
   png: 'image/png',
 }
 
+/** No other page may frame the builder, so none can lay a decoy over its buttons. */
+export const UNFRAMED = {
+  'content-security-policy': "frame-ancestors 'none'",
+  'x-frame-options': 'DENY',
+}
+
 /** The page's scripts and styles, which index.html names by their content's hash. */
 const VERSIONED = ['app.js', 'console.css', 'builder.css']
 
@@ -254,6 +260,7 @@ export function startAppBuilder(options: AppBuilderOptions = {}) {
           headers: {
             'content-type': TYPES.html as string,
             'cache-control': 'no-cache',
+            ...UNFRAMED,
           },
         })
       return new Response(

@@ -1151,6 +1151,7 @@ describe('custom-domain wildcard previews and .workers.dev refusal', () => {
       new Request(`${previewOrigin}/.hermitbox/copy`, {
         method: 'POST',
         headers: {
+          origin: previewOrigin,
           'content-type': 'application/json',
           cookie: visitorCookieHeader,
           'x-push-check': 'push-check-secret',
@@ -1180,7 +1181,10 @@ describe('custom-domain wildcard previews and .workers.dev refusal', () => {
     const momentRes = await pushCloudflareWorker.fetch(
       new Request(`${previewOrigin}/.hermitbox/moment`, {
         method: 'POST',
-        headers: { cookie: visitorCookieHeader },
+        headers: {
+          origin: previewOrigin,
+          cookie: visitorCookieHeader,
+        },
       }),
       workerEnv,
       ctx,
@@ -1202,7 +1206,10 @@ describe('custom-domain wildcard previews and .workers.dev refusal', () => {
     const startOver = await pushCloudflareWorker.fetch(
       new Request(`${previewOrigin}/.hermitbox/start-over`, {
         method: 'POST',
-        headers: { cookie: visitorCookieHeader },
+        headers: {
+          origin: previewOrigin,
+          cookie: visitorCookieHeader,
+        },
       }),
       workerEnv,
       ctx,

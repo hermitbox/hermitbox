@@ -259,6 +259,70 @@ async function confirm(request: Request, env: Env, address: string) {
       )
 }
 
+/** No other page may frame the demo's own host's pages, so none can lay a
+ * decoy over the confirm page's button. A preview host's pages may be framed
+ * by that host alone (`copies.ts`). */
+export function unframed(response: Response) {
+  const answered = new Response(response.body, response)
+  answered.headers.set('content-security-policy', "frame-ancestors 'none'")
+  answered.headers.set('x-frame-options', 'DENY')
+  return answered
+}
+
+/** The demo's own host: its page, the confirm page and its small API, and
+ * `git push` to `/<name>`. */
+async function home(
+  request: Request,
+  env: Env,
+  ctx: ExecutionContext,
+  base: string,
+  address: string,
+): Promise<Response> {
+  const url = new URL(request.url)
+  if (url.pathname === '/api/name') return json({ name: suggestName() })
+  if (url.pathname === '/api/copies') return copiesNow(env)
+  if (url.pathname === '/api/config')
+    return json({ siteKey: env.TURNSTILE_SITE_KEY })
+  if (url.pathname === '/api/confirm' && request.method === 'POST')
+    return confirm(request, env, address)
+  if (url.pathname.startsWith('/confirm/'))
+    return env.ASSETS.fetch(new Request(new URL('/confirm.html', url)))
+
+  const path = readRemotePath(url.pathname)
+  if (path && (path.rest === '/info/refs' || path.rest.startsWith('/git-'))) {
+    const push: Push = {
+      name: path.name,
+      env,
+      limits: readLimits(env),
+      address,
+      protocol: url.protocol,
+      base,
+      checked: await isCheckKey(
+        env.PUSH_CHECK_KEY,
+        request.headers.get(CHECK_HEADER),
+      ),
+      ctx,
+    }
+    const service = url.searchParams.get('service')
+    if (path.rest === '/info/refs' && service === 'git-receive-pack')
+      return advertise(push)
+    if (path.rest === '/git-receive-pack' && request.method === 'POST')
+      return receive(push, request)
+    if (
+      (path.rest === '/info/refs' && service === 'git-upload-pack') ||
+      (path.rest === '/git-upload-pack' && request.method === 'POST')
+    )
+      return upload(request)
+    return new Response('Not a Git request.\n', {
+      status: StatusCodes.BAD_REQUEST,
+    })
+  }
+  const asset = await env.ASSETS.fetch(request)
+  if (asset.status === StatusCodes.NOT_FOUND && path && path.rest === '')
+    return remoteHint(`${url.origin}/${path.name}`)
+  return asset
+}
+
 export default {
   async fetch(request, env, ctx): Promise<Response> {
     const url = new URL(request.url)
@@ -277,48 +341,6 @@ export default {
     if (target) return preview(request, env, ctx, base, target, address)
     if (url.host !== base)
       return new Response(null, { status: StatusCodes.NOT_FOUND })
-
-    if (url.pathname === '/api/name') return json({ name: suggestName() })
-    if (url.pathname === '/api/copies') return copiesNow(env)
-    if (url.pathname === '/api/config')
-      return json({ siteKey: env.TURNSTILE_SITE_KEY })
-    if (url.pathname === '/api/confirm' && request.method === 'POST')
-      return confirm(request, env, address)
-    if (url.pathname.startsWith('/confirm/'))
-      return env.ASSETS.fetch(new Request(new URL('/confirm.html', url)))
-
-    const path = readRemotePath(url.pathname)
-    if (path && (path.rest === '/info/refs' || path.rest.startsWith('/git-'))) {
-      const push: Push = {
-        name: path.name,
-        env,
-        limits: readLimits(env),
-        address,
-        protocol: url.protocol,
-        base,
-        checked: await isCheckKey(
-          env.PUSH_CHECK_KEY,
-          request.headers.get(CHECK_HEADER),
-        ),
-        ctx,
-      }
-      const service = url.searchParams.get('service')
-      if (path.rest === '/info/refs' && service === 'git-receive-pack')
-        return advertise(push)
-      if (path.rest === '/git-receive-pack' && request.method === 'POST')
-        return receive(push, request)
-      if (
-        (path.rest === '/info/refs' && service === 'git-upload-pack') ||
-        (path.rest === '/git-upload-pack' && request.method === 'POST')
-      )
-        return upload(request)
-      return new Response('Not a Git request.\n', {
-        status: StatusCodes.BAD_REQUEST,
-      })
-    }
-    const asset = await env.ASSETS.fetch(request)
-    if (asset.status === StatusCodes.NOT_FOUND && path && path.rest === '')
-      return remoteHint(`${url.origin}/${path.name}`)
-    return asset
+    return unframed(await home(request, env, ctx, base, address))
   },
 } satisfies ExportedHandler<Env>

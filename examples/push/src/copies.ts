@@ -40,6 +40,8 @@ import {
   type Copy,
   checkPage,
   choose,
+  FRAMED_BY_SELF,
+  fromPage,
   isNavigation,
   MOMENT_PATH,
   momentCookie,
@@ -238,13 +240,14 @@ export async function refill(
 }
 
 /** The answer, with the bar at the end of an HTML page. */
-function withBar(answer: Response, bar: Bar, cookie?: string) {
+export function withBar(answer: Response, bar: Bar, cookie?: string) {
   const reply = new Response(answer.body, answer)
   if (cookie) reply.headers.append('set-cookie', cookie)
   // The copy's own answers must not be shared between visitors by a cache.
   reply.headers.set('cache-control', 'private, no-store')
   if (!(reply.headers.get('content-type') ?? '').includes('text/html'))
     return reply
+  reply.headers.append('content-security-policy', FRAMED_BY_SELF)
   // At the document's end, which every page has, where a closing body tag
   // is optional; a browser puts what follows the page into its body.
   return new HTMLRewriter()
@@ -541,6 +544,14 @@ async function askForCopy(visit: Visit, visitor: string | undefined) {
  * a moment's link. */
 async function reserved(visit: Visit, visitor: string | undefined, url: URL) {
   const { request, env, ctx, limits } = visit
+  // The bar's buttons and the check change the visitor's copy, so they come
+  // from this host's own pages, never from another preview's; our own checks
+  // carry the check key instead.
+  if (request.method === 'POST' && !visit.checked && !fromPage(request))
+    return new Response("Only this preview's own page can do that.\n", {
+      status: StatusCodes.FORBIDDEN,
+      headers: { 'content-type': 'text/plain; charset=utf-8' },
+    })
   const remote = remoteOf(env, visit.name)
   const hb = client(env)
   if (url.pathname === START_OVER_PATH && request.method === 'POST') {
@@ -570,6 +581,8 @@ async function reserved(visit: Visit, visitor: string | undefined, url: URL) {
       headers: {
         'content-type': 'text/html; charset=utf-8',
         'cache-control': 'private, no-store',
+        'content-security-policy': FRAMED_BY_SELF,
+        'x-frame-options': 'SAMEORIGIN',
       },
     })
   }
@@ -603,6 +616,9 @@ async function reserved(visit: Visit, visitor: string | undefined, url: URL) {
         headers: {
           'content-type': 'text/html; charset=utf-8',
           'cache-control': 'private, no-store',
+          // The bar frames it from the page it is on.
+          'content-security-policy': FRAMED_BY_SELF,
+          'x-frame-options': 'SAMEORIGIN',
         },
       },
     )
