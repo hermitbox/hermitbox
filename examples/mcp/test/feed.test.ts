@@ -20,6 +20,15 @@ test('files, ports, snapshots and errors read as what they are', () => {
     'a.txt (5 characters)',
   )
   expect(answered('sandbox_write', 'null', true)).toBe('done')
+  expect(asked('sandbox_write', { path: 'b', text: 'x' })).toBe(
+    'b (1 character)',
+  )
+  expect(
+    answered('sandbox_list', JSON.stringify({ sandboxes: [{}] }), true),
+  ).toBe('1 sandbox')
+  expect(
+    answered('sandbox_list', JSON.stringify({ sandboxes: [{}, {}] }), true),
+  ).toBe('2 sandboxes')
   expect(asked('sandbox_expose', { port: 8080 })).toBe('port 8080')
   expect(answered('sandbox_expose', JSON.stringify('https://h/p'), true)).toBe(
     'https://h/p',

@@ -45,6 +45,11 @@ const cut = (text: string, most: number) =>
 type Args = Record<string, unknown>
 
 /** What a call asked, in a few words. */
+/** `1 sandbox`, `2 sandboxes`. */
+function counted(n: number, one: string, many = `${one}s`) {
+  return `${n} ${n === 1 ? one : many}`
+}
+
 export function asked(tool: string, args: Args): string {
   const command = args.command
   if (tool === 'sandbox_run' || tool === 'sandbox_start')
@@ -56,7 +61,7 @@ export function asked(tool: string, args: Args): string {
     )
   if (tool === 'sandbox_write')
     return cut(
-      `${String(args.path ?? '')} (${String(args.text ?? '').length} characters)`,
+      `${String(args.path ?? '')} (${counted(String(args.text ?? '').length, 'character')})`,
       ASKED_CHARS,
     )
   if (tool === 'sandbox_search')
@@ -113,7 +118,11 @@ export function answered(tool: string, text: string, ok: boolean): string {
   if (tool === 'sandbox_read')
     return cut(String(record.text ?? ''), ANSWER_CHARS)
   if (tool === 'sandbox_list')
-    return `${(record.sandboxes as unknown[] | undefined)?.length ?? 0} sandboxes`
+    return counted(
+      (record.sandboxes as unknown[] | undefined)?.length ?? 0,
+      'sandbox',
+      'sandboxes',
+    )
   if (typeof record.id === 'string')
     return typeof record.state === 'string'
       ? `${record.id} ${record.state}`
