@@ -69,6 +69,9 @@ Output events carry base64 byte chunks, followed by an exit result. Detached rep
 to 1 MiB. A slow subscriber has a bounded queue, and is detached after backpressure times out.
 Results expose truncation. SDK collected output and line buffers are bounded; use `stream()`
 for large or indefinitely long output. PTYs provide a controlling terminal and support resize.
+A `/terminal` socket starts a new shell and owns it: when the socket closes, the shell's process
+group gets `SIGHUP`, then `SIGKILL` if it still runs after five seconds. A process attached through
+`/processes/{id}/ws` keeps running when its socket closes.
 
 Files stream without a total body-size cap; JSON requests are limited to 1 MiB. Paths are
 relative to persistent data, opened with descriptor-relative walks that refuse parent symlinks,
