@@ -135,15 +135,14 @@
 }
 .one {
   color: var(--hi);
-  font-size: 28px;
+  font-size: 44px;
   font-weight: 400;
-  line-height: 1.2;
+  line-height: 1.05;
   letter-spacing: -0.01em;
 }
 .two {
   margin-top: 10px;
   color: var(--dim);
-  font-size: 14px;
 }
 .go {
   justify-self: start;
@@ -249,7 +248,7 @@
     border-top: 1px solid var(--line);
   }
   .one {
-    font-size: 24px;
+    font-size: 34px;
   }
   /* On a phone the line keeps the mark, build, the state, help and source; with the fill hidden,
    * help and source keep to the right. */

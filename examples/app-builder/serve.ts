@@ -35,12 +35,23 @@ import {
 /** How often apps past their lifetime are looked for. */
 const SWEEP_MS = 30_000
 
-const PAGE = ['index.html', 'app.js', 'console.css', 'builder.css', 'og.png']
+const PAGE = [
+  'index.html',
+  'app.js',
+  'console.css',
+  'builder.css',
+  'og.png',
+  'fonts/Redaction50-Regular.woff2',
+  'fonts/Redaction50-Bold.woff2',
+  'fonts/SchibstedGrotesk-Variable.woff2',
+  'fonts/DepartureMono-Regular.woff2',
+]
 const TYPES: Record<string, string> = {
   html: 'text/html; charset=utf-8',
   js: 'text/javascript; charset=utf-8',
   css: 'text/css; charset=utf-8',
   png: 'image/png',
+  woff2: 'font/woff2',
 }
 
 /** No other page may frame the builder, so none can lay a decoy over its buttons. */

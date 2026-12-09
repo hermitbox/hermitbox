@@ -16,8 +16,8 @@
   body { grid-template-rows: 1fr auto; }
   .first { overflow-y: auto; display: grid; place-content: center; padding: 24px 16px; }
   .first > * { max-width: 62ch; margin: 0; }
-  .one { color: var(--hi); font-size: 28px; line-height: 1.2; letter-spacing: -0.01em; font-weight: 400; }
-  .two { color: var(--dim); margin-top: 10px; font-size: 14px; }
+  .one { color: var(--hi); font-size: 44px; line-height: 1.05; letter-spacing: -0.01em; font-weight: 400; }
+  .two { color: var(--dim); margin-top: 10px; }
   .cli { margin-top: 8px; border: 1px solid var(--line); padding: 10px 12px; display: grid; grid-template-columns: 1fr auto; gap: 2px 16px; min-width: 0; }
   .cli code { color: var(--fg); white-space: pre; overflow-x: auto; min-width: 0; }
   .cli code::before { content: '$ '; color: var(--dim); }
@@ -36,26 +36,25 @@
   .small a { color: var(--dim); }
   .status a { color: var(--dim); text-decoration: none; padding: 0 10px; }
   .status a:hover { color: var(--hi); }
-  @media (max-width: 640px) { .one { font-size: 24px; } .cli code { font-size: 12px; } }
+  @media (max-width: 640px) { .one { font-size: 34px; } .cli code { font-size: 12px; } }
 </style>
 </head>
 <body>
 <main class="screen first">
   <h1 class="one">A live preview of your app.</h1>
-  <p class="two">Push your repository here and get a link to it, running. Each push gets its own link, and the next one starts from the last, so it is ready in about 20 s.</p>
+  <p class="two">Push any repo and get a running link.</p>
   <div class="cli door">
     <code id="push">git push <span class="remote">https://push.hermitbox.dev/your-name</span> main</code>
     <button type="button" data-copy="push">copy</button>
   </div>
-  <p class="or">or in your terminal, on any Linux, from your repository's folder:</p>
+  <p class="or">Or on your own Linux machine:</p>
   <div class="cli">
     <code id="own1">curl -fsSL https://hbx.sh | sh</code>
     <code id="own2">export PATH="$HOME/.local/bin:$PATH"</code>
     <code id="own3">hermitbox template from .</code>
     <button type="button" data-copy="own1 own2 own3">copy</button>
   </div>
-  <p class="is"><b>This is Hermitbox.</b> Install it on your own Linux machine and each of your AI agents gets a computer like this one. It sleeps between tasks, and you can copy it to try again.</p>
-  <p class="small">a demo · Node, Python, Go, Rust and more · a preview is deleted an hour after its first push · <a href="https://docs.hermitbox.dev/showcases/get-a-preview-from-git-push/">how it works</a></p>
+  <p class="small">Node, Python, Go, Rust and more · gone an hour after the first push · <a href="https://docs.hermitbox.dev/showcases/get-a-preview-from-git-push/">how it works</a></p>
 </main>
 <footer class="status">
   <span class="mark">hermitbox</span><span class="seg">push</span><span class="fill"></span><a href="https://github.com/hermitbox/hermitbox/tree/main/examples/push">source</a>
