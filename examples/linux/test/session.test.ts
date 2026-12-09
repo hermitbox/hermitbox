@@ -123,15 +123,38 @@ describe('a visitor', () => {
     expect(back.machines).toEqual([
       { slot: 1, id: 'sbx2', state: 'running', from: 'snapshot 1' },
     ])
-    // The old machine is retired after the answer, before the next verb.
+    // The old machine stops before the new one is made, so its room on the host is free.
     await session.sleep(1)
     expect(host.calls).toEqual([
       'POST /v1/sandboxes',
       'POST /v1/sandboxes/sbx1/snapshots',
-      `POST /v1/snapshots/${snapshot}/sandboxes`,
       'POST /v1/sandboxes/sbx1/stop',
+      `POST /v1/snapshots/${snapshot}/sandboxes`,
       'POST /v1/sandboxes/sbx2/sleep',
     ])
+  })
+
+  test('a rewind the host has no room for leaves the old machine asleep, not gone', async () => {
+    const session = await visitor(env({ LINUX_RUNNING: '1' }))
+    await session.start('s', '')
+    const { snapshots } = await session.snapshot(1)
+    const full = host.fetch
+    host.fetch = async (url, init) =>
+      String(url).includes('/v1/snapshots/')
+        ? Response.json(
+            { error: { code: 'no_room', message: 'The host is full' } },
+            { status: StatusCodes.SERVICE_UNAVAILABLE },
+          )
+        : full(url, init)
+    globalThis.fetch = host.fetch as typeof fetch
+    await expect(session.rewind('s', snapshots[0].id)).rejects.toMatchObject({
+      code: 'no_room',
+    })
+    const after = await session.visit()
+    expect(after.machines).toEqual([
+      { slot: 1, id: 'sbx1', state: 'stopped', from: null },
+    ])
+    expect(after.snapshots).toHaveLength(1)
   })
 
   test('forks a second machine beside the first, once', async () => {

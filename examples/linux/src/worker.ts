@@ -19,12 +19,15 @@ import { verifyTurnstile } from './turnstile.ts'
 export { Capacity } from './capacity.ts'
 export { LinuxSession } from './session.ts'
 
-const COOKIE = 'linux_session'
+/** `__Host-`: a cookie only this host can set, with no Domain, so a sibling site under the same
+ * domain can't plant a session of its own. */
+const COOKIE = '__Host-linux_session'
 
 /** The verbs a page may call, each with a JSON body. */
 const VERBS = new Set(['snapshot', 'rewind', 'fork', 'sleep', 'close', 'reset'])
 
-/** The session the cookie names, or a new one; a cookie that isn't an object id starts over. */
+/** The session the cookie names, or a new one; a cookie that isn't an object id, or more than
+ * one, starts over. */
 export function sessionId(
   request: Request,
   sessions: Namespace,
@@ -33,20 +36,23 @@ export function sessionId(
   const named = cookie
     .split(';')
     .map((part) => part.trim().split('='))
-    .find(([name]) => name === COOKIE)?.[1]
-  if (named)
+    .filter(([name]) => name === COOKIE)
+    .map(([, value]) => value)
+  if (named.length === 1 && named[0])
     try {
-      return { id: sessions.idFromString(named), fresh: false }
+      return { id: sessions.idFromString(named[0]), fresh: false }
     } catch {
       // Not one of ours; make another.
     }
   return { id: sessions.newUniqueId(), fresh: true }
 }
 
-/** A call from another site can't drive a visitor's session: the page's own origin only. */
-export function sameOrigin(request: Request) {
-  const origin = request.headers.get('origin')
-  return origin === null || origin === new URL(request.url).origin
+/** A call from another site can't drive a visitor's session: every call but reading the state
+ * comes from the page's own origin, which a browser names on a POST and on a socket. An image or a
+ * link from another page sends a GET with no origin, and is refused. */
+export function sameOrigin(request: Request, verb: string) {
+  if (verb === 'state') return true
+  return request.headers.get('origin') === new URL(request.url).origin
 }
 
 /** What the page says about a machine and how long it is kept. */
@@ -81,14 +87,22 @@ async function route(request: Request, env: Env): Promise<Response> {
       new Request('https://capacity/status', { method: 'POST' }),
     )
   if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request)
-  if (!sameOrigin(request))
+  const verb = url.pathname.slice('/api/'.length)
+  if (!sameOrigin(request, verb))
     return failure(
       StatusCodes.FORBIDDEN,
       'cross_origin',
       'Calls come from the page',
     )
   const { id, fresh } = sessionId(request, env.SESSIONS)
-  const verb = url.pathname.slice('/api/'.length)
+  // A verb changes the session, so it is a POST; a socket is a GET's upgrade.
+  const method = verb === 'state' || verb === 'terminal' ? 'GET' : 'POST'
+  if (request.method !== method)
+    return failure(
+      StatusCodes.METHOD_NOT_ALLOWED,
+      'method',
+      `Call ${verb} with ${method}`,
+    )
   const address = request.headers.get('cf-connecting-ip') ?? ''
   let body = ''
   if (verb === 'start') {

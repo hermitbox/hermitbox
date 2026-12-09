@@ -139,7 +139,8 @@ export type AdmitRequest = {
   address: string
   /** A visitor's first machine, which counts against the start limits. */
   fresh: boolean
-  /** A machine this one takes the place of (a rewind): its lease is given back first. */
+  /** A lease this one takes the place of (a machine made under a pending lease): it is given
+   * back first. */
   replaces?: string
 }
 

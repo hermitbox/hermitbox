@@ -360,11 +360,17 @@ export class LinuxSession {
       const from = this.#snapshot(desk, id)
       this.#count(desk)
       const old = machine(desk, from.slot)
-      if (old) this.#dropAgent(old.slot)
-      const made = await this.#leased(
-        session,
-        () => this.#api.fromSnapshot(from.id, this.#spec(from.slot)),
-        { replaces: old?.state === 'running' ? old.id : undefined },
+      // The old machine stops first, keeping its files and snapshots, so its room on the host is
+      // free for the new one. If the new one fails, the old one is asleep and a key wakes it.
+      if (old?.state === 'running') {
+        this.#dropAgent(old.slot)
+        await this.#api.stop(old.id)
+        old.state = 'stopped'
+        await this.#release([old.id])
+        await this.#save()
+      } else if (old) this.#dropAgent(old.slot)
+      const made = await this.#leased(session, () =>
+        this.#api.fromSnapshot(from.id, this.#spec(from.slot)),
       )
       const cleanup = placeMachine(desk, {
         slot: from.slot,

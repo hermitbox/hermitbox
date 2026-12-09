@@ -2,6 +2,7 @@
 /** The demo's limits, the terminal's frames, and the Worker's origin and cookie rules. */
 
 import { describe, expect, test } from 'bun:test'
+import { StatusCodes } from 'http-status-codes'
 import { HANG_UP, readPageFrame, toAgent } from '../src/frames.ts'
 import {
   admit,
@@ -18,8 +19,8 @@ import {
   typicalWake,
   WAKES_KEPT,
 } from '../src/limits.ts'
-import type { Namespace } from '../src/runtime.ts'
-import { sameOrigin, sessionId } from '../src/worker.ts'
+import type { Env, Namespace } from '../src/runtime.ts'
+import worker, { sameOrigin, sessionId } from '../src/worker.ts'
 
 const limits = { ...DEFAULT_LIMITS, running: 2, startsPerHour: 2 }
 
@@ -41,7 +42,7 @@ describe('limits', () => {
     ledger = record(ledger, lease('a'), 0)
     ledger = record(ledger, lease('b'), 0)
     expect(admit(ledger, limits, lease('c'), 0)).toBe('full')
-    // A machine already leased wakes again, and a rewind takes its old machine's place.
+    // A machine already leased wakes again, and a lease can take another one's place.
     expect(admit(ledger, limits, lease('a'), 0)).toBeUndefined()
     expect(
       admit(ledger, limits, { ...lease('c'), replaces: 'a' }, 0),
@@ -118,28 +119,53 @@ describe('the Worker', () => {
     newUniqueId: () => ({ toString: () => 'f'.repeat(64) }),
   } as unknown as Namespace
 
-  test('a cookie names its session; a bad one starts another', () => {
+  test('a host-only cookie names its session; a bad one or two start another', () => {
     const named = 'a'.repeat(64)
     const asked = (cookie: string) =>
       sessionId(
         new Request('https://linux.example/api/state', { headers: { cookie } }),
         sessions,
       )
-    expect(asked(`linux_session=${named}`).fresh).toBe(false)
-    expect(asked(`linux_session=${named}`).id.toString()).toBe(named)
-    expect(asked('linux_session=nope').fresh).toBe(true)
+    const cookie = `__Host-linux_session=${named}`
+    expect(asked(cookie).fresh).toBe(false)
+    expect(asked(cookie).id.toString()).toBe(named)
+    // A cookie a sibling site could set, with a Domain, has no `__Host-` name.
+    expect(asked(`linux_session=${named}`).fresh).toBe(true)
+    expect(
+      asked(`${cookie}; __Host-linux_session=${'b'.repeat(64)}`).fresh,
+    ).toBe(true)
+    expect(asked('__Host-linux_session=nope').fresh).toBe(true)
     expect(asked('').fresh).toBe(true)
   })
 
-  test('a call from another origin is refused', () => {
-    const from = (origin: string) =>
+  test('a call that names no origin, or another, is refused', () => {
+    const from = (verb: string, origin?: string) =>
       sameOrigin(
-        new Request('https://linux.example/api/start', {
+        new Request(`https://linux.example/api/${verb}`, {
           method: 'POST',
-          headers: { origin },
+          headers: origin ? { origin } : {},
         }),
+        verb,
       )
-    expect(from('https://linux.example')).toBe(true)
-    expect(from('https://elsewhere.example')).toBe(false)
+    expect(from('reset', 'https://linux.example')).toBe(true)
+    expect(from('reset', 'https://elsewhere.example')).toBe(false)
+    expect(from('reset')).toBe(false)
+    expect(from('terminal')).toBe(false)
+    expect(from('state')).toBe(true)
+  })
+
+  test('a verb sent as a GET changes nothing', async () => {
+    const env = {
+      SESSIONS: sessions,
+      CAPACITY: sessions,
+      ASSETS: { fetch: async () => new Response('page') },
+    } as unknown as Env
+    const response = await worker.fetch(
+      new Request('https://linux.example/api/reset', {
+        headers: { origin: 'https://linux.example' },
+      }),
+      env,
+    )
+    expect(response.status).toBe(StatusCodes.METHOD_NOT_ALLOWED)
   })
 })
