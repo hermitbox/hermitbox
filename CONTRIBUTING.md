@@ -32,6 +32,10 @@ The wasm case runs as your normal user against the checksum-pinned sidecar; miss
 setup. Reuse the staged directory on later test runs. Docker and full end-to-end acceptance run
 in CI.
 
+When `cargo deny` refuses a crate version that crates.io yanked, on a lockfile line your change
+didn't touch, `python3 scripts/unyank.py` moves every lockfile in the repository, templates
+included, to the newest version that isn't yanked.
+
 The process tier's kernel programs are C in `bpf/`, embedded as the committed
 `bpf/network.bpf.o`. After changing the C, run `sh bpf/build.sh` (Ubuntu 24.04's `clang-18`,
 `llvm-18` and `libbpf-dev`) and commit the object; CI rebuilds it and requires the same bytes.
