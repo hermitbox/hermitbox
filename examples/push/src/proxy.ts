@@ -13,6 +13,7 @@ import { StatusCodes } from 'http-status-codes'
 import { MINUTE_MS, SECOND_MS } from '../../../control/src/durations.ts'
 import { sandboxFetch } from './backend.ts'
 import { client, type RemoteEnv } from './remote.ts'
+import { COOKIE, MOMENT_COOKIE } from './visitor.ts'
 
 /** Hop-by-hop and Cloudflare's own headers stay here; the rest go on. */
 const DROPPED = [
@@ -24,6 +25,53 @@ const DROPPED = [
   'x-forwarded-proto',
   'x-real-ip',
 ]
+
+const STRIPPED_COOKIES = new Set([
+  COOKIE.toLowerCase(),
+  MOMENT_COOKIE.toLowerCase(),
+])
+
+function stripRequestCookies(headers: Headers) {
+  const raw = headers.get('cookie')
+  if (!raw) return
+  const kept = raw
+    .split(';')
+    .map((part) => part.trim())
+    .filter((part) => {
+      if (!part) return false
+      const eq = part.indexOf('=')
+      const name = (eq === -1 ? part : part.slice(0, eq)).trim().toLowerCase()
+      return !STRIPPED_COOKIES.has(name)
+    })
+  if (kept.length > 0) headers.set('cookie', kept.join('; '))
+  else headers.delete('cookie')
+}
+
+function stripResponseCookies(response: Response): Response {
+  const setCookies = response.headers.getSetCookie()
+  if (setCookies.length === 0) return response
+  let stripped = false
+  const kept: string[] = []
+  for (const entry of setCookies) {
+    const first = entry.split(';', 1)[0] ?? ''
+    const eq = first.indexOf('=')
+    const name = (eq === -1 ? first : first.slice(0, eq)).trim().toLowerCase()
+    if (STRIPPED_COOKIES.has(name)) {
+      stripped = true
+    } else {
+      kept.push(entry)
+    }
+  }
+  if (!stripped) return response
+  const headers = new Headers(response.headers)
+  headers.delete('set-cookie')
+  for (const entry of kept) headers.append('set-cookie', entry)
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  })
+}
 
 /**
  * Cloudflare's own answers for an origin that reset the connection, refused
@@ -89,6 +137,7 @@ export async function forward(
   const upstream = upstreamUrl(origin, url.pathname, url.search)
   const headers = new Headers(request.headers)
   for (const name of DROPPED) headers.delete(name)
+  stripRequestCookies(headers)
   const fetcher = sandboxFetch(env)
   const send = () =>
     fetcher(upstream, {
@@ -120,5 +169,5 @@ export async function forward(
     if (deleted) return undefined
     answer = await send()
   }
-  return answer
+  return answer.webSocket ? answer : stripResponseCookies(answer)
 }

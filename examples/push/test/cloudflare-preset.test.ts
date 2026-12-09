@@ -48,6 +48,7 @@ import {
   snapshotOf,
 } from '../src/preview.ts'
 import type { RemoteEnv } from '../src/remote.ts'
+import { visitorCookie } from '../src/visitor.ts'
 
 ;(
   globalThis as { IdentityTransformStream?: typeof TransformStream }
@@ -944,6 +945,7 @@ describe('custom-domain wildcard previews and .workers.dev refusal', () => {
       placed: async () => undefined,
     }
     const forwardedPaths: string[] = []
+    const forwardedCookies: (string | null)[] = []
     const baseContainerNs = harness.env.HERMITBOX_CONTAINER
     if (!baseContainerNs) throw new Error('Expected HERMITBOX_CONTAINER')
     const wrappedContainerNs = {
@@ -955,6 +957,7 @@ describe('custom-domain wildcard previews and .workers.dev refusal', () => {
           forwardPort: async (port: number, req: Request) => {
             const target = new URL(req.url)
             forwardedPaths.push(target.pathname)
+            forwardedCookies.push(req.headers.get('cookie'))
             if (target.pathname === '/@vite/client') {
               return new Response('export const viteClient = true;', {
                 status: StatusCodes.OK,
@@ -978,6 +981,14 @@ describe('custom-domain wildcard previews and .workers.dev refusal', () => {
                 status: StatusCodes.OK,
                 headers: { 'content-type': 'text/html; charset=utf-8' },
               })
+            }
+            if (req.headers.get('x-test-set-cookie') === '1') {
+              const headers = new Headers({
+                'content-type': 'text/plain; charset=utf-8',
+              })
+              headers.append('set-cookie', '__Host-hermitbox-copy=evil; Path=/')
+              headers.append('set-cookie', 'app_session=2; Path=/')
+              return new Response('ok', { status: StatusCodes.OK, headers })
             }
             return inner.forwardPort(port, req)
           },
@@ -1079,13 +1090,46 @@ describe('custom-domain wildcard previews and .workers.dev refusal', () => {
     )
     expect(nav.status).toBe(StatusCodes.OK)
     const setCookie = nav.headers.get('set-cookie') ?? ''
+    expect(setCookie.startsWith('__Host-hermitbox-copy=')).toBe(true)
     expect(setCookie).toContain('Path=/;')
     expect(setCookie).not.toContain('Domain=')
-    const visitorMatch = /hermitbox-copy=([0-9a-f]{32})/.exec(setCookie)
+    const visitorMatch =
+      /__Host-hermitbox-copy=([0-9a-f]{32}\.[0-9a-f]{64})/.exec(setCookie)
     expect(visitorMatch?.[1]).toBeDefined()
-    const visitorCookieHeader = `hermitbox-copy=${visitorMatch?.[1]}`
+    const visitorCookieHeader = `__Host-hermitbox-copy=${visitorMatch?.[1]}`
     const navHtml = await nav.text()
     expect(navHtml).toContain('src="/.hermitbox/check"')
+
+    // Forged, legacy, and sibling-subdomain-signed cookies are ignored and replaced cleanly.
+    const evilSigned = (
+      await visitorCookie(
+        '0123456789abcdef0123456789abcdef',
+        600,
+        'evil-v1.push.example.com',
+        '1x0000000000000000000000000000000AA',
+      )
+    ).split(';')[0]
+    for (const badCookie of [
+      '__Host-hermitbox-copy=0123456789abcdef0123456789abcdef',
+      'hermitbox-copy=0123456789abcdef0123456789abcdef',
+      evilSigned,
+    ]) {
+      const forgedNav = await pushCloudflareWorker.fetch(
+        new Request(`${previewOrigin}/`, {
+          headers: {
+            accept: 'text/html',
+            'sec-fetch-mode': 'navigate',
+            'x-test-html': '1',
+            cookie: badCookie,
+          },
+        }),
+        workerEnv,
+        ctx,
+      )
+      const replacement = forgedNav.headers.get('set-cookie') ?? ''
+      expect(replacement.startsWith('__Host-hermitbox-copy=')).toBe(true)
+      expect(replacement).not.toContain('0123456789abcdef0123456789abcdef')
+    }
 
     const otherPreview = await pushCloudflareWorker.fetch(
       new Request('https://other-app-v1.push.example.com/', {
@@ -1117,6 +1161,21 @@ describe('custom-domain wildcard previews and .workers.dev refusal', () => {
       ctx,
     )
     expect(await makeCopyRes.json()).toEqual({ ok: true })
+
+    // Proxied app requests strip __Host-hermitbox-copy/moment cookies, and upstream Set-Cookie for them is stripped.
+    const proxyRes = await pushCloudflareWorker.fetch(
+      new Request(`${previewOrigin}/proxy-cookie-check`, {
+        headers: {
+          cookie: `${visitorCookieHeader}; __Host-hermitbox-moment=0123456789abcdef.${'a'.repeat(64)}; app_session=1`,
+          'x-test-set-cookie': '1',
+        },
+      }),
+      workerEnv,
+      ctx,
+    )
+    expect(proxyRes.status).toBe(StatusCodes.OK)
+    expect(forwardedCookies.at(-1)).toBe('app_session=1')
+    expect(proxyRes.headers.getSetCookie()).toEqual(['app_session=2; Path=/'])
 
     const momentRes = await pushCloudflareWorker.fetch(
       new Request(`${previewOrigin}/.hermitbox/moment`, {
