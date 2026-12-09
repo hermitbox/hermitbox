@@ -45,3 +45,10 @@ test('columns that do not fit the terminal go from the last', () => {
   ) as string[]
   expect(lines[0]).toBe(`  ID${' '.repeat(30)}STATE`)
 })
+
+test('control characters in a record print escaped, never as terminal sequences', () => {
+  const name = 'demo\u001b[2J\u001b[H\nnext'
+  const lines = tableLines([{ id: 'a1', name }], style, 'projects') as string[]
+  expect(lines.join('')).not.toContain('\u001b')
+  expect(lines[1]).toBe('  a1  demo\\u001b[2J\\u001b[H\\nnext')
+})
