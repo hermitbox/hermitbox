@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: Apache-2.0
+# The Linux demo's Worker. Secrets, set with `wrangler secret put`: HERMITBOX_API_KEY and
+# TURNSTILE_SECRET. The limits' variables (LINUX_RUNNING and the rest, in src/limits.ts) are
+# optional; without them the defaults there apply.
+name = "hermitbox-linux"
+main = "src/worker.ts"
+compatibility_date = "2025-11-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+
+# The hosted demo: linux.hermitbox.dev, on a Hetzner host whose API answers at its address
+# through sslip.io. Change both, and the site key below, for your own.
+routes = [
+  { pattern = "linux.hermitbox.dev", custom_domain = true },
+]
+
+[assets]
+directory = "public"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+[vars]
+HERMITBOX_API_URL = "https://2-31-211-159.sslip.io"
+TURNSTILE_SITE_KEY = "0x4AAAAAAGhqXpGgNhVgppqX"
+# The host holds about 11 awake units and play, agent and mcp hold up to 9 of them; an awake
+# machine here is one unit.
+LINUX_RUNNING = "2"
+
+[[durable_objects.bindings]]
+name = "SESSIONS"
+class_name = "LinuxSession"
+
+[[durable_objects.bindings]]
+name = "CAPACITY"
+class_name = "Capacity"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["LinuxSession", "Capacity"]
+
+[observability]
+enabled = true

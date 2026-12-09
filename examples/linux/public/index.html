@@ -1,0 +1,135 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, interactive-widget=resizes-content"
+    />
+    <title>hermitbox · rewind and fork a Linux machine</title>
+    <meta
+      name="description"
+      content="Your own Linux machine with a timeline beside its terminal: snapshot it, rewind it, fork it in two, and close the tab; the next key wakes it."
+    />
+    <meta property="og:title" content="Rewind and fork a Linux machine" />
+    <meta
+      property="og:description"
+      content="Snapshot a Linux machine, break it, rewind it. Fork it and watch the two go their own ways. It sleeps when you leave and wakes on your next key."
+    />
+    <meta property="og:image" content="https://linux.hermitbox.dev/og.png" />
+    <meta property="og:url" content="https://linux.hermitbox.dev/" />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Rewind and fork a Linux machine" />
+    <meta name="twitter:image" content="https://linux.hermitbox.dev/og.png" />
+    <meta name="theme-color" content="#0a0a0a" />
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css"
+      integrity="sha384-8Xk9wy/gzEDUKrXtrmCFa2bBuK3BpjpDuL/p0SeKQX19Khl/M+lHOgD/CyYf7efP"
+      crossorigin="anonymous"
+    />
+    <link rel="stylesheet" href="/console.css" />
+    <link rel="stylesheet" href="/style.css" />
+    <script
+      src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.js"
+      integrity="sha384-M169f14mRZOXm3hD/v2Ti0ThIT/RnAQagXA9nlE15yHAtrW19gdePJh/HaTzUOe/"
+      crossorigin="anonymous"
+    ></script>
+    <script
+      src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.js"
+      integrity="sha384-iF+jqbuti4XlB64clWgFWYEscb+UnSRv3VgVikGYZu+otNFnSHr7y7NcKfBnGizn"
+      crossorigin="anonymous"
+    ></script>
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <main class="screen" id="console" hidden>
+      <section class="panes" id="panes" aria-label="Machines"></section>
+      <aside class="timeline" aria-label="Timeline">
+        <p class="head">timeline</p>
+        <ol id="entries"></ol>
+        <p class="foot">
+          <span id="kept"></span>
+          <button type="button" id="reset">start over</button>
+        </p>
+      </aside>
+    </main>
+    <div id="first" class="first" hidden>
+      <div class="door">
+        <h1 class="one">A Linux machine you can rewind.</h1>
+        <p class="two">
+          Snapshot it, break something, rewind. Fork it and the two copies go
+          their own ways. Close the tab and it sleeps; your next key wakes it
+          in <span id="wake-time">about 2 s</span>.
+        </p>
+        <button type="button" class="go" id="start">start my machine</button>
+        <p class="or">or in your terminal, on any Linux:</p>
+        <div class="cli">
+          <code>curl -fsSL https://hbx.sh | sh</code>
+          <code>export PATH="$HOME/.local/bin:$PATH"</code>
+          <code>hermitbox sandbox terminal</code>
+          <button type="button" id="copy-cli">copy</button>
+        </div>
+        <p class="is">
+          <b>This is Hermitbox.</b> Install it on your own Linux machine and
+          each of your AI agents gets a computer like this one. It sleeps
+          between tasks, and you can copy it to try again.
+        </p>
+        <p class="small">
+          a demo · <span id="limits">yours for 24 h after your last visit</span>
+          · <a href="#how" id="how-link">how it works</a>
+        </p>
+      </div>
+      <section id="how" class="how" hidden>
+        <p class="hi">How it works</p>
+        <p>
+          The button makes a Linux machine for you on a server we run: a
+          Hermitbox sandbox, with its terminal in this page and its timeline
+          beside it.
+        </p>
+        <p>
+          <span class="hi">snapshot</span> saves the machine's files.
+          <span class="hi">rewind</span> puts a new machine in its place, made
+          from that snapshot, with the files as they were then.
+          <span class="hi">fork</span> makes a second machine from a snapshot,
+          beside the first; what you do in one never reaches the other.
+          <span class="hi">sleep</span> stops it and keeps its files, and your
+          next key wakes it. It also sleeps by itself a minute after you close
+          the tab. Each step shows how long Hermitbox took.
+        </p>
+        <p>
+          On your own machine, after the three lines above:
+          <span class="hi">hermitbox sandbox snapshot &lt;id&gt;</span>,
+          <span class="hi">hermitbox sandbox fork &lt;snapshot-id&gt;</span>
+          and <span class="hi">hermitbox sandbox sleep &lt;id&gt;</span>.
+        </p>
+        <p id="how-limits" class="dim"></p>
+        <p>
+          <a href="https://github.com/hermitbox/hermitbox/blob/main/docs/showcases/rewind-and-fork-a-linux-machine.md">Build this on your own server</a>
+          ·
+          <a href="https://github.com/hermitbox/hermitbox/tree/main/examples/linux">source</a>
+        </p>
+      </section>
+    </div>
+    <footer class="status" aria-live="polite">
+      <span class="mark">hermitbox</span>
+      <span class="seg">linux</span>
+      <span class="seg" id="windows"></span>
+      <span class="fill" id="event"></span>
+      <a
+        class="seg wide"
+        href="https://github.com/hermitbox/hermitbox/tree/main/examples/linux"
+        >source</a
+      >
+    </footer>
+    <div id="human-check" class="turnstile"></div>
+    <noscript
+      ><p class="nojs">
+        This page opens a terminal on a Linux machine, and needs JavaScript
+        for it.
+      </p></noscript
+    >
+  </body>
+</html>

@@ -137,6 +137,8 @@ async function post(path, body) {
     body: JSON.stringify(body ?? {}),
   })
   const json = await answer.json().catch(() => ({}))
+  if (!answer.ok && typeof json.error !== 'string')
+    json.error = `The demo's server didn't answer (${answer.status}). Try again in a minute.`
   return { ok: answer.ok, status: answer.status, json }
 }
 
@@ -185,8 +187,11 @@ async function open(id) {
   return true
 }
 
+/** The line that connects: it saves the database's own certificate, over
+ * this page's HTTPS, and `psql` checks the server holds its key. */
 function psqlLine(s) {
-  return `psql "postgresql://postgres:${s.password}@${s.host}:${s.port}/postgres?sslmode=require"`
+  const pem = `${s.name}.crt`
+  return `curl -fsSo ${pem} ${location.origin}/api/databases/${s.id}/certificate && psql "postgresql://postgres:${s.password}@${s.host}:${s.port}/postgres?sslmode=verify-ca&sslrootcert=${pem}"`
 }
 
 function wakeLine(wake) {

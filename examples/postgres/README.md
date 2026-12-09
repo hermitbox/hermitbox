@@ -97,5 +97,8 @@ of SQL at once, 512 MB of data.
   memory, so `POSTGRES_LIVE` can be far above `POSTGRES_AWAKE`.
 - A `psql` connection wakes its database at the host's edge, before the Worker hears of it, so
   `POSTGRES_AWAKE` bounds only the page's makes and wakes; the host's own units bound the rest.
-- The certificate is the database's own, self-signed: `sslmode=require` encrypts, and checks no
-  name. The sandbox has no internet, so extensions are the ones the build carries.
+- The certificate is the database's own, self-signed: the page's line saves it over HTTPS and
+  `psql` pins it with `sslmode=verify-ca`. The sandbox has no internet, so extensions are the ones
+  the build carries.
+- The visitor's role owns its database but isn't a superuser. `start.sh` counts the data every
+  second and stops Postgres for good past 512 MB, since the host bounds no sandbox's disk.
