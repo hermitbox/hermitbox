@@ -10,16 +10,31 @@ running while you do other work. A shell keeps its folder and variables between 
 terminal gives you a real TTY.
 
 ```ts
+import { Hermitbox } from 'hermitbox'
+
+const hb = new Hermitbox()
+const box = await hb.sandbox()
+
 const result = await box.run('npm test')
 console.log(result.code, result.stdout)
 ```
 
 ```python
+from hermitbox import Hermitbox
+
+hb = Hermitbox()
+box = hb.sandbox()
+
 result = box.run('npm test')
 print(result.code, result.stdout)
 ```
 
 ```rust
+use hermitbox::Hermitbox;
+
+let hb = Hermitbox::new()?;
+let sandbox = hb.sandbox().await?;
+
 let result = sandbox.run("npm test").await?;
 println!("{:?} {}", result.code, result.stdout);
 ```
@@ -49,6 +64,11 @@ println!("{:?} {}", result.code, result.stdout);
 its exit code. A string runs with `sh -c`; an array runs that program directly.
 
 ```ts
+import { Hermitbox } from 'hermitbox'
+
+const hb = new Hermitbox()
+const box = await hb.sandbox()
+
 const result = await box.run(['node', '--version'], {
   cwd: 'app',
   env: { NODE_ENV: 'test' },
@@ -58,6 +78,11 @@ if (result.code !== 0) console.error(result.stderr)
 ```
 
 ```python
+from hermitbox import Hermitbox
+
+hb = Hermitbox()
+box = hb.sandbox()
+
 result = box.run(
     ['node', '--version'],
     cwd='app',
@@ -69,6 +94,11 @@ if result.code != 0:
 ```
 
 ```rust
+use hermitbox::{Hermitbox, RunOptions};
+
+let hb = Hermitbox::new()?;
+let sandbox = hb.sandbox().await?;
+
 let result = sandbox
     .run_with(
         ["node", "--version"],
@@ -113,12 +143,22 @@ still returns its result; `run` throws only when the command couldn't run or its
 them, then the same result `run` returns. It takes the same options as `run`.
 
 ```ts
+import { Hermitbox } from 'hermitbox'
+
+const hb = new Hermitbox()
+const box = await hb.sandbox()
+
 const build = box.stream('npm run build')
 for await (const line of build.lines()) console.log(line)
 const result = await build.result()
 ```
 
 ```python
+from hermitbox import Hermitbox
+
+hb = Hermitbox()
+box = hb.sandbox()
+
 build = box.stream('npm run build')
 for line in build.lines():
     print(line)
@@ -126,7 +166,11 @@ result = build.result()
 ```
 
 ```rust
+use hermitbox::Hermitbox;
 use futures_util::StreamExt; // futures-util in your Cargo.toml
+
+let hb = Hermitbox::new()?;
+let sandbox = hb.sandbox().await?;
 
 let mut build = sandbox.stream("npm run build");
 let mut lines = build.lines()?;
@@ -152,6 +196,11 @@ Iterate the stream itself to get each piece as `{ stream, data }`, where `stream
 Use it for servers, watchers and anything you check on later.
 
 ```ts
+import { Hermitbox } from 'hermitbox'
+
+const hb = new Hermitbox()
+const box = await hb.sandbox()
+
 const server = await box.spawn('npm run dev', {
   env: { PORT: '3000' },
 })
@@ -159,11 +208,21 @@ console.log(server.id, server.pid)
 ```
 
 ```python
+from hermitbox import Hermitbox
+
+hb = Hermitbox()
+box = hb.sandbox()
+
 server = box.spawn('npm run dev', env={'PORT': '3000'})
 print(server.id, server.pid)
 ```
 
 ```rust
+use hermitbox::{Hermitbox, StartOptions};
+
+let hb = Hermitbox::new()?;
+let sandbox = hb.sandbox().await?;
+
 let server = sandbox
     .spawn_with(
         "npm run dev",
@@ -194,6 +253,11 @@ ID in `details` so you can decide whether to stop it.
 once it exits, with its result.
 
 ```ts
+import { Hermitbox } from 'hermitbox'
+
+const hb = new Hermitbox()
+const box = await hb.sandbox()
+
 const server = await box.spawn('npm run dev')
 await server.waitForPort(3000, {
   mode: 'http',
@@ -203,6 +267,11 @@ await server.waitForPort(3000, {
 ```
 
 ```python
+from hermitbox import Hermitbox
+
+hb = Hermitbox()
+box = hb.sandbox()
+
 server = box.spawn('npm run dev')
 server.wait_for_port(
     3000,
@@ -213,6 +282,11 @@ server.wait_for_port(
 ```
 
 ```rust
+use hermitbox::{Hermitbox, PortWaitMode, PortWaitOptions};
+
+let hb = Hermitbox::new()?;
+let sandbox = hb.sandbox().await?;
+
 let server = sandbox.spawn("npm run dev").await?;
 server
     .wait_for_port(
@@ -246,6 +320,11 @@ Start the process with `stdin: true`, then write to it with `process.stdin.write
 it with `process.stdin.close()`.
 
 ```ts
+import { Hermitbox } from 'hermitbox'
+
+const hb = new Hermitbox()
+const box = await hb.sandbox()
+
 const cat = await box.spawn('cat > notes.txt', { stdin: true })
 await cat.stdin.write('first line\n')
 await cat.stdin.close()
@@ -253,6 +332,11 @@ await cat.wait()
 ```
 
 ```python
+from hermitbox import Hermitbox
+
+hb = Hermitbox()
+box = hb.sandbox()
+
 cat = box.spawn('cat > notes.txt', stdin=True)
 cat.stdin.write('first line\n')
 cat.stdin.close()
@@ -260,6 +344,11 @@ cat.wait()
 ```
 
 ```rust
+use hermitbox::{Hermitbox, StartOptions};
+
+let hb = Hermitbox::new()?;
+let sandbox = hb.sandbox().await?;
+
 let cat = sandbox
     .spawn_with("cat > notes.txt", StartOptions::new().stdin(true))
     .await?;
@@ -275,6 +364,11 @@ cat.wait().await?;
 as `stream()`.
 
 ```ts
+import { Hermitbox } from 'hermitbox'
+
+const hb = new Hermitbox()
+const box = await hb.sandbox()
+
 const tests = await box.spawn('npm test -- --watch')
 for await (const line of tests.lines()) {
   if (line.includes('FAIL')) console.log(line)
@@ -282,6 +376,11 @@ for await (const line of tests.lines()) {
 ```
 
 ```python
+from hermitbox import Hermitbox
+
+hb = Hermitbox()
+box = hb.sandbox()
+
 tests = box.spawn('npm test -- --watch')
 for line in tests.lines():
     if 'FAIL' in line:
@@ -289,7 +388,11 @@ for line in tests.lines():
 ```
 
 ```rust
+use hermitbox::Hermitbox;
 use futures_util::StreamExt;
+
+let hb = Hermitbox::new()?;
+let sandbox = hb.sandbox().await?;
 
 let tests = sandbox.spawn("npm test -- --watch").await?;
 let mut lines = tests.lines().await?;
@@ -310,16 +413,31 @@ A late reader gets the last 1 MiB of output first, then what comes next.
 [`waitForExit(timeout)`](#wait-until-it-is-ready) for one.
 
 ```ts
+import { Hermitbox } from 'hermitbox'
+
+const hb = new Hermitbox()
+const box = await hb.sandbox()
+
 const job = await box.spawn('make all')
 const { code } = await job.wait()
 ```
 
 ```python
+from hermitbox import Hermitbox
+
+hb = Hermitbox()
+box = hb.sandbox()
+
 job = box.spawn('make all')
 code = job.wait().code
 ```
 
 ```rust
+use hermitbox::Hermitbox;
+
+let hb = Hermitbox::new()?;
+let sandbox = hb.sandbox().await?;
+
 let job = sandbox.spawn("make all").await?;
 let code = job.wait().await?.code;
 ```
@@ -331,16 +449,31 @@ it started. `process.kill()` sends `KILL`. `process.resize(cols, rows)` resizes 
 with `pty: true`.
 
 ```ts
+import { Hermitbox } from 'hermitbox'
+
+const hb = new Hermitbox()
+const box = await hb.sandbox()
+
 const server = await box.spawn('npm run dev')
 await server.signal('TERM')
 ```
 
 ```python
+from hermitbox import Hermitbox
+
+hb = Hermitbox()
+box = hb.sandbox()
+
 server = box.spawn('npm run dev')
 server.signal('TERM')
 ```
 
 ```rust
+use hermitbox::Hermitbox;
+
+let hb = Hermitbox::new()?;
+let sandbox = hb.sandbox().await?;
+
 let server = sandbox.spawn("npm run dev").await?;
 server.signal("TERM").await?;
 ```
@@ -351,16 +484,31 @@ server.signal("TERM").await?;
 handles `spawn` returns.
 
 ```ts
+import { Hermitbox } from 'hermitbox'
+
+const hb = new Hermitbox()
+const box = await hb.sandbox()
+
 for (const process of await box.processes())
   console.log(process.id, process.pid, process.view.running)
 ```
 
 ```python
+from hermitbox import Hermitbox
+
+hb = Hermitbox()
+box = hb.sandbox()
+
 for process in box.processes():
     print(process.id, process.pid, process.view['running'])
 ```
 
 ```rust
+use hermitbox::Hermitbox;
+
+let hb = Hermitbox::new()?;
+let sandbox = hb.sandbox().await?;
+
 for process in sandbox.processes().await? {
     println!("{} {} {}", process.id(), process.pid(), process.view().running);
 }
@@ -372,14 +520,29 @@ for process in sandbox.processes().await? {
 running.
 
 ```ts
+import { Hermitbox } from 'hermitbox'
+
+const hb = new Hermitbox()
+const box = await hb.sandbox()
+
 const { killed } = await box.killAll()
 ```
 
 ```python
+from hermitbox import Hermitbox
+
+hb = Hermitbox()
+box = hb.sandbox()
+
 killed = box.kill_all()['killed']
 ```
 
 ```rust
+use hermitbox::Hermitbox;
+
+let hb = Hermitbox::new()?;
+let sandbox = hb.sandbox().await?;
+
 let killed = sandbox.kill_all().await?;
 ```
 
@@ -392,6 +555,11 @@ to the next. `shell.run(command, options)` runs one command at a time and return
 as `run`, with stdout and stderr kept apart. `shell.close()` ends it.
 
 ```ts
+import { Hermitbox } from 'hermitbox'
+
+const hb = new Hermitbox()
+const box = await hb.sandbox()
+
 const shell = await box.shell({ cwd: 'app' })
 await shell.run('export STAGE=test && cd api')
 const result = await shell.run('echo $STAGE $(pwd)')
@@ -399,6 +567,11 @@ await shell.close()
 ```
 
 ```python
+from hermitbox import Hermitbox
+
+hb = Hermitbox()
+box = hb.sandbox()
+
 shell = box.shell(cwd='app')
 shell.run('export STAGE=test && cd api')
 result = shell.run('echo $STAGE $(pwd)')
@@ -406,6 +579,11 @@ shell.close()
 ```
 
 ```rust
+use hermitbox::{Hermitbox, ShellOptions};
+
+let hb = Hermitbox::new()?;
+let sandbox = hb.sandbox().await?;
+
 let shell = sandbox.shell(ShellOptions::new().cwd("app")).await?;
 shell.run("export STAGE=test && cd api").await?;
 let result = shell.run("echo $STAGE $(pwd)").await?;
@@ -422,6 +600,11 @@ Write keystrokes with `terminal.stdin.write`, read with `terminal.stream()`, and
 close it.
 
 ```ts
+import { Hermitbox } from 'hermitbox'
+
+const hb = new Hermitbox()
+const box = await hb.sandbox()
+
 const terminal = await box.terminal({ cols: 120, rows: 40 })
 terminal.stdin.write('ls -la\n')
 for await (const { data } of terminal.stream()) {
@@ -432,6 +615,11 @@ terminal.close()
 ```
 
 ```python
+from hermitbox import Hermitbox
+
+hb = Hermitbox()
+box = hb.sandbox()
+
 terminal = box.terminal(cols=120, rows=40)
 terminal.stdin.write('ls -la\n')
 for chunk in terminal.stream():
@@ -442,7 +630,11 @@ terminal.close()
 ```
 
 ```rust
+use hermitbox::{Hermitbox, TerminalOptions};
 use futures_util::StreamExt;
+
+let hb = Hermitbox::new()?;
+let sandbox = hb.sandbox().await?;
 
 let terminal = sandbox
     .terminal(TerminalOptions::new().cols(120).rows(40))

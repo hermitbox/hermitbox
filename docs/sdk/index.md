@@ -70,7 +70,8 @@ and each package's README lists the rest: [TypeScript](../../sdk/typescript/READ
 ## Names in each language
 
 The three SDKs have the same methods. The pages name each one as TypeScript spells it, and every
-example shows all three.
+example shows all three. Each example starts with its import and the lines that make `hb` and the
+sandbox, so you can copy any one on its own.
 
 | | TypeScript | Python | Rust |
 | --- | --- | --- | --- |

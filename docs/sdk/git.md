@@ -10,6 +10,11 @@ push and pull. A token for a private repository is used for that one call and ne
 sandbox's disk or its Git config.
 
 ```ts
+import { Hermitbox } from 'hermitbox'
+
+const hb = new Hermitbox()
+const box = await hb.sandbox()
+
 await box.git.clone('https://github.com/acme/web.git', { depth: 1 })
 await box.files.write('repo/README.md', '# Web\n')
 await box.git.add('README.md')
@@ -20,6 +25,11 @@ console.log(value.hash)
 ```
 
 ```python
+from hermitbox import Hermitbox
+
+hb = Hermitbox()
+box = hb.sandbox()
+
 box.git.clone('https://github.com/acme/web.git', depth=1)
 box.files.write('repo/README.md', '# Web\n')
 box.git.add('README.md')
@@ -31,6 +41,11 @@ print(result['value']['hash'])
 ```
 
 ```rust
+use hermitbox::{GitAuthor, GitCloneOptions, GitCommitOptions, Hermitbox};
+
+let hb = Hermitbox::new()?;
+let sandbox = hb.sandbox().await?;
+
 let git = sandbox.git();
 git.clone_repo(
     "https://github.com/acme/web.git",
@@ -79,6 +94,11 @@ as a `GitResult` with `value` and `raw` fields.
 you give. Later calls on the same `box.git` work in that folder.
 
 ```ts
+import { Hermitbox } from 'hermitbox'
+
+const hb = new Hermitbox()
+const box = await hb.sandbox()
+
 await box.git.clone('https://github.com/acme/private.git', {
   path: 'app',
   branch: 'main',
@@ -90,6 +110,11 @@ await box.git.clone('https://github.com/acme/private.git', {
 ```python
 import os
 
+from hermitbox import Hermitbox
+
+hb = Hermitbox()
+box = hb.sandbox()
+
 box.git.clone(
     'https://github.com/acme/private.git',
     path='app',
@@ -100,6 +125,11 @@ box.git.clone(
 ```
 
 ```rust
+use hermitbox::{GitCloneOptions, Hermitbox};
+
+let hb = Hermitbox::new()?;
+let sandbox = hb.sandbox().await?;
+
 sandbox
     .git()
     .clone_repo(
@@ -135,17 +165,32 @@ To clone while you create the sandbox, pass `repo`, `branch` and `token` to
 is nothing to commit.
 
 ```ts
+import { Hermitbox } from 'hermitbox'
+
+const hb = new Hermitbox()
+const box = await hb.sandbox()
+
 const { value } = await box.git.status()
 for (const entry of value.entries) console.log(entry.status, entry.path)
 ```
 
 ```python
+from hermitbox import Hermitbox
+
+hb = Hermitbox()
+box = hb.sandbox()
+
 status = box.git.status()['value']
 for entry in status['entries']:
     print(entry['status'], entry['path'])
 ```
 
 ```rust
+use hermitbox::Hermitbox;
+
+let hb = Hermitbox::new()?;
+let sandbox = hb.sandbox().await?;
+
 let status = sandbox.git().status(None).await?.value;
 for entry in status.entries {
     println!("{} {}", entry.status, entry.path);
@@ -161,15 +206,30 @@ Each entry's `status` is Git's two-letter short status, such as ` M` (changed), 
 `staged: true` it returns what you staged instead.
 
 ```ts
+import { Hermitbox } from 'hermitbox'
+
+const hb = new Hermitbox()
+const box = await hb.sandbox()
+
 const { value } = await box.git.diff({ staged: true })
 console.log(value.patch)
 ```
 
 ```python
+from hermitbox import Hermitbox
+
+hb = Hermitbox()
+box = hb.sandbox()
+
 patch = box.git.diff(staged=True)['value']['patch']
 ```
 
 ```rust
+use hermitbox::{GitDiffOptions, Hermitbox};
+
+let hb = Hermitbox::new()?;
+let sandbox = hb.sandbox().await?;
+
 let patch = sandbox
     .git()
     .diff(GitDiffOptions {
@@ -188,16 +248,31 @@ Rust returns the patch itself as `value`.
 pass a `limit`.
 
 ```ts
+import { Hermitbox } from 'hermitbox'
+
+const hb = new Hermitbox()
+const box = await hb.sandbox()
+
 const { value } = await box.git.log({ limit: 5 })
 for (const commit of value) console.log(commit.hash, commit.subject)
 ```
 
 ```python
+from hermitbox import Hermitbox
+
+hb = Hermitbox()
+box = hb.sandbox()
+
 for commit in box.git.log(limit=5)['value']:
     print(commit['hash'], commit['subject'])
 ```
 
 ```rust
+use hermitbox::{GitLogOptions, Hermitbox};
+
+let hb = Hermitbox::new()?;
+let sandbox = hb.sandbox().await?;
+
 let log = sandbox
     .git()
     .log(GitLogOptions {
@@ -220,16 +295,31 @@ Each commit has `hash`, `author` (`name` and `email`), `at` (an ISO 8601 time) a
 current commit without switching to it.
 
 ```ts
+import { Hermitbox } from 'hermitbox'
+
+const hb = new Hermitbox()
+const box = await hb.sandbox()
+
 const { value: branches } = await box.git.branch()
 await box.git.branch('feature/login')
 ```
 
 ```python
+from hermitbox import Hermitbox
+
+hb = Hermitbox()
+box = hb.sandbox()
+
 branches = box.git.branch()['value']
 box.git.branch('feature/login')
 ```
 
 ```rust
+use hermitbox::Hermitbox;
+
+let hb = Hermitbox::new()?;
+let sandbox = hb.sandbox().await?;
+
 let branches = sandbox.git().branch(None, None).await?.value;
 sandbox.git().branch(Some("feature/login"), None).await?;
 ```
@@ -240,14 +330,29 @@ sandbox.git().branch(Some("feature/login"), None).await?;
 first, like `git checkout -b`.
 
 ```ts
+import { Hermitbox } from 'hermitbox'
+
+const hb = new Hermitbox()
+const box = await hb.sandbox()
+
 await box.git.checkout('feature/login', { create: true })
 ```
 
 ```python
+from hermitbox import Hermitbox
+
+hb = Hermitbox()
+box = hb.sandbox()
+
 box.git.checkout('feature/login', create=True)
 ```
 
 ```rust
+use hermitbox::{GitCheckoutOptions, Hermitbox};
+
+let hb = Hermitbox::new()?;
+let sandbox = hb.sandbox().await?;
+
 sandbox
     .git()
     .checkout(
@@ -270,6 +375,11 @@ A name or ref that starts with `-` is refused, so it can't be read as a Git opti
 options)` commits what is staged and returns the new commit's hash.
 
 ```ts
+import { Hermitbox } from 'hermitbox'
+
+const hb = new Hermitbox()
+const box = await hb.sandbox()
+
 await box.git.add(['src', 'package.json'])
 const { value } = await box.git.commit('Add the login page', {
   author: { name: 'Build bot', email: 'bot@example.com' },
@@ -277,6 +387,11 @@ const { value } = await box.git.commit('Add the login page', {
 ```
 
 ```python
+from hermitbox import Hermitbox
+
+hb = Hermitbox()
+box = hb.sandbox()
+
 box.git.add(['src', 'package.json'])
 result = box.git.commit(
     'Add the login page',
@@ -285,6 +400,11 @@ result = box.git.commit(
 ```
 
 ```rust
+use hermitbox::{GitAuthor, GitCommitOptions, Hermitbox};
+
+let hb = Hermitbox::new()?;
+let sandbox = hb.sandbox().await?;
+
 sandbox.git().add(&["src", "package.json"], None).await?;
 let hash = sandbox
     .git()
@@ -311,6 +431,11 @@ config, and fails with `git_failed` if that has no name and email. Commits are n
 and fails rather than make a merge commit.
 
 ```ts
+import { Hermitbox } from 'hermitbox'
+
+const hb = new Hermitbox()
+const box = await hb.sandbox()
+
 await box.git.push({ token: process.env.GITHUB_TOKEN })
 await box.git.pull()
 ```
@@ -318,11 +443,21 @@ await box.git.pull()
 ```python
 import os
 
+from hermitbox import Hermitbox
+
+hb = Hermitbox()
+box = hb.sandbox()
+
 box.git.push(token=os.environ['GITHUB_TOKEN'])
 box.git.pull()
 ```
 
 ```rust
+use hermitbox::{GitPushOptions, Hermitbox};
+
+let hb = Hermitbox::new()?;
+let sandbox = hb.sandbox().await?;
+
 let git = sandbox.git();
 git.push(GitPushOptions::new().token(std::env::var("GITHUB_TOKEN")?))
     .await?;
