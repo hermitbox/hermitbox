@@ -34,7 +34,8 @@ browser ──HTTPS/WebSocket──▶ Cloudflare Worker ──▶ one Durable O
 - **The tools** (`src/tools.ts`) are the SDK's own file tools (`hermitboxTools` from
   `hermitbox/ai`: read, write, list) and two of this example's: `sandbox_shell` runs a command in
   `/data` for at most 30 s, and `sandbox_serve` starts a server and gives its port a URL with the
-  SDK's `process.expose(port)`, which waits until the server answers. A sleeping sandbox's processes
+  SDK's `process.expose(port)`, which waits until the server answers; when the server's root is a
+  folder listing, the URL it returns is the page the listing leads to. A sleeping sandbox's processes
   stop, so `sandbox_serve` writes each server down under `/data/.agent/services`, and the sandbox's
   entrypoint starts them again on every wake: a link the agent gave works after a sleep, and the
   host's edge wakes the sandbox for it.
@@ -96,5 +97,9 @@ The rest are in `src/limits.ts`: 20 messages an agent, 8 tool calls a message, 3
   asleep one holds its disk and no memory, so `AGENT_LIVE_AGENTS` can be far above `AGENT_AWAKE`.
 - The sandbox has no internet. The agent can't install packages; it has what the image has. A page
   it serves may load scripts from a CDN, since that runs in your browser.
+- The host doesn't hold a sandbox to a disk size, so the demo counts the agent's files (`/data`,
+  `/tmp`, `/var/tmp`) itself: a guard beside every command and server stops it within a couple of
+  seconds of passing 256 MB, and an answer that leaves more, or files that can't be counted, ends
+  the agent.
 - A link to a server is the host's own URL for the port. Anyone with the link can open it while
   the agent lives.

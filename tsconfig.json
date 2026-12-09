@@ -23,6 +23,7 @@
     "integrations/**/*.ts",
     "infra/**/*.ts",
     "examples/app-builder/**/*.ts",
+    "examples/box/**/*.ts",
     "examples/play/**/*.ts"
   ],
   "exclude": [

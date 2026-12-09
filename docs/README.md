@@ -65,8 +65,12 @@ Every page of the Hermitbox documentation, grouped as in the sidebar. New here? 
   sandbox, runs commands and servers there, and gives you a link to what it serves.
 - [Get your own Postgres](showcases/get-your-own-postgres.md): a real PostgreSQL server per visitor,
   reached with psql from anywhere, asleep while nobody is connected and copied with a fork.
+- [Get your own Linux computer](showcases/get-your-own-linux.md): a Linux computer per visitor,
+  kept across visits with its packages, files and served ports, asleep while they are away.
 - [Get your own sandbox on a real server](showcases/get-your-own-sandbox.md): a real Hermitbox
   sandbox per visitor on a server you run, with a terminal in the browser.
+- [Get your own MCP URL](showcases/get-your-own-mcp-url.md): an MCP URL for any AI agent, with a
+  Hermitbox sandbox behind it that sleeps between calls.
 - [Get your own browser on Cloudflare](showcases/get-your-own-browser.md): a web browser per
   visitor, loading pages in an engine that runs in Workers and keeping their screenshots.
 

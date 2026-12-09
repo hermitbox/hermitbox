@@ -108,6 +108,14 @@ const sidebar = [
         link: '/showcases/get-your-own-postgres/',
       },
       {
+        label: 'Get your own Linux computer',
+        link: '/showcases/get-your-own-linux/',
+      },
+      {
+        label: 'Get your own MCP URL',
+        link: '/showcases/get-your-own-mcp-url/',
+      },
+      {
         label: 'Get your own sandbox',
         link: '/showcases/get-your-own-sandbox/',
       },

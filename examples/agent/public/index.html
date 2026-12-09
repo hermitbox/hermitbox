@@ -91,7 +91,7 @@
     <section id="how" hidden>
       <p class="hi">How it works</p>
       <p>Your agent's computer is a sandbox on a Hermitbox server: Debian with Python, 512 MB of memory and no internet. The agent is GLM 4.7 Flash on Cloudflare Workers AI, and it uses the computer through Hermitbox's SDK: its tools run commands, read and write files, and start servers.</p>
-      <p>When the agent starts a server, Hermitbox gives its port a public URL once it answers. After 30 seconds with no command and no visit, Hermitbox puts the computer to sleep: nothing runs, the files stay. Your next message, or a visit to one of its links, wakes it, and the page shows how long that took. Close the tab and come back to the same address, and your agent is still here.</p>
+      <p>When the agent starts a server, Hermitbox gives its port a public URL once it answers. About a minute after its last command or visit, Hermitbox puts the computer to sleep: nothing runs, the files stay. Your next message, or a visit to one of its links, wakes it, and the page shows how long that took. Close the tab and come back to the same address, and your agent is still here.</p>
       <p class="dim">The same with Hermitbox and the AI SDK, on a Linux machine you own:</p>
 <pre>import { Hermitbox } from 'hermitbox'
 import { hermitboxTools } from 'hermitbox/ai'

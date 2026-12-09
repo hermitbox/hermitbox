@@ -59,14 +59,18 @@ async function read(client: Hermitbox, sandbox: string, file: string) {
  * `localUser`: the server runs as the CLI user's own process (stdio), so it may also use what
  * that user alone holds, the linked Cloudflare account's databases. A server any key holder can
  * reach (HTTP) gets only the project's tools, through the public API's own authority.
+ * `instructions`: what the client is told when it connects, such as which sandbox is its own.
  */
 export function mcpServer(
   client: Hermitbox,
-  options: { localUser?: boolean } = {},
+  options: { localUser?: boolean; instructions?: string } = {},
 ) {
   const server = new Server(
     { name: 'hermitbox', version: HERMITBOX_VERSION },
-    { capabilities: { tools: {}, resources: {} } },
+    {
+      capabilities: { tools: {}, resources: {} },
+      ...(options.instructions ? { instructions: options.instructions } : {}),
+    },
   )
   const tools = new Map<
     string,

@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: Apache-2.0
+# The box demo's Worker. Secrets, set with `wrangler secret put`: HERMITBOX_API_KEY and
+# TURNSTILE_SECRET. The limits' variables (BOX_AWAKE and the rest, in src/limits.ts) are optional;
+# without them the defaults there apply.
+name = "hermitbox-box"
+main = "src/worker.ts"
+compatibility_date = "2025-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+# The hosted demo: box.hermitbox.dev, on a Hermitbox host whose API answers at its address through
+# sslip.io. Change both, and the site key below, for your own.
+routes = [
+  { pattern = "box.hermitbox.dev", custom_domain = true },
+]
+
+# The SDK from this repository's source, as the other examples build it.
+[alias]
+hermitbox = "../../sdk/typescript/src/index.ts"
+
+[assets]
+directory = "public"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+[vars]
+HERMITBOX_API_URL = "https://5-222-93-248.sslip.io"
+TURNSTILE_SITE_KEY = "0x4AAAAAAGhp6D_MhFNV1vqe"
+
+[[durable_objects.bindings]]
+name = "COMPUTERS"
+class_name = "Computer"
+
+[[durable_objects.bindings]]
+name = "CAPACITY"
+class_name = "Capacity"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Computer", "Capacity"]
