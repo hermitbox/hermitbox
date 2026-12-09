@@ -1143,10 +1143,26 @@ jobs:
             fi
           }
           publish hermitbox "./npm/hermitbox-$version.tgz"
-          # Each platform's binary before @hermitbox/cli, whose optional dependencies name them.
-          for dir in cli-linux-x64 cli-linux-arm64 cli; do
-            publish "$(jq -r .name "npm-cli/$dir/package.json")" "./npm-cli/$dir"
+          # Each platform's binary before @hermitbox/cli, whose optional dependencies name them, and
+          # the CLI only once npm serves every one: npm can hold a version staged for a maintainer's
+          # approval, and a CLI published before its binary installs without it.
+          unserved=()
+          for dir in cli-linux-x64 cli-linux-arm64; do
+            name=$(jq -r .name "npm-cli/$dir/package.json")
+            publish "$name" "./npm-cli/$dir"
+            for _ in $(seq 1 20); do
+              npm view "$name@$version" version > /dev/null 2>&1 && continue 2
+              sleep 30
+            done
+            unserved+=("$name")
           done
+          if [ "${#unserved[@]}" -gt 0 ]; then
+            message="npm doesn't serve ${unserved[*]} $version after 10 minutes, so @hermitbox/cli $version waits. If npm holds it for approval, approve it on npmjs.com (Staged Packages), then dispatch release.yml with this commit's sha."
+            echo "::warning::$message"
+            echo "$message" >> "$GITHUB_STEP_SUMMARY"
+          else
+            publish "$(jq -r .name npm-cli/cli/package.json)" ./npm-cli/cli
+          fi
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
