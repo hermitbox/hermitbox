@@ -45,6 +45,8 @@ const sidebar = [
       { label: 'Client and config', link: '/sdk/client/' },
       { label: 'Sandboxes', link: '/sdk/sandboxes/' },
       { label: 'Commands', link: '/sdk/commands/' },
+      { label: 'Files', link: '/sdk/files/' },
+      { label: 'Git', link: '/sdk/git/' },
     ],
   },
   {

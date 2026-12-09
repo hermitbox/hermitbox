@@ -172,6 +172,8 @@ export const pageIcons: Record<string, TreeIcon> = {
   'sdk/client': 'settings',
   'sdk/sandboxes': 'box',
   'sdk/commands': 'terminal',
+  'sdk/files': 'files',
+  'sdk/git': 'branch',
   'sdk/typescript': 'ts',
   'sdk/python': 'py',
   'sdk/rust': 'crab',

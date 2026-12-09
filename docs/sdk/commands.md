@@ -478,5 +478,6 @@ connection, so they keep running when you disconnect, and any program can find t
 
 ## Next steps
 
+- [Files](files.md): read what a command wrote.
 - [Sandboxes](sandboxes.md): create the sandbox your commands run in.
 - [Lifecycle concept](../concepts/lifecycle.md): what a sandbox keeps when it sleeps and wakes.
