@@ -112,7 +112,7 @@ test('anything else is dropped', () => {
   expect(read('{"t":"back"}', view)).toEqual({ t: 'back' })
 })
 
-test('the address bar opens an address, and searches anything else', () => {
+test('the address bar opens an address, searches other text, and opens no credentials', () => {
   expect(destination('example.com')).toBe('https://example.com/')
   expect(destination('http://localhost:8080/x')).toBe('http://localhost:8080/x')
   expect(destination('hermit crabs')).toBe(
@@ -121,9 +121,9 @@ test('the address bar opens an address, and searches anything else', () => {
   expect(destination('file:///etc/passwd')).toBe(
     'https://duckduckgo.com/?q=file%3A%2F%2F%2Fetc%2Fpasswd',
   )
-  expect(destination('https://a:b@example.com')).toStartWith(
-    'https://duckduckgo.com/',
-  )
+  expect(destination('https://a:b@example.com')).toBeNull()
+  expect(destination('a:b@example.com/x')).toBeNull()
+  expect(destination('user@example.com')).toBeNull()
 })
 
 test('the user agent drops the headless word, and is Chrome on Android on a phone', () => {

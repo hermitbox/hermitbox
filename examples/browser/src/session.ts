@@ -7,7 +7,7 @@
  * Not for: making, waking or putting the sandbox to sleep (browser.ts), or reading the page's
  * messages (input.ts).
  */
-import { address } from './address.ts'
+import { address, credentials } from './address.ts'
 import { Cdp, type CdpEvent } from './cdp.ts'
 import { type Message, read, type View } from './input.ts'
 import { limits } from './limits.ts'
@@ -32,12 +32,18 @@ type TargetInfo = {
 /** Where an address bar sends text that isn't an address. */
 const SEARCH = 'https://duckduckgo.com/?q='
 
-/** What the address bar's text opens: the address it names, or a search for it. */
-export function destination(typed: string): string {
+/** What the address bar's text opens: the address it names, or a search for it. Text that
+ * carries a user name or a password opens nothing (null), so it reaches no site or search. */
+export function destination(typed: string): string | null {
   const text = typed.trim()
+  if (credentials(text)) return null
   const named = /\s/.test(text) || !/[.:]/.test(text) ? null : address(text)
   return named ? named.href : SEARCH + encodeURIComponent(text)
 }
+
+/** What the page is told when an address carries a user name or a password. */
+export const CREDENTIALS =
+  'An address with a user name or password is not opened. Sign in on the page instead.'
 
 /** The browser's own user agent without the word that tells sites it has no window, and for a
  * phone the form Chrome on Android sends, with the same version. */
@@ -147,14 +153,16 @@ export class Session {
         this.#view = message.view
         if (session) await this.#present(session)
         return
-      case 'go':
+      case 'go': {
         if (!message.url.trim()) return
-        await this.#cdp.send(
-          'Page.navigate',
-          { url: destination(message.url) },
-          session,
-        )
+        const url = destination(message.url)
+        if (!url) {
+          this.#out({ t: 'note', text: CREDENTIALS })
+          return
+        }
+        await this.#cdp.send('Page.navigate', { url }, session)
         return
+      }
       case 'reload':
         await this.#cdp.send('Page.reload', {}, session)
         return
