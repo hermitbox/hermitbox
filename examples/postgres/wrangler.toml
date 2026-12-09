@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# The postgres demo's Worker: the page, the databases (one Durable Object each) and the gate. Each
+# database is a sandbox on the Hermitbox host at HERMITBOX_API_URL, made from the template that
+# `bun scripts/template.ts` builds there once. Secrets, set with `wrangler secret put`:
+# HERMITBOX_API_KEY and TURNSTILE_SECRET; the limits' variables (POSTGRES_AWAKE and the rest, in
+# src/limits.ts) are optional, with the defaults there without them.
+name = "hermitbox-postgres"
+main = "src/worker.ts"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+# Served on postgres.hermitbox.dev alone, not a workers.dev address; on your account, name your own
+# host here, or set workers_dev = true and drop routes.
+workers_dev = false
+routes = [
+  { pattern = "postgres.hermitbox.dev", custom_domain = true },
+]
+
+[alias]
+hermitbox = "../../sdk/typescript/src/index.ts"
+
+[assets]
+directory = "public"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+[vars]
+# The demo's host: the play host's API, through sslip.io, and the name psql reaches its edge by (an
+# address record for the host, not proxied). On your account, your own Hermitbox's API address and
+# host name, and your own Turnstile widget's site key.
+HERMITBOX_API_URL = "https://2-31-211-159.sslip.io"
+POSTGRES_HOST = "pg.hermitbox.dev"
+TURNSTILE_SITE_KEY = "0x4AAAAAAGjFfwFXohccJakM"
+
+[[durable_objects.bindings]]
+name = "DATABASES"
+class_name = "Database"
+
+[[durable_objects.bindings]]
+name = "GATE"
+class_name = "Gate"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Database", "Gate"]
+
+[observability]
+enabled = true
