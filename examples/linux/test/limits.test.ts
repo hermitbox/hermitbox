@@ -167,5 +167,18 @@ describe('the Worker', () => {
       env,
     )
     expect(response.status).toBe(StatusCodes.METHOD_NOT_ALLOWED)
+    // No other page may frame an answer, so none can lay a decoy over the buttons.
+    expect(response.headers.get('content-security-policy')).toBe(
+      "frame-ancestors 'none'",
+    )
+    expect(response.headers.get('x-frame-options')).toBe('DENY')
+  })
+
+  test("the page's own files forbid framing too", async () => {
+    const headers = await Bun.file(
+      new URL('../public/_headers', import.meta.url),
+    ).text()
+    expect(headers).toContain("Content-Security-Policy: frame-ancestors 'none'")
+    expect(headers).toContain('X-Frame-Options: DENY')
   })
 })

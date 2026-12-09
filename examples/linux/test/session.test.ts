@@ -195,6 +195,23 @@ describe('a visitor', () => {
     expect((await session.fork('s', snapshots[0].id)).machines).toHaveLength(2)
   })
 
+  test('a machine nobody watches sleeps, even after its session object was evicted', async () => {
+    const shared = env()
+    const kept = state()
+    const first = new LinuxSession(kept, shared)
+    await Promise.resolve()
+    await first.start('s', '')
+    // The runtime drops the object; the next alarm meets a new one built from storage alone.
+    const again = new LinuxSession(kept, shared)
+    await Promise.resolve()
+    await again.alarm()
+    const after = await again.visit()
+    expect(after.machines[0].state).toBe('stopped')
+    expect(after.entries.at(-1)?.text).toBe(
+      'machine 1 asleep, files kept, after you left',
+    )
+  })
+
   test('a snapshot past the limit is deleted from Hermitbox', async () => {
     const session = await visitor(env({ LINUX_SNAPSHOTS: '1' }))
     await session.start('s', '')
