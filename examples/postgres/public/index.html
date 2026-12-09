@@ -18,7 +18,7 @@
   #conn { padding: 8px 10px; border-bottom: 1px solid var(--line); display: grid; gap: 6px; }
   #conn[hidden] { display: none; }
   .line { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; border: 1px solid var(--line); padding: 6px 10px; min-width: 0; }
-  .line code { color: var(--hi); overflow-x: auto; white-space: pre; min-width: 0; }
+  .line code { color: var(--hi); white-space: pre-wrap; word-break: break-all; min-width: 0; }
   .line code::before { content: '$ '; color: var(--dim); }
   .line button { all: unset; cursor: pointer; color: var(--dim); }
   .line button:hover, .line button:focus-visible { color: var(--hi); }
@@ -80,8 +80,7 @@
     .one { font-size: 24px; }
     .cli { grid-template-columns: 1fr; }
     .cli button { grid-row: auto; grid-column: 1; justify-self: end; }
-    /* The whole psql line in view, its password included, wrapped anywhere. */
-    .line code { font-size: 12px; white-space: pre-wrap; word-break: break-all; }
+    .line code { font-size: 12px; }
   }
   .status button { all: unset; cursor: pointer; padding: 0 10px; color: var(--dim); }
   #ts { position: fixed; right: 10px; bottom: 32px; }
@@ -107,7 +106,7 @@
     </div>
     <section id="how" hidden>
       <p class="hi">How it works</p>
-      <p>Your database is a sandbox on a Hermitbox server, made from a template that holds PostgreSQL 18 and an empty database. It has 512 MB of memory and no internet. The server's edge gives its port 5432 a public port, so psql reaches it from anywhere, over TLS with its own password.</p>
+      <p>Your database is a sandbox on a Hermitbox server, made from a template that holds PostgreSQL 18 and an empty database. It has 512 MB of memory and no internet. The server's edge gives its port 5432 a public port, so psql reaches it from anywhere, over TLS with its own password and its own certificate, which the line you copy saves and psql checks.</p>
       <p>After a minute with no connection, Hermitbox puts the sandbox to sleep: Postgres stops and its memory is freed, the data stays. Your next connection, from psql or this page, wakes it, and the page shows how long that took. Fork copies the database as it is into a second sandbox with its own password and port. Close the tab and come back to the same address, and your databases are still here.</p>
       <p class="dim">The same with Hermitbox's SDK, on a Linux machine you own:</p>
 <pre>import { Hermitbox } from 'hermitbox'
