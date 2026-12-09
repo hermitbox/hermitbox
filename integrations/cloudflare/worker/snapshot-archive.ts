@@ -305,3 +305,52 @@ export async function deleteSnapshotArchive(
     console.error('Could not remove snapshot archive', snapshotId, error)
   }
 }
+
+/** Clones a stopped/sleeping sandbox's saved R2 archive into an independent snapshot. */
+export async function cloneSnapshotArchive(
+  bucket: R2Bucket,
+  sourceId: string,
+  sandboxId: string,
+): Promise<ContainerSnapshotRecord> {
+  const metaObj = await bucket.get(`${SNAPSHOT_PREFIX}records/${sourceId}.json`)
+  if (metaObj) {
+    const record = (await metaObj.json()) as DirectoryBackupRecord
+    const archiveObj = await bucket.get(`${SNAPSHOT_PREFIX}${sourceId}.tar.zst`)
+    if (!archiveObj?.body) {
+      throw new ContainerBackendError(
+        'not_found',
+        `Saved snapshot archive ${sourceId} not found`,
+        sourceId,
+      )
+    }
+    const newId = crypto.randomUUID()
+    await bucket.put(`${SNAPSHOT_PREFIX}${newId}.tar.zst`, archiveObj.body)
+    await bucket.put(
+      `${SNAPSHOT_PREFIX}records/${newId}.json`,
+      JSON.stringify({ ...record, id: newId }),
+    )
+    return {
+      id: newId,
+      sizeBytes: record.size,
+      at: new Date().toISOString(),
+      dir: record.dir,
+    }
+  }
+
+  const tarObj = await bucket.get(`${SNAPSHOT_PREFIX}${sourceId}.tar.gz`)
+  if (!tarObj?.body) {
+    throw new ContainerBackendError(
+      'not_found',
+      `Saved snapshot archive ${sourceId} not found`,
+      sourceId,
+    )
+  }
+  const newId = crypto.randomUUID()
+  await bucket.put(`${SNAPSHOT_PREFIX}${newId}.tar.gz`, tarObj.body)
+  return {
+    id: newId,
+    sizeBytes: tarObj.size,
+    at: new Date().toISOString(),
+    dir: `${SANDBOX_DATA_DIR} (${sandboxId})`,
+  }
+}

@@ -273,7 +273,7 @@ export async function visitCopy(
 ): Promise<Response> {
   const { request, env, ctx, limits } = visit
   const url = new URL(request.url)
-  let visitor = readVisitor(request)
+  let visitor = await readVisitor(request, env.TURNSTILE_SECRET)
   if (url.pathname.startsWith(RESERVED)) return reserved(visit, visitor, url)
   const remote = remoteOf(env, visit.name)
   const seen = await remote.visit(visit.wanted, limits, visitor)
@@ -300,7 +300,7 @@ export async function visitCopy(
   // A moment's link left its id for this page to ask for a copy of it;
   // until that copy is made, the page and all it loads come from the
   // shared preview.
-  const moment = readMoment(request)
+  const moment = await readMoment(request, env.TURNSTILE_SECRET)
   const copy =
     serves(seen.copy, visit.wanted) && !(moment && seen.copy?.moment !== moment)
       ? seen.copy
@@ -308,7 +308,12 @@ export async function visitCopy(
   // A visitor who keeps using their copy keeps their cookie as long.
   let cookie =
     copy && visitor && seen.copyExtendS
-      ? visitorCookie(visitor, limits.keepS)
+      ? await visitorCookie(
+          visitor,
+          limits.keepS,
+          url.host,
+          env.TURNSTILE_SECRET,
+        )
       : undefined
   const hours = Math.round(limits.keepS / HOUR_S)
   const others = () =>
@@ -317,7 +322,12 @@ export async function visitCopy(
     if (!isNavigation(request)) return shared()
     if (!visitor) {
       visitor = newVisitor()
-      cookie = visitorCookie(visitor, limits.keepS)
+      cookie = await visitorCookie(
+        visitor,
+        limits.keepS,
+        url.host,
+        env.TURNSTILE_SECRET,
+      )
     }
     // The shared preview at once; the page's person check then asks for
     // the visitor's own copy (`COPY_PATH`) and opens it.
@@ -504,7 +514,15 @@ async function askForCopy(visit: Visit, visitor: string | undefined) {
   )
   if (outcome.ok && body.moment) {
     const reply = answer({ ok: true, to: '/' })
-    reply.headers.append('set-cookie', momentCookie(body.moment, 0))
+    reply.headers.append(
+      'set-cookie',
+      await momentCookie(
+        body.moment,
+        0,
+        new URL(request.url).host,
+        env.TURNSTILE_SECRET,
+      ),
+    )
     return reply
   }
   return outcome.ok
@@ -563,8 +581,15 @@ async function reserved(visit: Visit, visitor: string | undefined, url: URL) {
     // moment the cookie names.
     return redirect(
       '/',
-      visitor ? undefined : visitorCookie(fresh, limits.keepS),
-      momentCookie(id, MOMENT_COOKIE_S),
+      visitor
+        ? undefined
+        : await visitorCookie(
+            fresh,
+            limits.keepS,
+            url.host,
+            env.TURNSTILE_SECRET,
+          ),
+      await momentCookie(id, MOMENT_COOKIE_S, url.host, env.TURNSTILE_SECRET),
     )
   }
   if (url.pathname === CHECK_PATH && request.method === 'GET') {

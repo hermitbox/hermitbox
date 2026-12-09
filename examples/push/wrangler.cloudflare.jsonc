@@ -1,0 +1,98 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "hermitbox-push-cf",
+  "main": "src/worker-cloudflare.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // Served on your custom domain and the preview subdomains under it alone,
+  // never on a `.workers.dev` address (`.workers.dev` has no wildcard subdomains,
+  // and each preview needs its own origin for browser isolation and root-relative paths).
+  "workers_dev": false,
+  "routes": [
+    { "pattern": "push.example.com", "custom_domain": true },
+    { "pattern": "*.push.example.com/*", "zone_name": "example.com" }
+  ],
+  "rules": [
+    {
+      "type": "Text",
+      "globs": ["**/*.py", "**/*.txt"],
+      "fallthrough": false
+    }
+  ],
+  "alias": {
+    "hermitbox": "../../sdk/typescript/src/index.ts",
+    "hermitbox/backend": "../../sdk/typescript/src/backend.ts"
+  },
+  "assets": {
+    "directory": "public",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "containers": [
+    {
+      "name": "hermitbox-push-sandbox",
+      "class_name": "HermitboxContainer",
+      "scheduling_policy": "durable_object",
+      "images": {
+        "preview": {
+          "dockerfile": "./Dockerfile"
+        }
+      }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "REMOTE",
+        "class_name": "Remote"
+      },
+      {
+        "name": "GATE",
+        "class_name": "Gate"
+      },
+      {
+        "name": "HERMITBOX_CONTROL",
+        "class_name": "HermitboxControl"
+      },
+      {
+        "name": "HERMITBOX_CONTAINER",
+        "class_name": "HermitboxContainer"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "Remote",
+        "Gate",
+        "HermitboxControl",
+        "HermitboxContainer"
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "binding": "ARTIFACTS",
+      "namespace": "hermitbox-push-cf",
+      "remote": false
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "SNAPSHOTS",
+      "bucket_name": "hermitbox-push-snapshots"
+    }
+  ],
+  "vars": {
+    // Replace "push.example.com" above and here with your Cloudflare domain.
+    // For local `bun run dev:cloudflare`, set PUSH_HOST="localhost:8787" in .dev.vars.
+    "PUSH_HOST": "push.example.com",
+    "HERMITBOX_PROJECT": "push",
+    "HERMITBOX_SCHEDULING_POLICY": "durable_object",
+    "TURNSTILE_SITE_KEY": "1x00000000000000000000AA"
+  },
+  "observability": {
+    "enabled": true
+  }
+}

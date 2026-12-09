@@ -5,7 +5,9 @@
   "license": "AGPL-3.0-only",
   "scripts": {
     "dev": "wrangler dev --no-infer-origin-from-routes",
+    "dev:cloudflare": "wrangler dev -c wrangler.cloudflare.jsonc --no-infer-origin-from-routes",
     "deploy": "wrangler deploy",
+    "deploy:cloudflare": "wrangler deploy -c wrangler.cloudflare.jsonc",
     "test": "bun test",
     "check": "tsc -p ."
   },

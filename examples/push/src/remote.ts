@@ -11,9 +11,11 @@
  * It is not for building: `git.ts` builds and tells it what it made.
  */
 import { DurableObject } from 'cloudflare:workers'
-import { Hermitbox, HermitboxError } from 'hermitbox'
+import { type Hermitbox, HermitboxError } from 'hermitbox'
 import { StatusCodes } from 'http-status-codes'
 import { MINUTE_MS, SECOND_MS } from '../../../control/src/durations.ts'
+import type { BackendEnv } from './backend.ts'
+import { createClient } from './backend.ts'
 import type { Limits } from './limits.ts'
 import { type Update, ZERO_ID } from './pkt.ts'
 import type { Run } from './preview.ts'
@@ -111,21 +113,12 @@ const MOMENTS = 20
 
 /** What a remote uses of the Worker's environment; `env.ts`'s `Env` holds it
  * and the rest. */
-export interface RemoteEnv {
+export interface RemoteEnv extends BackendEnv {
   ARTIFACTS: Artifacts
-  /** Where Hermitbox's API answers, and a project key for it (a secret). */
-  HERMITBOX_API_URL: string
-  HERMITBOX_API_KEY: string
 }
 
 export function client(env: RemoteEnv) {
-  return new Hermitbox({
-    url: env.HERMITBOX_API_URL,
-    key: env.HERMITBOX_API_KEY,
-    // The global fetch, called as a plain function (the SDK's own default
-    // would call it bound to the client).
-    fetch: ((input, init) => fetch(input, init)) as typeof fetch,
-  })
+  return createClient(env)
 }
 
 /** Deletes a sandbox if it is still there. */

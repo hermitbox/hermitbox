@@ -33,26 +33,44 @@ const copy = (over: Partial<Copy> = {}): Copy => ({
   ...over,
 })
 
-test('a visitor is read back from the cookie it was given', () => {
+const secret = 'test-cookie-secret'
+
+test('a visitor is read back from the cookie it was given', async () => {
   const visitor = newVisitor()
-  const cookie = visitorCookie(visitor, 60).split(';')[0]
+  const cookie = (await visitorCookie(visitor, 60, 'x.example', secret)).split(
+    ';',
+  )[0]
   const request = new Request('https://x.example/', {
-    headers: { cookie: `other=1; ${cookie}` },
+    headers: { cookie: `other=1; __Host-hermitbox-copy=bad; ${cookie}` },
   })
-  expect(readVisitor(request)).toBe(visitor)
+  expect(await readVisitor(request, secret)).toBe(visitor)
+
+  const wrongHost = new Request('https://y.example/', {
+    headers: { cookie },
+  })
+  expect(await readVisitor(wrongHost, secret)).toBeUndefined()
 })
 
-test('a cookie that is not one of ours names no visitor', () => {
-  const request = new Request('https://x.example/', {
-    headers: { cookie: 'hermitbox-copy=../../etc' },
-  })
-  expect(readVisitor(request)).toBeUndefined()
+test('a cookie that is not one of ours names no visitor', async () => {
+  for (const cookie of [
+    'hermitbox-copy=../../etc',
+    '__Host-hermitbox-copy=../../etc',
+    '__Host-hermitbox-copy=0123456789abcdef0123456789abcdef',
+  ]) {
+    const request = new Request('https://x.example/', {
+      headers: { cookie },
+    })
+    expect(await readVisitor(request, secret)).toBeUndefined()
+  }
 })
 
-test('the cookie stays on its host and out of scripts', () => {
-  const cookie = visitorCookie(newVisitor(), 86400)
+test('the cookie stays on its host and out of scripts', async () => {
+  const cookie = await visitorCookie(newVisitor(), 86400, 'x.example', secret)
+  expect(cookie.startsWith('__Host-hermitbox-copy=')).toBe(true)
+  expect(cookie).toContain('Path=/;')
   expect(cookie).toContain('HttpOnly')
   expect(cookie).toContain('Secure')
+  expect(cookie).toContain('SameSite=Lax')
   expect(cookie).not.toContain('Domain=')
 })
 
@@ -155,10 +173,35 @@ test('a pending bar frames the check page, which asks for the copy', () => {
   )
 })
 
-test('a moment cookie is read back, and nothing else is', () => {
-  const cookie = momentCookie('0123456789abcdef', 600).split(';')[0]
-  const request = (value: string) =>
-    new Request('https://x.example/', { headers: { cookie: value } })
-  expect(readMoment(request(cookie))).toBe('0123456789abcdef')
-  expect(readMoment(request('hermitbox-moment=../x'))).toBeUndefined()
+test('a moment cookie is read back only on its signed host', async () => {
+  const secret = 'test-cookie-secret'
+  const setHeader = await momentCookie(
+    '0123456789abcdef',
+    600,
+    'x.example',
+    secret,
+  )
+  expect(setHeader.startsWith('__Host-hermitbox-moment=')).toBe(true)
+  expect(setHeader).toContain('Path=/;')
+  expect(setHeader).toContain('HttpOnly')
+  expect(setHeader).toContain('Secure')
+  expect(setHeader).toContain('SameSite=Lax')
+  expect(setHeader).not.toContain('Domain=')
+  const cookie = setHeader.split(';')[0]
+  const request = (value: string, host = 'x.example') =>
+    new Request(`https://${host}/`, { headers: { cookie: value } })
+  expect(await readMoment(request(cookie), secret)).toBe('0123456789abcdef')
+  expect(await readMoment(request(cookie, 'y.example'), secret)).toBeUndefined()
+  expect(
+    await readMoment(request('__Host-hermitbox-moment=../x'), secret),
+  ).toBeUndefined()
+  expect(
+    await readMoment(
+      request('__Host-hermitbox-moment=0123456789abcdef'),
+      secret,
+    ),
+  ).toBeUndefined()
+  expect(
+    await momentCookie('0123456789abcdef', 0, 'x.example', secret),
+  ).toContain('__Host-hermitbox-moment=; Path=/; Max-Age=0;')
 })
