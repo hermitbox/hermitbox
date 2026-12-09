@@ -51,8 +51,8 @@
   .door { min-height: 100%; display: grid; place-content: center; }
   .door > *, #how > * { max-width: 62ch; margin: 0; }
   .door > .cli { max-width: 72ch; }
-  .one { color: var(--hi); font-size: 28px; line-height: 1.2; letter-spacing: -0.01em; font-weight: 400; }
-  .two { color: var(--dim); margin-top: 10px; font-size: 14px; }
+  .one { color: var(--hi); font-size: 44px; line-height: 1.05; letter-spacing: -0.01em; font-weight: 400; }
+  .two { color: var(--dim); margin-top: 10px; }
   .go { all: unset; cursor: pointer; margin-top: 28px; padding: 9px 22px; border: 1px solid var(--ok); color: var(--ok); font-size: 14px; justify-self: start; }
   .go:hover, .go:focus-visible { background: var(--ok); color: #000; }
   .go[hidden] { display: none; }
@@ -76,7 +76,7 @@
     /* The status line keeps the mark, the name and its buttons. */
     #s-fill { display: none; }
     .status > a:last-child { display: none; }
-    .one { font-size: 24px; }
+    .one { font-size: 34px; }
     .cli { grid-template-columns: 1fr; }
     .cli button { grid-row: auto; grid-column: 1; justify-self: end; }
     .bar button { padding: 3px 8px; }
@@ -112,7 +112,6 @@
       <code>hermitbox sandbox screenshot https://example.com > page.png</code>
       <button type="button" id="copy-cli">copy</button>
     </div>
-    <p class="is"><b>This is Hermitbox.</b> Install it on your own Linux machine and each of your AI agents gets a computer like this one. It sleeps between tasks, and you can copy it to try again.</p>
     <p class="small">a demo · <span id="limits">yours for 24 h after your last visit</span> · <a href="#how" id="how-link">how it works</a></p>
   </div>
   <section id="how" hidden>

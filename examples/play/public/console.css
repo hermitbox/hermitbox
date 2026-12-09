@@ -6,6 +6,30 @@
  *
  * Not for layout of anything but a console page.
  */
+@font-face {
+  font-family: "Redaction 50";
+  src: url("/fonts/Redaction50-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Redaction 50";
+  src: url("/fonts/Redaction50-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Schibsted Grotesk";
+  src: url("/fonts/SchibstedGrotesk-Variable.woff2") format("woff2");
+  font-weight: 400 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Departure Mono";
+  src: url("/fonts/DepartureMono-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
 :root {
   --bg: #0a0a0a;
   --fg: #d4d4d4;
@@ -17,9 +41,9 @@
   --warn: #e0b341;
   --err: #ff5a47;
   --accent: #ff5a47;
-  --mono:
-    ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Mono", Menlo, Consolas,
-    "DejaVu Sans Mono", "Liberation Mono", monospace;
+  --mono: "Departure Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --sans: "Schibsted Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --display: "Redaction 50", Georgia, serif;
   color-scheme: dark;
 }
 *,
@@ -108,4 +132,26 @@ a:hover {
   .status .wide {
     display: none;
   }
+}
+
+/* The page's own words: its heading in Redaction, its sentences in Schibsted Grotesk.
+ * Commands, logs and the status line stay in Departure Mono. */
+.one {
+  font-family: var(--display);
+  font-weight: 400;
+  letter-spacing: -0.01em;
+}
+.two,
+.or,
+.is,
+.small {
+  font-family: var(--sans);
+  font-size: 16px;
+  line-height: 1.55;
+}
+.is b {
+  font-weight: 650;
+}
+.small {
+  font-size: 13px;
 }
