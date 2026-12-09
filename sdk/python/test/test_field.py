@@ -231,6 +231,21 @@ class Field(unittest.IsolatedAsyncioTestCase):
             clone=next(c for c in starts if 'clone' in c['command']);self.assertTrue(any(arg.startswith('--separate-git-dir=/tmp/.hermitbox-git-') for arg in clone['command']))
             push=next(c for c in starts if 'push' in c['command']);self.assertTrue(any('insteadOf=https://example.com/' in arg for arg in push['command']));self.assertNotIn('fixture-only',str(push['command']))
         await self.both(exercise)
+    async def test_authenticated_push_never_trusts_the_sandbox_origin(self):
+        async def exercise(client,peer):
+            box=await take(client.sandbox('box'));before=len(peer.calls)
+            with self.assertRaises(HermitboxError) as refused:await take(box.git.push(token='fixture-only'))
+            self.assertEqual(refused.exception.code,'untrusted_git_remote')
+            self.assertFalse([c for c in peer.calls[before:] if c[0]=='/_hermitbox/processes'])
+            await take(box.git.push(token='fixture-only',remote_url='https://git.example.com/team/app.git'))
+            starts=[c[2] for c in peer.calls[before:] if c[0]=='/_hermitbox/processes' and c[1]=='POST']
+            self.assertFalse(any('get-url' in c['command'] for c in starts));self.assertTrue(any('--name-only' in c['command'] for c in starts))
+            push=next(c for c in starts if 'push' in c['command']);self.assertEqual(push['command'][-4:],['push','--','https://git.example.com/team/app.git','HEAD']);self.assertEqual(push['env']['HERMITBOX_GIT_HOST'],'git.example.com')
+        await self.both(exercise)
+    def test_transport_settings_are_unsafe(self):
+        from hermitbox.git import unsafe_repo_config_key
+        for key in ['url.https://evil.example/.insteadof','http.sslverify','remote.origin.pushurl','include.path','core.sshCommand']:self.assertTrue(unsafe_repo_config_key(key))
+        for key in ['user.name','remote.origin.url','core.bare']:self.assertFalse(unsafe_repo_config_key(key))
 
 class GitTraceSecurity(unittest.TestCase):
     def test_trace_settings_cannot_persist_a_token_in_both_modes(self):
@@ -253,7 +268,7 @@ class GitTraceSecurity(unittest.TestCase):
                 subprocess.run(['git','init',str(Path(root)/'repo')],capture_output=True,check=True)
                 subprocess.run(['git','-C',str(Path(root)/'repo'),'remote','add','origin','https://127.0.0.1:'+str(port)+'/fixture.git'],capture_output=True,check=True)
                 with self.assertRaises(HermitboxError):
-                    result=git.push(token='one-call-fixture-token')
+                    result=git.push(token='one-call-fixture-token',remote_url='https://127.0.0.1:'+str(port)+'/fixture.git')
                     if asynchronous:asyncio.run(result)
                 self.assertFalse(trace.exists())
 

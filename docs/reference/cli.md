@@ -349,13 +349,14 @@ hermitbox sandbox git <sandbox-id> branch [<branch>]
 hermitbox sandbox git <sandbox-id> checkout <branch> [--create]
 hermitbox sandbox git <sandbox-id> add <path...>
 hermitbox sandbox git <sandbox-id> commit <message> [--author <author>]
-hermitbox sandbox git <sandbox-id> push [--token-env <name>]
+hermitbox sandbox git <sandbox-id> push [--token-env <name> --remote-url <url>]
 hermitbox sandbox git <sandbox-id> log [--limit <count>]
 ```
 
 | Option | What it does |
 | --- | --- |
 | `--token-env <name>` | Read the Git token from this environment variable on your machine |
+| `--remote-url <url>` | Push to this HTTPS URL; a push with a token needs it, since the sandbox's own `origin` is never trusted with the token |
 | `--author <author>` | The commit's author, in `Name <email>` form |
 | `--create` | Create the branch before checking it out |
 | `--staged` | Show staged changes only |

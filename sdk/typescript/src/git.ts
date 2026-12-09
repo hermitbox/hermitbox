@@ -10,8 +10,35 @@ import { HermitboxError } from './transport.ts'
 type GitOptions = { timeout?: RunOptions['timeout'] }
 type Execute = (command: string[], options?: RunOptions) => Promise<RunResult>
 export type GitResult<T> = { value: T; raw: RunResult }
+/** Repository settings that can send an authenticated request somewhere other than the remote
+ * the caller named, or change how it is sent. A token is refused while one is set. */
+export function unsafeRepoConfigKey(key: string) {
+  const lower = key.toLowerCase()
+  if (
+    [
+      'http.',
+      'url.',
+      'credential.',
+      'protocol.',
+      'include.',
+      'includeif.',
+    ].some((prefix) => lower.startsWith(prefix)) ||
+    lower === 'core.gitproxy' ||
+    lower === 'core.sshcommand'
+  )
+    return true
+  return (
+    lower.startsWith('remote.') &&
+    ['.proxy', '.pushurl', '.receivepack', '.uploadpack'].some((suffix) =>
+      lower.endsWith(suffix),
+    )
+  )
+}
 export class Git {
   #path = 'repo'
+  /** The URL this handle cloned. A token is only ever sent to it or to a URL the caller names,
+   * never to the sandbox's own `origin`, which code in the sandbox can change. */
+  #trustedOrigin?: string
   constructor(
     private execute: Execute,
     private spawn?: GitSpawn,
@@ -38,14 +65,14 @@ export class Git {
     if (token) {
       if (/[\r\n\0]/.test(token))
         throw new TypeError('Git token must be a single line')
-      const remote =
-        options.credentialUrl ??
-        (
-          await this.call(['remote', 'get-url', 'origin'], {
-            timeout: options.timeout,
-          })
-        ).stdout.trim()
-      const url = new URL(remote)
+      if (!options.credentialUrl)
+        throw new HermitboxError(
+          0,
+          'untrusted_git_remote',
+          'Authenticated Git operations require an explicit caller-approved remote URL',
+        )
+      if (!options.root) await this.verifyTransportConfig(options.timeout)
+      const url = new URL(options.credentialUrl)
       if (
         url.protocol !== 'https:' ||
         url.username ||
@@ -171,6 +198,21 @@ export class Git {
       await bridge?.close()
     }
   }
+  private async verifyTransportConfig(timeout: GitOptions['timeout']) {
+    const raw = await this.call(
+      ['config', '--local', '--includes', '--list', '--name-only'],
+      { timeout },
+    )
+    for (const line of raw.stdout.split('\n')) {
+      const key = line.trim()
+      if (unsafeRepoConfigKey(key))
+        throw new HermitboxError(
+          0,
+          'unsafe_git_config',
+          `Refusing authenticated Git operation with repository transport setting: ${key}`,
+        )
+    }
+  }
   async clone(
     url: string,
     options: GitOptions & {
@@ -218,6 +260,7 @@ export class Git {
       },
     )
     this.#path = path
+    this.#trustedOrigin = url
     return { value: { path }, raw }
   }
   async status(
@@ -292,8 +335,27 @@ export class Git {
     })
     return { value: { hash: head.stdout.trim() }, raw }
   }
-  async push(options: GitOptions & { token?: string } = {}) {
-    const raw = await this.call(['push'], options)
+  /** With a token, pushes HEAD to `remoteUrl` or to the URL this handle cloned; the sandbox's
+   * own `origin` is never trusted to choose where the token goes. */
+  async push(
+    options: GitOptions & { token?: string; remoteUrl?: string } = {},
+  ) {
+    const target =
+      options.remoteUrl ??
+      (options.token
+        ? (this.#trustedOrigin ??
+          (() => {
+            throw new HermitboxError(
+              0,
+              'untrusted_git_remote',
+              'Authenticated push requires remoteUrl or a repository cloned by this handle',
+            )
+          })())
+        : undefined)
+    const raw = await this.call(
+      target ? ['push', '--', target, 'HEAD'] : ['push'],
+      { token: options.token, timeout: options.timeout, credentialUrl: target },
+    )
     return { value: { pushed: true }, raw }
   }
   async pull(options: GitOptions = {}) {

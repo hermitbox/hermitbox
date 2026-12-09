@@ -12,7 +12,7 @@ once and start many sandboxes in that state, or to try a change on a copy.
 import { Hermitbox } from 'hermitbox'
 
 const hb = new Hermitbox()
-const box = await hb.sandbox()
+const box = await hb.sandbox('<sandbox-id>') // one with your app in it
 
 await box.run('npm install')
 const snapshot = await box.snapshot()
@@ -25,7 +25,7 @@ await copy.run('npm test')
 from hermitbox import Hermitbox
 
 hb = Hermitbox()
-box = hb.sandbox()
+box = hb.sandbox('<sandbox-id>')  # one with your app in it
 
 box.run('npm install')
 snapshot = box.snapshot()
@@ -38,7 +38,7 @@ copy.run('npm test')
 use hermitbox::Hermitbox;
 
 let hb = Hermitbox::new()?;
-let sandbox = hb.sandbox().await?;
+let sandbox = hb.get_sandbox("<sandbox-id>").await?; // one with your app in it
 
 sandbox.run("npm install").await?;
 let snapshot = sandbox.snapshot().await?;
@@ -68,7 +68,7 @@ import { Hermitbox } from 'hermitbox'
 const hb = new Hermitbox()
 const box = await hb.sandbox()
 
-await box.write('/app/config.json', '{"ready": true}')
+await box.write('config.json', '{"ready": true}')
 const snapshot = await box.snapshot()
 console.log(snapshot.id)
 ```
@@ -79,7 +79,7 @@ from hermitbox import Hermitbox
 hb = Hermitbox()
 box = hb.sandbox()
 
-box.write('/app/config.json', '{"ready": true}')
+box.write('config.json', '{"ready": true}')
 snapshot = box.snapshot()
 print(snapshot.id)
 ```
@@ -90,7 +90,7 @@ use hermitbox::Hermitbox;
 let hb = Hermitbox::new()?;
 let sandbox = hb.sandbox().await?;
 
-sandbox.write("/app/config.json", "{\"ready\": true}").await?;
+sandbox.write("config.json", "{\"ready\": true}").await?;
 let snapshot = sandbox.snapshot().await?;
 println!("{}", snapshot.id());
 ```

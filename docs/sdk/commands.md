@@ -13,7 +13,7 @@ terminal gives you a real TTY.
 import { Hermitbox } from 'hermitbox'
 
 const hb = new Hermitbox()
-const box = await hb.sandbox()
+const box = await hb.sandbox('<sandbox-id>') // one with your app in it
 
 const result = await box.run('npm test')
 console.log(result.code, result.stdout)
@@ -23,7 +23,7 @@ console.log(result.code, result.stdout)
 from hermitbox import Hermitbox
 
 hb = Hermitbox()
-box = hb.sandbox()
+box = hb.sandbox('<sandbox-id>')  # one with your app in it
 
 result = box.run('npm test')
 print(result.code, result.stdout)
@@ -33,7 +33,7 @@ print(result.code, result.stdout)
 use hermitbox::Hermitbox;
 
 let hb = Hermitbox::new()?;
-let sandbox = hb.sandbox().await?;
+let sandbox = hb.get_sandbox("<sandbox-id>").await?; // one with your app in it
 
 let result = sandbox.run("npm test").await?;
 println!("{:?} {}", result.code, result.stdout);
@@ -67,7 +67,7 @@ its exit code. A string runs with `sh -c`; an array runs that program directly.
 import { Hermitbox } from 'hermitbox'
 
 const hb = new Hermitbox()
-const box = await hb.sandbox()
+const box = await hb.sandbox('<sandbox-id>') // one with your app in it
 
 const result = await box.run(['node', '--version'], {
   cwd: 'app',
@@ -81,7 +81,7 @@ if (result.code !== 0) console.error(result.stderr)
 from hermitbox import Hermitbox
 
 hb = Hermitbox()
-box = hb.sandbox()
+box = hb.sandbox('<sandbox-id>')  # one with your app in it
 
 result = box.run(
     ['node', '--version'],
@@ -97,7 +97,7 @@ if result.code != 0:
 use hermitbox::{Hermitbox, RunOptions};
 
 let hb = Hermitbox::new()?;
-let sandbox = hb.sandbox().await?;
+let sandbox = hb.get_sandbox("<sandbox-id>").await?; // one with your app in it
 
 let result = sandbox
     .run_with(
@@ -146,7 +146,7 @@ them, then the same result `run` returns. It takes the same options as `run`.
 import { Hermitbox } from 'hermitbox'
 
 const hb = new Hermitbox()
-const box = await hb.sandbox()
+const box = await hb.sandbox('<sandbox-id>') // one with your app in it
 
 const build = box.stream('npm run build')
 for await (const line of build.lines()) console.log(line)
@@ -157,7 +157,7 @@ const result = await build.result()
 from hermitbox import Hermitbox
 
 hb = Hermitbox()
-box = hb.sandbox()
+box = hb.sandbox('<sandbox-id>')  # one with your app in it
 
 build = box.stream('npm run build')
 for line in build.lines():
@@ -170,7 +170,7 @@ use hermitbox::Hermitbox;
 use futures_util::StreamExt; // futures-util in your Cargo.toml
 
 let hb = Hermitbox::new()?;
-let sandbox = hb.sandbox().await?;
+let sandbox = hb.get_sandbox("<sandbox-id>").await?; // one with your app in it
 
 let mut build = sandbox.stream("npm run build");
 let mut lines = build.lines()?;
@@ -199,7 +199,7 @@ Use it for servers, watchers and anything you check on later.
 import { Hermitbox } from 'hermitbox'
 
 const hb = new Hermitbox()
-const box = await hb.sandbox()
+const box = await hb.sandbox('<sandbox-id>') // one with your app in it
 
 const server = await box.spawn('npm run dev', {
   env: { PORT: '3000' },
@@ -211,7 +211,7 @@ console.log(server.id, server.pid)
 from hermitbox import Hermitbox
 
 hb = Hermitbox()
-box = hb.sandbox()
+box = hb.sandbox('<sandbox-id>')  # one with your app in it
 
 server = box.spawn('npm run dev', env={'PORT': '3000'})
 print(server.id, server.pid)
@@ -221,7 +221,7 @@ print(server.id, server.pid)
 use hermitbox::{Hermitbox, StartOptions};
 
 let hb = Hermitbox::new()?;
-let sandbox = hb.sandbox().await?;
+let sandbox = hb.get_sandbox("<sandbox-id>").await?; // one with your app in it
 
 let server = sandbox
     .spawn_with(
@@ -256,7 +256,7 @@ once it exits, with its result.
 import { Hermitbox } from 'hermitbox'
 
 const hb = new Hermitbox()
-const box = await hb.sandbox()
+const box = await hb.sandbox('<sandbox-id>') // one with your app in it
 
 const server = await box.spawn('npm run dev')
 await server.waitForPort(3000, {
@@ -270,7 +270,7 @@ await server.waitForPort(3000, {
 from hermitbox import Hermitbox
 
 hb = Hermitbox()
-box = hb.sandbox()
+box = hb.sandbox('<sandbox-id>')  # one with your app in it
 
 server = box.spawn('npm run dev')
 server.wait_for_port(
@@ -285,7 +285,7 @@ server.wait_for_port(
 use hermitbox::{Hermitbox, PortWaitMode, PortWaitOptions};
 
 let hb = Hermitbox::new()?;
-let sandbox = hb.sandbox().await?;
+let sandbox = hb.get_sandbox("<sandbox-id>").await?; // one with your app in it
 
 let server = sandbox.spawn("npm run dev").await?;
 server
@@ -367,7 +367,7 @@ as `stream()`.
 import { Hermitbox } from 'hermitbox'
 
 const hb = new Hermitbox()
-const box = await hb.sandbox()
+const box = await hb.sandbox('<sandbox-id>') // one with your app in it
 
 const tests = await box.spawn('npm test -- --watch')
 for await (const line of tests.lines()) {
@@ -379,7 +379,7 @@ for await (const line of tests.lines()) {
 from hermitbox import Hermitbox
 
 hb = Hermitbox()
-box = hb.sandbox()
+box = hb.sandbox('<sandbox-id>')  # one with your app in it
 
 tests = box.spawn('npm test -- --watch')
 for line in tests.lines():
@@ -392,7 +392,7 @@ use hermitbox::Hermitbox;
 use futures_util::StreamExt;
 
 let hb = Hermitbox::new()?;
-let sandbox = hb.sandbox().await?;
+let sandbox = hb.get_sandbox("<sandbox-id>").await?; // one with your app in it
 
 let tests = sandbox.spawn("npm test -- --watch").await?;
 let mut lines = tests.lines().await?;
@@ -416,7 +416,7 @@ A late reader gets the last 1 MiB of output first, then what comes next.
 import { Hermitbox } from 'hermitbox'
 
 const hb = new Hermitbox()
-const box = await hb.sandbox()
+const box = await hb.sandbox('<sandbox-id>') // one with your app in it
 
 const job = await box.spawn('make all')
 const { code } = await job.wait()
@@ -426,7 +426,7 @@ const { code } = await job.wait()
 from hermitbox import Hermitbox
 
 hb = Hermitbox()
-box = hb.sandbox()
+box = hb.sandbox('<sandbox-id>')  # one with your app in it
 
 job = box.spawn('make all')
 code = job.wait().code
@@ -436,7 +436,7 @@ code = job.wait().code
 use hermitbox::Hermitbox;
 
 let hb = Hermitbox::new()?;
-let sandbox = hb.sandbox().await?;
+let sandbox = hb.get_sandbox("<sandbox-id>").await?; // one with your app in it
 
 let job = sandbox.spawn("make all").await?;
 let code = job.wait().await?.code;
@@ -452,7 +452,7 @@ with `pty: true`.
 import { Hermitbox } from 'hermitbox'
 
 const hb = new Hermitbox()
-const box = await hb.sandbox()
+const box = await hb.sandbox('<sandbox-id>') // one with your app in it
 
 const server = await box.spawn('npm run dev')
 await server.signal('TERM')
@@ -462,7 +462,7 @@ await server.signal('TERM')
 from hermitbox import Hermitbox
 
 hb = Hermitbox()
-box = hb.sandbox()
+box = hb.sandbox('<sandbox-id>')  # one with your app in it
 
 server = box.spawn('npm run dev')
 server.signal('TERM')
@@ -472,7 +472,7 @@ server.signal('TERM')
 use hermitbox::Hermitbox;
 
 let hb = Hermitbox::new()?;
-let sandbox = hb.sandbox().await?;
+let sandbox = hb.get_sandbox("<sandbox-id>").await?; // one with your app in it
 
 let server = sandbox.spawn("npm run dev").await?;
 server.signal("TERM").await?;
@@ -558,7 +558,7 @@ as `run`, with stdout and stderr kept apart. `shell.close()` ends it.
 import { Hermitbox } from 'hermitbox'
 
 const hb = new Hermitbox()
-const box = await hb.sandbox()
+const box = await hb.sandbox('<sandbox-id>') // one with your app in it
 
 const shell = await box.shell({ cwd: 'app' })
 await shell.run('export STAGE=test && cd api')
@@ -570,7 +570,7 @@ await shell.close()
 from hermitbox import Hermitbox
 
 hb = Hermitbox()
-box = hb.sandbox()
+box = hb.sandbox('<sandbox-id>')  # one with your app in it
 
 shell = box.shell(cwd='app')
 shell.run('export STAGE=test && cd api')
@@ -582,7 +582,7 @@ shell.close()
 use hermitbox::{Hermitbox, ShellOptions};
 
 let hb = Hermitbox::new()?;
-let sandbox = hb.sandbox().await?;
+let sandbox = hb.get_sandbox("<sandbox-id>").await?; // one with your app in it
 
 let shell = sandbox.shell(ShellOptions::new().cwd("app")).await?;
 shell.run("export STAGE=test && cd api").await?;
