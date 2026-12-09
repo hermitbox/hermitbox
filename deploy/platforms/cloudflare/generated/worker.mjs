@@ -3496,7 +3496,6 @@ var SLEEP_MARKERS = {
 };
 var QUIESCE_POLL_MS = 100;
 var QUIESCE_AFTER_KILL_MS = 2 * SDK_DEFAULTS.secondMs;
-var QUIESCED_HOLD_SECONDS = 600;
 var SUPERVISE_SH = [
   'requested="$1"; quiesced="$2"; childfile="$3"; shift 3',
   "set +e",
@@ -3505,7 +3504,7 @@ var SUPERVISE_SH = [
   `trap 'kill -TERM "$child" 2>/dev/null' TERM`,
   `trap 'kill -INT "$child" 2>/dev/null' INT`,
   'while :; do wait "$child"; code=$?; kill -0 "$child" 2>/dev/null || break; done',
-  `if [ -e "$requested" ]; then : > "$quiesced"; sleep ${QUIESCED_HOLD_SECONDS}; fi`,
+  'if [ -e "$requested" ]; then : > "$quiesced"; while :; do sleep 3600; done; fi',
   'exit "$code"'
 ].join("; ");
 function buildBootEntrypoint(entrypoint, options) {
@@ -3765,14 +3764,25 @@ async function saveSleepArchive(container, env, sandboxId, sleep) {
     );
   }
   if (!held) console.error("Saving /data of a container booted unsupervised");
-  const record = await captureSnapshotArchive(
-    container,
-    env,
-    sandboxId,
-    await sleep.shimPresent(),
-    sleep.gateway
-  );
-  return record.id;
+  try {
+    const record = await captureSnapshotArchive(
+      container,
+      env,
+      sandboxId,
+      await sleep.shimPresent(),
+      sleep.gateway
+    );
+    return record.id;
+  } catch (error) {
+    if (error instanceof ContainerBackendError) throw error;
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new ContainerBackendError(
+      "backend_failed",
+      `Saving /data to R2 failed (${reason}); the workload is stopped and the container keeps /data until a sleep succeeds or the sandbox is deleted`,
+      void 0,
+      "Sleep the sandbox again to retry, or delete it."
+    );
+  }
 }
 __name(saveSleepArchive, "saveSleepArchive");
 async function deleteSnapshotArchive(container, env, snapshotId, gateway) {

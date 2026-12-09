@@ -160,8 +160,10 @@ function createContainerHarness(
 ) {
   const db = new Database(':memory:')
   const r2 = new Map<string, Uint8Array<ArrayBuffer>>()
+  const r2Control = { failPuts: false }
   const snapshotsBucket = {
     put: async (key: string, value: Uint8Array | ArrayBuffer | string) => {
+      if (r2Control.failPuts) throw new Error('R2 is unavailable')
       r2.set(
         key,
         typeof value === 'string'
@@ -378,6 +380,7 @@ function createContainerHarness(
     portFetches,
     execCommands,
     r2,
+    r2Control,
     isRunning: () => running,
     simulateCrash: async () => {
       running = false
@@ -935,6 +938,29 @@ describe('HermitboxContainer Durable Object hardening', () => {
         command.includes('hermitbox-restore-tar'),
       ),
     ).toBe(true)
+    expect(h.r2.size).toBe(0)
+  })
+
+  test('a sleep whose R2 save fails keeps the container and /data for a retry', async () => {
+    const h = createContainerHarness('sbx-sleep-r2-down', {
+      envOverrides: { HERMITBOX_SCHEDULING_POLICY: 'durable_object' },
+    })
+    await h.instance.startWithGeneration(h.id, 1, sleepyConfig)
+
+    h.r2Control.failPuts = true
+    await expect(h.instance.sleepInstance(1)).rejects.toMatchObject({
+      code: 'backend_failed',
+    })
+    expect(h.isRunning()).toBe(true)
+    expect((await h.instance.readRecord())?.state).toBe('running')
+    expect(h.r2.size).toBe(0)
+
+    h.r2Control.failPuts = false
+    await h.instance.sleepInstance(1)
+    expect(h.isRunning()).toBe(false)
+    expect((await h.instance.readRecord())?.state).toBe('sleeping')
+    expect(h.r2.size).toBe(1)
+    expect((await h.instance.wakeInstance(1)).state).toBe('running')
     expect(h.r2.size).toBe(0)
   })
 
