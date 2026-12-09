@@ -95,6 +95,8 @@ Every page of the Hermitbox documentation, grouped as in the sidebar. New here? 
 - [Rivet agent harness](integrations/rivet-harness.md): Hermitbox as a Rivet runner's sandbox
   provider.
 - [agentOS](integrations/agentos.md): how the `wasm` tier runs agentOS.
+- [Sandbox Router](https://github.com/hermitbox/sandbox-router): our fork with a `hermitbox`
+  provider, so the router puts sandboxes on your own machines first.
 
 ## Hosting
 
