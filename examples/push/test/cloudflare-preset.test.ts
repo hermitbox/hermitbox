@@ -37,7 +37,7 @@ import {
   sandboxFetch,
 } from '../src/backend.ts'
 import { inferPushed } from '../src/infer.ts'
-import { DEFAULT_LIMITS } from '../src/limits.ts'
+import { DEFAULT_LIMITS, readLimits } from '../src/limits.ts'
 import { previewUrl, readPreviewHost } from '../src/names.ts'
 import {
   allowedHosts,
@@ -836,11 +836,17 @@ describe('custom-domain wildcard previews and .workers.dev refusal', () => {
     expect(parsed.name).toBe('hermitbox-push-cf')
     expect(parsed.workers_dev).toBe(false)
     expect(parsed.routes).toEqual([
-      { pattern: 'push.example.com', custom_domain: true },
-      { pattern: '*.push.example.com/*', zone_name: 'example.com' },
+      { pattern: 'push.hermitbox.dev', custom_domain: true },
+      { pattern: '*.push.hermitbox.dev/*', zone_name: 'hermitbox.dev' },
     ])
-    expect(parsed.vars.PUSH_HOST).toBe('push.example.com')
+    expect(parsed.vars.PUSH_HOST).toBe('push.hermitbox.dev')
     expect(parsed.vars.HERMITBOX_SCHEDULING_POLICY).toBe('durable_object')
+    // Durable Object-managed containers take no max_instances, so the limits
+    // that bound how many run at once are set in the file, not left to defaults.
+    const limits = readLimits(parsed.vars)
+    expect(limits.live).toBe(Number(parsed.vars.PUSH_LIVE))
+    expect(limits.copies).toBe(Number(parsed.vars.PUSH_COPIES))
+    expect(limits.maxAgeS).toBe(Number(parsed.vars.PUSH_MAX_AGE_S))
 
     expect(previewUrl('https:', 'push.example.com', 'my-app', 2)).toBe(
       'https://my-app-v2.push.example.com',
