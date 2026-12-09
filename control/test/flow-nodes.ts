@@ -61,6 +61,11 @@ export class Nodes {
     this.#store = store
   }
 
+  /** The host port the next sandbox's first port gets, for a test that listens there itself. */
+  nextPort(port: number): void {
+    this.#port = port
+  }
+
   /** `run` before the next call `match` finds is answered: what it returns, if anything, is the answer. */
   once(match: RegExp, run: (answer: () => unknown) => Promise<unknown>): void {
     this.#hooks.push({ match, run })
