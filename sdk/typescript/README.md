@@ -107,15 +107,15 @@ TypeScript, Python and Rust:
 
 Templates and webhooks have guides of their own ([templates](../../docs/guides/templates-from-code.md), [webhooks](../../docs/guides/webhooks.md)). Their methods:
 
-| Method | Behavior |
-| --- | --- |
-| `hb.template(options)` | Build copy/run/ready on a node and publish a snapshot version. |
-| `template.rebuild()` | Build a new immutable version from the same local context. |
-| `hb.templates()` | List project template versions. |
-| `hb.webhook(options)` | Register lifecycle delivery and show its secret once. |
-| `hb.webhooks()` | List registrations without secrets. |
-| `webhook.delete()` | Delete this registration. |
-| `webhook.deadletters()` | Inspect exhausted deliveries. |
+| Method                  | Behavior                                                       |
+| ----------------------- | -------------------------------------------------------------- |
+| `hb.template(options)`  | Build copy/run/ready on a node and publish a snapshot version. |
+| `template.rebuild()`    | Build a new immutable version from the same local context.     |
+| `hb.templates()`        | List project template versions.                                |
+| `hb.webhook(options)`   | Register lifecycle delivery and show its secret once.          |
+| `hb.webhooks()`         | List registrations without secrets.                            |
+| `webhook.delete()`      | Delete this registration.                                      |
+| `webhook.deadletters()` | Inspect exhausted deliveries.                                  |
 
 `Sandbox` exposes `id`, `state`, `isolation`, `networkMode`, `units` and `files`. Result and option types are
 exported with `Hermitbox`, `Sandbox`, `Snapshot`, `Process`, `Terminal`, `Files` and `HermitboxError`.
