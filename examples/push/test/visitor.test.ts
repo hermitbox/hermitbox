@@ -140,12 +140,22 @@ test('copies quiet for the idle time stop; the alarm waits for the next', () => 
 
 test('the bar says whose copy it is and why a preview is shared', () => {
   expect(
-    barText({ kind: 'own', others: 41, hours: 24, moment: false }),
+    barText({
+      kind: 'own',
+      others: 41,
+      ends: '24 h after your last visit',
+      moment: false,
+    }),
   ).toContain('41 other people have their own')
   expect(barText({ kind: 'shared', reason: 'full', cap: 8 })).toContain(
     'All 8 private copies are in use',
   )
-  const html = barHtml({ kind: 'own', others: 0, hours: 24, moment: true })
+  const html = barHtml({
+    kind: 'own',
+    others: 0,
+    ends: '24 h after your last visit',
+    moment: true,
+  })
   expect(html).toContain('action="/.hermitbox/moment"')
   expect(html).toContain('action="/.hermitbox/start-over"')
   expect(barHtml({ kind: 'shared', reason: 'none', cap: 2 })).not.toContain(

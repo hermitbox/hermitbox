@@ -10,13 +10,13 @@
  * previews (`worker.ts`).
  */
 import { StatusCodes } from 'http-status-codes'
-import { HOUR_S, MINUTE_S, SECOND_MS } from '../../../control/src/durations.ts'
+import { MINUTE_S, SECOND_MS } from '../../../control/src/durations.ts'
 import { sandboxFetch } from './backend.ts'
 import { readBody } from './body.ts'
 import { refill } from './copies.ts'
 import type { Env } from './env.ts'
 import { inferPushed, type Plan } from './infer.ts'
-import type { Limits } from './limits.ts'
+import { deletedAfter, type Limits } from './limits.ts'
 import { previewUrl } from './names.ts'
 import {
   concat,
@@ -381,7 +381,6 @@ async function pushed(
           ),
         )
     }
-    const hours = Math.round(push.limits.keepS / HOUR_S)
     say('')
     say(
       `preview  ${previewUrl(push.protocol, push.base, push.name, n)}   ready in ${seconds(total)}`,
@@ -392,7 +391,7 @@ async function pushed(
         ? 'Everyone who opens it gets their own copy, data included.'
         : 'It stops after a few minutes without a visit and starts again on the next one.',
     )
-    say(`It ends ${hours} h after the last visit.`)
+    say(`It ends ${deletedAfter(push.limits, 'the last visit')}.`)
     say('')
     return answer.frames
   } finally {

@@ -23,9 +23,9 @@ visitors stops after five minutes, which frees its memory and keeps its files, a
 the next request when the host has room for it.
 
 [Try it first](https://push.hermitbox.dev): the page gives you a remote name and the push line.
-The first push to a name prints a link to open once, so Hermitbox knows a person is pushing. A demo preview
-ends a day after its last visit, a remote keeps its last three versions, and a remote ends a week
-after its first push however much it is used. The one you build below has the limits you give it.
+The first push to a name prints a link to open once, so Hermitbox knows a person is pushing. On the demo, a
+remote keeps its last three versions, and the remote, its previews and every copy are deleted an
+hour after its first push, however much they are used. The one you build below has the limits you give it.
 
 ```console
 $ git push https://push.hermitbox.dev/quiet-otter-4821 main
@@ -52,7 +52,8 @@ each page says so, with two buttons:
 - **Start over** throws your copy away; the next page is a fresh one.
 
 A copy stops after five minutes without a request, which frees its memory and keeps its files, and
-starts again on your next visit. It is deleted a day after your last one. The remote keeps a few
+starts again on your next visit. It is deleted with its remote: by default a day after your last
+visit, and on the demo an hour after the remote's first push. The remote keeps a few
 copies forked and stopped ahead of visitors, so a new visitor waits for a start, not a fork. When
 every copy the host allows is running, a visitor gets the version's shared preview and a sentence
 saying so.

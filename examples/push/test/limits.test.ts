@@ -4,6 +4,7 @@
 import { expect, test } from 'bun:test'
 import {
   DEFAULT_LIMITS,
+  deletedAfter,
   type Hold,
   MAX_AGE_S,
   MAX_KEEP_S,
@@ -40,6 +41,14 @@ test('no variable raises the lifetimes past their ceilings', () => {
   expect(limits.keepS).toBe(MAX_KEEP_S)
   expect(limits.maxAgeS).toBe(MAX_AGE_S)
   expect(readLimits({ [VARS.keepS]: '60' }).keepS).toBe(60)
+})
+
+test('the end is told from the first push when the maximum age comes first', () => {
+  expect(deletedAfter(DEFAULT_LIMITS, 'your last visit')).toBe(
+    '24 h after your last visit',
+  )
+  const hour = readLimits({ PUSH_KEEP_S: '3600', PUSH_MAX_AGE_S: '3600' })
+  expect(deletedAfter(hour, 'your last visit')).toBe('1 h after the first push')
 })
 
 test('a place stays taken from its start until Hermitbox lists it', () => {
