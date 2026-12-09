@@ -123,6 +123,10 @@ const sidebar = [
         label: 'Get your own browser',
         link: '/showcases/get-your-own-browser/',
       },
+      {
+        label: 'Rewind and fork a Linux machine',
+        link: '/showcases/rewind-and-fork-a-linux-machine/',
+      },
     ],
   },
   {

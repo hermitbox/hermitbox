@@ -73,6 +73,8 @@ Every page of the Hermitbox documentation, grouped as in the sidebar. New here? 
   Hermitbox sandbox behind it that sleeps between calls.
 - [Get your own browser on Cloudflare](showcases/get-your-own-browser.md): a web browser per
   visitor, loading pages in an engine that runs in Workers and keeping their screenshots.
+- [Rewind and fork a Linux machine](showcases/rewind-and-fork-a-linux-machine.md): a Linux machine
+  in the browser to snapshot, rewind, fork beside itself and put to sleep until the next key.
 
 ## Integrations
 

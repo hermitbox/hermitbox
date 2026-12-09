@@ -24,6 +24,8 @@
       "examples/box/**",
       "!examples/box/.wrangler",
       "!examples/box/public/console.css",
+      "examples/linux/**",
+      "!examples/linux/.wrangler",
       "examples/mcp/**",
       "!examples/mcp/.wrangler",
       "!examples/mcp/public/console.css",
