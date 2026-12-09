@@ -7,7 +7,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DAY_S, SECOND_MS } from '../../../control/src/durations.ts'
-import { agoText, splitVerb, took } from '../public/words.js'
+import { agoText, commandLine, splitVerb, took } from '../public/words.js'
 import { endsAt, makeRequest } from '../src/computer.ts'
 import { readPageFrame, toAgent } from '../src/frames.ts'
 import {
@@ -18,6 +18,7 @@ import {
   PROFILE,
   quoted,
   serveFile,
+  stopLine,
 } from '../src/inside.ts'
 import {
   admit,
@@ -33,7 +34,7 @@ import {
 } from '../src/limits.ts'
 import type { Namespace } from '../src/runtime.ts'
 import { HIGHEST_PORT, readPort, readServe } from '../src/serve.ts'
-import { computerId, cookie, sameOrigin } from '../src/worker.ts'
+import { computerId, cookie, fromPage, sameOrigin } from '../src/worker.ts'
 
 const limits = { ...DEFAULT_LIMITS, awake: 2, kept: 3, startsPerWindow: 2 }
 const NOW = 1_000_000_000
@@ -196,6 +197,37 @@ describe('inside the computer', () => {
     expect(run.stdout.toString().trim()).toBe(folder)
   })
 
+  test('a served command keeps each argument whole, and one argument is a shell line', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'box-'))
+    const file = join(dir, 'serve')
+    const run = (args: string[]) => {
+      writeFileSync(file, serveFile(dir, commandLine(args)))
+      return Bun.spawnSync(['sh', file]).stdout.toString()
+    }
+    expect(run(['printf', '[%s]', '--directory', "my 'site'", '$HOME'])).toBe(
+      "[--directory][my 'site'][$HOME]",
+    )
+    expect(run(['echo one && echo two'])).toBe('one\ntwo\n')
+  })
+
+  test("stopping a server stops its whole process group in the image's sh", () => {
+    const dir = mkdtempSync(join(tmpdir(), 'box-'))
+    const line = stopLine(8000).replaceAll('/tmp/.box/', `${dir}/`)
+    const started = Bun.spawnSync([
+      'sh',
+      '-c',
+      `setsid sh -c 'echo $$ > "$1"; sleep 300 & exec sleep 301' sh ${quoted(`${dir}/8000.pid`)} >/dev/null 2>&1 & sleep 0.5; cat ${quoted(`${dir}/8000.pid`)}`,
+    ])
+    const group = started.stdout.toString().trim()
+    expect(group).toMatch(/^\d+$/)
+    const alive = () =>
+      Bun.spawnSync(['sh', '-c', `kill -0 -${group}`]).exitCode === 0
+    expect(alive()).toBe(true)
+    const stopped = Bun.spawnSync(['sh', '-c', line])
+    expect(stopped.exitCode).toBe(0)
+    expect(alive()).toBe(false)
+  })
+
   test('home and installs live under the kept folder', () => {
     const env = environment()
     expect(env.HOME).toBe(HOME)
@@ -262,19 +294,25 @@ describe('the Worker', () => {
 
   test('the cookie names a computer for as long as one may be kept', () => {
     const set = cookie(computers.idFromString(id), DEFAULT_LIMITS)
-    expect(set).toContain(`box_computer=${id}`)
+    expect(set.startsWith(`__Host-box_computer=${id};`)).toBe(true)
+    expect(set).toContain('Path=/;')
+    expect(set).not.toContain('Domain')
     expect(set).toContain(`Max-Age=${DEFAULT_LIMITS.maxAgeS}`)
     expect(set).toContain('HttpOnly')
     expect(set).toContain('Secure')
     expect(set).toContain('SameSite=Strict')
     const request = new Request('https://box.example/api/state', {
-      headers: { cookie: `other=1; box_computer=${id}` },
+      headers: { cookie: `other=1; __Host-box_computer=${id}` },
     })
     expect(computerId(request, computers)?.toString()).toBe(id)
     const forged = new Request('https://box.example/api/state', {
-      headers: { cookie: 'box_computer=../../x' },
+      headers: { cookie: '__Host-box_computer=../../x' },
     })
     expect(computerId(forged, computers)).toBeUndefined()
+    const tossed = new Request('https://box.example/api/state', {
+      headers: { cookie: `box_computer=${id}` },
+    })
+    expect(computerId(tossed, computers)).toBeUndefined()
   })
 
   test('only the page itself may drive a computer', () => {
@@ -286,5 +324,29 @@ describe('the Worker', () => {
     expect(sameOrigin(from('https://box.example'))).toBe(true)
     expect(sameOrigin(from(null))).toBe(true)
     expect(sameOrigin(from('https://elsewhere.example'))).toBe(false)
+  })
+
+  test('a change comes from the page itself, never from a link or a sibling site', () => {
+    const call = (method: string, origin: string | null, path = 'delete') =>
+      new Request(`https://box.example/api/${path}`, {
+        method,
+        headers: origin ? { origin } : {},
+      })
+    expect(fromPage(call('POST', 'https://box.example'), 'delete')).toBe(true)
+    expect(fromPage(call('GET', null), 'delete')).toBe(false)
+    expect(fromPage(call('GET', 'https://box.example'), 'delete')).toBe(false)
+    expect(fromPage(call('POST', null), 'serve')).toBe(false)
+    expect(fromPage(call('POST', 'https://a.sibling.example'), 'sleep')).toBe(
+      false,
+    )
+    expect(
+      fromPage(call('GET', 'https://box.example', 'terminal'), 'terminal'),
+    ).toBe(true)
+    expect(
+      fromPage(
+        call('GET', 'https://a.sibling.example', 'terminal'),
+        'terminal',
+      ),
+    ).toBe(false)
   })
 })

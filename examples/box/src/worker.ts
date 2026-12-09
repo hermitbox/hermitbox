@@ -19,7 +19,9 @@ import { verifyTurnstile } from './turnstile.ts'
 export { Capacity } from './capacity.ts'
 export { Computer } from './computer.ts'
 
-const COOKIE = 'box_computer'
+/** `__Host-`: the browser takes it only from this host, over HTTPS, for every path, so a page on
+ * a sibling subdomain can't set it and send a visitor into a computer of its choosing. */
+const COOKIE = '__Host-box_computer'
 const CALLS = new Set(['sleep', 'serve', 'unserve', 'delete'])
 
 /** The computer the cookie names, if it names one of ours. */
@@ -45,10 +47,22 @@ export function cookie(id: ObjectId, limits: Limits) {
   return `${COOKIE}=${id.toString()}; Path=/; Max-Age=${limits.maxAgeS}; HttpOnly; Secure; SameSite=Strict`
 }
 
-/** A call from another site can't drive a visitor's computer: the page's own origin only. */
+/** A read from another site is refused: the page's own origin, or none, as a same-origin GET may
+ * send. */
 export function sameOrigin(request: Request) {
   const origin = request.headers.get('origin')
   return origin === null || origin === new URL(request.url).origin
+}
+
+/** A call that changes a computer, or opens its terminal, comes from the page itself: a POST, or
+ * the terminal's WebSocket, with the page's own origin. A link, an image or a form on another
+ * site, even one on a sibling subdomain whose requests carry the cookie, can't make one. */
+export function fromPage(request: Request, verb: string) {
+  const method = verb === 'terminal' ? 'GET' : 'POST'
+  return (
+    request.method === method &&
+    request.headers.get('origin') === new URL(request.url).origin
+  )
 }
 
 /** What the page says about the limits. */
@@ -88,16 +102,16 @@ async function route(request: Request, env: Env): Promise<Response> {
       'Calls come from the page',
     )
   const verb = url.pathname.slice('/api/'.length)
+  if (verb !== 'state' && !fromPage(request, verb))
+    return failure(
+      StatusCodes.FORBIDDEN,
+      'not_from_page',
+      'Calls that change a computer come from its page',
+    )
   const address = request.headers.get('cf-connecting-ip') ?? ''
   let id = computerId(request, env.COMPUTERS)
   let fresh = false
   if (verb === 'start') {
-    if (request.method !== 'POST')
-      return failure(
-        StatusCodes.METHOD_NOT_ALLOWED,
-        'method',
-        'A start is a POST',
-      )
     const { token } = (await request.json().catch(() => ({}))) as {
       token?: string
     }

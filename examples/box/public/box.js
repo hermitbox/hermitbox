@@ -10,7 +10,7 @@
  * Not for keys: the page talks only to the Worker, which holds the Hermitbox key.
  */
 
-import { agoText, splitVerb, took } from './words.js'
+import { agoText, commandLine, splitVerb, took } from './words.js'
 
 const OSC_VERB = 7701
 const ESC = '\x1b['
@@ -393,6 +393,7 @@ const VERBS = {
         'serve PORT COMMAND',
         'run COMMAND and give PORT a URL; kept across sleeps',
       ],
+      ["serve PORT 'A && B'", 'one quoted argument runs as a shell line'],
       ['serve PORT', 'give PORT a URL now, for something you run yourself'],
       ['ports', 'the ports you serve and their URLs'],
       ['stop PORT', 'stop serving PORT'],
@@ -417,7 +418,8 @@ const VERBS = {
   },
 
   async serve(view, args, cwd) {
-    const [port, ...command] = args
+    const [port, ...words] = args
+    const command = commandLine(words)
     if (!port)
       throw new Error(
         'hermitbox serve PORT COMMAND, such as hermitbox serve 8000 python3 -m http.server 8000',
@@ -425,13 +427,11 @@ const VERBS = {
     event(`serving ${port}…`)
     if (command.length)
       view.line(
-        dim(
-          `starting ${command.join(' ')} and waiting for it to answer on ${port}`,
-        ),
+        dim(`starting ${command} and waiting for it to answer on ${port}`),
       )
     const result = await call('serve', {
       port,
-      command: command.join(' '),
+      command,
       cwd,
     })
     computer = result.computer
