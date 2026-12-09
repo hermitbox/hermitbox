@@ -496,6 +496,8 @@ async function resume() {
   remember(visitor)
   have = true
   databases = found.databases
+  // The selected database may have ended (its maximum age) while a fork of it lives on.
+  if (!databases.includes(db)) db = databases[0]
   expiresAt = found.expiresAt
   log('ok', `Found your databases: ${databases.join(', ')}`, took(t))
   return true
