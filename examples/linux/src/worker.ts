@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * The Linux demo's Worker: it serves the page, gives each visitor a session (a Durable Object,
+ * named by a cookie), checks Turnstile before a session makes its first machine, and passes the
+ * page's calls and terminal sockets to that session.
+ *
+ * Parts (`src/`): `worker.ts` routes; `session.ts` is a visitor's session; `timeline.ts` is what
+ * a visitor holds; `capacity.ts` holds the limits across sessions; `limits.ts` is their
+ * arithmetic; `hermitbox.ts` calls Hermitbox's API; `frames.ts` is the terminal's frames;
+ * `turnstile.ts` checks a token; `runtime.ts` types the Workers runtime.
+ */
+
+import { StatusCodes } from 'http-status-codes'
+import { MINUTE_S } from '../../../control/src/durations.ts'
+import { readLimits } from './limits.ts'
+import type { Env, Namespace, ObjectId } from './runtime.ts'
+import { verifyTurnstile } from './turnstile.ts'
+
+export { Capacity } from './capacity.ts'
+export { LinuxSession } from './session.ts'
+
+const COOKIE = 'linux_session'
+
+/** The verbs a page may call, each with a JSON body. */
+const VERBS = new Set(['snapshot', 'rewind', 'fork', 'sleep', 'close', 'reset'])
+
+/** The session the cookie names, or a new one; a cookie that isn't an object id starts over. */
+export function sessionId(
+  request: Request,
+  sessions: Namespace,
+): { id: ObjectId; fresh: boolean } {
+  const cookie = request.headers.get('cookie') ?? ''
+  const named = cookie
+    .split(';')
+    .map((part) => part.trim().split('='))
+    .find(([name]) => name === COOKIE)?.[1]
+  if (named)
+    try {
+      return { id: sessions.idFromString(named), fresh: false }
+    } catch {
+      // Not one of ours; make another.
+    }
+  return { id: sessions.newUniqueId(), fresh: true }
+}
+
+/** A call from another site can't drive a visitor's session: the page's own origin only. */
+export function sameOrigin(request: Request) {
+  const origin = request.headers.get('origin')
+  return origin === null || origin === new URL(request.url).origin
+}
+
+/** What the page says about a machine and how long it is kept. */
+export function publicLimits(env: Env) {
+  const limits = readLimits(env)
+  return {
+    cpuMillis: limits.cpuMillis,
+    memoryMb: limits.memoryMb,
+    pidsLimit: limits.pidsLimit,
+    running: limits.running,
+    snapshots: limits.snapshots,
+    idleMinutes: Math.round(limits.idleS / MINUTE_S),
+    keepS: limits.keepS,
+    maxAgeS: limits.maxAgeS,
+    network: 'none',
+  }
+}
+
+function failure(status: number, code: string, message: string) {
+  return Response.json({ error: { code, message, details: null } }, { status })
+}
+
+async function route(request: Request, env: Env): Promise<Response> {
+  const url = new URL(request.url)
+  if (url.pathname === '/api/config')
+    return Response.json({
+      turnstileSiteKey: env.TURNSTILE_SITE_KEY,
+      limits: publicLimits(env),
+    })
+  if (url.pathname === '/api/capacity')
+    return env.CAPACITY.get(env.CAPACITY.idFromName('global')).fetch(
+      new Request('https://capacity/status', { method: 'POST' }),
+    )
+  if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request)
+  if (!sameOrigin(request))
+    return failure(
+      StatusCodes.FORBIDDEN,
+      'cross_origin',
+      'Calls come from the page',
+    )
+  const { id, fresh } = sessionId(request, env.SESSIONS)
+  const verb = url.pathname.slice('/api/'.length)
+  const address = request.headers.get('cf-connecting-ip') ?? ''
+  let body = ''
+  if (verb === 'start') {
+    const { token } = (await request.json().catch(() => ({}))) as {
+      token?: string
+    }
+    if (!(await verifyTurnstile(env.TURNSTILE_SECRET, token, address)))
+      return failure(
+        StatusCodes.FORBIDDEN,
+        'turnstile',
+        'The check that you are a person did not pass',
+      )
+  } else if (verb === 'state' || verb === 'terminal') {
+    // Read the session, or open a terminal: no body.
+  } else if (VERBS.has(verb)) body = await request.text()
+  else return failure(StatusCodes.NOT_FOUND, 'not_found', 'No such call')
+  // A visitor with no cookie has nothing to read or change yet.
+  if (fresh && verb !== 'start')
+    return verb === 'state'
+      ? Response.json({
+          keepUntil: null,
+          machines: [],
+          snapshots: [],
+          entries: [],
+        })
+      : failure(StatusCodes.NOT_FOUND, 'no_machine', 'You have no machine yet')
+  const inner = new Request(`https://session/${verb}${url.search}`, {
+    method: request.method,
+    headers: {
+      'x-linux-session': id.toString(),
+      'x-linux-address': address,
+      ...(verb === 'terminal'
+        ? { upgrade: request.headers.get('upgrade') ?? '' }
+        : {}),
+    },
+    body: request.method === 'GET' ? undefined : body,
+  })
+  const response = await env.SESSIONS.get(id).fetch(inner)
+  if (!fresh) return response
+  const answered = new Response(response.body, response)
+  answered.headers.append(
+    'set-cookie',
+    `${COOKIE}=${id.toString()}; Path=/; Max-Age=${readLimits(env).maxAgeS}; HttpOnly; Secure; SameSite=Strict`,
+  )
+  return answered
+}
+
+export default {
+  fetch(request: Request, env: Env) {
+    return route(request, env)
+  },
+}

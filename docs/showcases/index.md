@@ -27,6 +27,7 @@ hermitbox example play      # the sandbox showcase's code, in ./play
 | [Get your own AI app builder](get-your-own-app-builder.md) | A page where someone says what app they want and an agent builds it in a sandbox with a live preview, a snapshot per request and its own Postgres, on your own server | [build.hermitbox.dev](https://build.hermitbox.dev) | `hermitbox example app-builder` |
 | [Get your own browser on Cloudflare](get-your-own-browser.md) | A web browser in a Durable Object, made for one visitor, that loads pages in an engine running in Workers and keeps their screenshots | [browser.hermitbox.dev](https://browser.hermitbox.dev) | `hermitbox example browser` |
 | [Get your own sandbox on a real server](get-your-own-sandbox.md) | A real Hermitbox sandbox per visitor on a server you run, with a terminal in the browser, no internet and a fifteen-minute life | [play.hermitbox.dev](https://play.hermitbox.dev) | `hermitbox example play` |
+| [Rewind and fork a Linux machine](rewind-and-fork-a-linux-machine.md) | A Linux machine in the browser to snapshot, rewind to any snapshot, fork into a second machine beside it, and put to sleep until the next key | [linux.hermitbox.dev](https://linux.hermitbox.dev) | `hermitbox example linux` |
 
 Every showcase runs on Hermitbox: what the visitor gets is a sandbox on a Hermitbox host, made,
 put to sleep, woken and copied through Hermitbox's API. The page in front of it may run on

@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: Apache-2.0
+/** The demo's limits, the terminal's frames, and the Worker's origin and cookie rules. */
+
+import { describe, expect, test } from 'bun:test'
+import { HANG_UP, readPageFrame, toAgent } from '../src/frames.ts'
+import {
+  admit,
+  DEFAULT_LIMITS,
+  emptyLedger,
+  LEASE_MS,
+  MAX_KEEP_S,
+  noteWake,
+  readLimits,
+  record,
+  release,
+  renew,
+  retryAfterS,
+  typicalWake,
+  WAKES_KEPT,
+} from '../src/limits.ts'
+import type { Namespace } from '../src/runtime.ts'
+import { sameOrigin, sessionId } from '../src/worker.ts'
+
+const limits = { ...DEFAULT_LIMITS, running: 2, startsPerHour: 2 }
+
+function lease(box: string, session = 's', fresh = false) {
+  return { box, session, address: '203.0.113.7', fresh }
+}
+
+describe('limits', () => {
+  test('a variable can shorten the keep time but never lengthen it past a day', () => {
+    expect(readLimits({ LINUX_KEEP_S: '60' }).keepS).toBe(60)
+    expect(readLimits({ LINUX_KEEP_S: '999999' }).keepS).toBe(MAX_KEEP_S)
+    expect(readLimits({ LINUX_RUNNING: 'many' }).running).toBe(
+      DEFAULT_LIMITS.running,
+    )
+  })
+
+  test('the cap counts awake machines, and a sleeping one gives its room back', () => {
+    let ledger = emptyLedger()
+    ledger = record(ledger, lease('a'), 0)
+    ledger = record(ledger, lease('b'), 0)
+    expect(admit(ledger, limits, lease('c'), 0)).toBe('full')
+    // A machine already leased wakes again, and a rewind takes its old machine's place.
+    expect(admit(ledger, limits, lease('a'), 0)).toBeUndefined()
+    expect(
+      admit(ledger, limits, { ...lease('c'), replaces: 'a' }, 0),
+    ).toBeUndefined()
+    ledger = release(ledger, ['b'])
+    expect(admit(ledger, limits, lease('c'), 0)).toBeUndefined()
+  })
+
+  test('a lease nobody renews ends by itself, and says when', () => {
+    let ledger = record(emptyLedger(), lease('a'), 0)
+    ledger = record(ledger, lease('b'), LEASE_MS / 2)
+    expect(retryAfterS(ledger, 0)).toBe(LEASE_MS / 1000)
+    ledger = renew(ledger, ['a'], LEASE_MS / 2)
+    expect(admit(ledger, limits, lease('c'), LEASE_MS)).toBe('full')
+    expect(
+      admit(ledger, limits, lease('c'), LEASE_MS + LEASE_MS / 2),
+    ).toBeUndefined()
+  })
+
+  test('one address starts only so many first machines in an hour', () => {
+    let ledger = emptyLedger()
+    for (const box of ['a', 'b']) {
+      expect(admit(ledger, limits, lease(box, box, true), 0)).toBeUndefined()
+      ledger = release(record(ledger, lease(box, box, true), 0), [box])
+    }
+    expect(admit(ledger, limits, lease('c', 'c', true), 0)).toBe('rate_limited')
+    // Waking a machine it already has is not a start.
+    expect(admit(ledger, limits, lease('a'), 0)).toBeUndefined()
+  })
+
+  test('the wake time shown is the median of the latest wakes', () => {
+    let ledger = emptyLedger()
+    expect(typicalWake(ledger)).toBeUndefined()
+    for (const ms of [900, 3000, 1200]) ledger = noteWake(ledger, ms)
+    expect(typicalWake(ledger)).toBe(1200)
+    ledger = noteWake(ledger, 1000)
+    expect(typicalWake(ledger)).toBe(1100)
+    for (let n = 0; n < WAKES_KEPT; n += 1) ledger = noteWake(ledger, 500)
+    expect(ledger.wakes).toHaveLength(WAKES_KEPT)
+    expect(typicalWake(ledger)).toBe(500)
+  })
+})
+
+describe('terminal frames', () => {
+  test('keystrokes become base64 stdin and sizes are bounded', () => {
+    expect(toAgent({ type: 'stdin', data: 'ls\r' })).toEqual({
+      type: 'stdin',
+      bytes: btoa('ls\r'),
+    })
+    expect(readPageFrame('{"type":"resize","cols":9999,"rows":0}')).toEqual({
+      type: 'resize',
+      cols: 400,
+      rows: 1,
+    })
+  })
+
+  test('anything but a keystroke, a size or open is dropped', () => {
+    expect(readPageFrame('{"type":"open"}')).toEqual({ type: 'open' })
+    expect(readPageFrame('{"type":"signal","signal":"KILL"}')).toBeUndefined()
+    expect(readPageFrame('not json')).toBeUndefined()
+  })
+
+  test('the Worker hangs up a shell with a signal the agent reads', () => {
+    expect(HANG_UP).toEqual({ type: 'signal', signal: 'HUP' })
+  })
+})
+
+describe('the Worker', () => {
+  const sessions = {
+    idFromString(id: string) {
+      if (!/^[0-9a-f]{64}$/.test(id)) throw new TypeError('Invalid id')
+      return { toString: () => id }
+    },
+    newUniqueId: () => ({ toString: () => 'f'.repeat(64) }),
+  } as unknown as Namespace
+
+  test('a cookie names its session; a bad one starts another', () => {
+    const named = 'a'.repeat(64)
+    const asked = (cookie: string) =>
+      sessionId(
+        new Request('https://linux.example/api/state', { headers: { cookie } }),
+        sessions,
+      )
+    expect(asked(`linux_session=${named}`).fresh).toBe(false)
+    expect(asked(`linux_session=${named}`).id.toString()).toBe(named)
+    expect(asked('linux_session=nope').fresh).toBe(true)
+    expect(asked('').fresh).toBe(true)
+  })
+
+  test('a call from another origin is refused', () => {
+    const from = (origin: string) =>
+      sameOrigin(
+        new Request('https://linux.example/api/start', {
+          method: 'POST',
+          headers: { origin },
+        }),
+      )
+    expect(from('https://linux.example')).toBe(true)
+    expect(from('https://elsewhere.example')).toBe(false)
+  })
+})

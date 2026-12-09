@@ -18,6 +18,8 @@
       "infra/**",
       "examples/app-builder/**",
       "!examples/app-builder/public/console.css",
+      "examples/linux/**",
+      "!examples/linux/.wrangler",
       "examples/play/**",
       "!examples/play/.wrangler",
       "!integrations/postgres/generated",
