@@ -7,7 +7,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
 // integrations/cloudflare/worker/index.ts
 import { ContainerProxy } from "@cloudflare/containers";
 import { DirectoryBackupGateway, S3Gateway } from "@cloudflare/sandbox";
-import { StatusCodes as StatusCodes5 } from "http-status-codes";
+import { StatusCodes as StatusCodes6 } from "http-status-codes";
 
 // integrations/cloudflare/src/tokens.ts
 function bytesToBase64Url(bytes) {
@@ -2270,8 +2270,7 @@ var HermitboxControl = class extends DurableObject {
 
 // integrations/cloudflare/worker/sandbox.ts
 import { Container } from "@cloudflare/containers";
-import { Files, SandboxProtocolError as SandboxProtocolError2 } from "@cloudflare/sandbox";
-import { StatusCodes as StatusCodes4 } from "http-status-codes";
+import { StatusCodes as StatusCodes5 } from "http-status-codes";
 
 // integrations/cloudflare/src/agent-http.ts
 import { StatusCodes as StatusCodes3 } from "http-status-codes";
@@ -3643,10 +3642,136 @@ async function resumeHeldWorkload(container, markers = SLEEP_MARKERS, timeoutMs 
 }
 __name(resumeHeldWorkload, "resumeHeldWorkload");
 
+// integrations/cloudflare/worker/sandbox-agent.ts
+import { Files, SandboxProtocolError } from "@cloudflare/sandbox";
+import { StatusCodes as StatusCodes4 } from "http-status-codes";
+function baseName2(path) {
+  const parts = path.split("/").filter(Boolean);
+  return parts[parts.length - 1] ?? path;
+}
+__name(baseName2, "baseName");
+function toFileKind(type) {
+  return type === "file" || type === "directory" || type === "symlink" ? type : "other";
+}
+__name(toFileKind, "toFileKind");
+function createContainerFileBridge(container, shimPresent) {
+  const sdkFiles = new Files(container);
+  const fallback = createNoFollowFallbackFiles(container);
+  const viaShim = /* @__PURE__ */ __name(async (shim, plain) => {
+    if (!await shimPresent()) return plain();
+    try {
+      return await shim();
+    } catch (error) {
+      if (!SandboxProtocolError.is(error)) throw error;
+      return plain();
+    }
+  }, "viaShim");
+  return {
+    readFile: /* @__PURE__ */ __name((path) => viaShim(
+      async () => {
+        const response = await sdkFiles.readFile(path);
+        return new Uint8Array(await response.arrayBuffer());
+      },
+      () => fallback.readFile(path)
+    ), "readFile"),
+    writeFile: /* @__PURE__ */ __name((path, data) => viaShim(
+      () => sdkFiles.writeFile(path, data).then(() => void 0),
+      () => fallback.writeFile(path, data)
+    ), "writeFile"),
+    removeFile: /* @__PURE__ */ __name((path) => viaShim(
+      () => sdkFiles.remove(path).then(() => void 0),
+      () => fallback.removeFile(path)
+    ), "removeFile"),
+    stat: /* @__PURE__ */ __name((path) => viaShim(
+      async () => {
+        const st = await sdkFiles.stat(path);
+        return {
+          name: baseName2(path),
+          kind: toFileKind(st.type),
+          size: Number(st.size),
+          modified: Math.floor(
+            st.modifiedAt.getTime() / SDK_DEFAULTS.secondMs
+          )
+        };
+      },
+      () => fallback.stat(path)
+    ), "stat"),
+    list: /* @__PURE__ */ __name((path) => viaShim(
+      async () => {
+        const entries = await sdkFiles.readDirectory(path);
+        return entries.map((entry) => ({
+          name: entry.name,
+          kind: toFileKind(entry.type),
+          size: 0,
+          modified: 0
+        }));
+      },
+      () => fallback.list(path)
+    ), "list"),
+    mkdir: /* @__PURE__ */ __name((path) => viaShim(
+      () => sdkFiles.mkdir(path, { recursive: true }).then(() => void 0),
+      () => fallback.mkdir(path)
+    ), "mkdir"),
+    move: /* @__PURE__ */ __name((from, to) => viaShim(
+      () => sdkFiles.rename(from, to).then(() => void 0),
+      () => fallback.move(from, to)
+    ), "move")
+  };
+}
+__name(createContainerFileBridge, "createContainerFileBridge");
+async function handleSandboxAgentRequest(request, url, host) {
+  const meta = host.current();
+  const epoch = request.headers.get("x-hermitbox-epoch");
+  const expectedGeneration = epoch ? Number(epoch) : Number.NaN;
+  if (!meta || !Number.isInteger(expectedGeneration) || expectedGeneration !== meta.generation) {
+    return Response.json(
+      {
+        error: {
+          code: "unauthorized",
+          message: "Sandbox token epoch is invalid or stale"
+        }
+      },
+      { status: StatusCodes4.UNAUTHORIZED }
+    );
+  }
+  host.renewActivity();
+  return handleAgentRequest(
+    request,
+    {
+      exec: /* @__PURE__ */ __name((req) => host.exec(req), "exec"),
+      spawn: /* @__PURE__ */ __name((req) => {
+        const currentMeta = host.current();
+        return spawnContainerCommand(host.container(), {
+          ...req,
+          cwd: req.cwd ?? currentMeta?.config.workdir ?? meta.config.workdir
+        });
+      }, "spawn"),
+      files: createContainerFileBridge(
+        host.container(),
+        () => host.shimPresent()
+      ),
+      guardMutation: /* @__PURE__ */ __name((fn) => host.atGeneration(expectedGeneration, fn), "guardMutation"),
+      ports: /* @__PURE__ */ __name(async () => {
+        const currentMeta = host.current();
+        if (!currentMeta) {
+          return [];
+        }
+        return (currentMeta.config.ports ?? []).map((port) => ({
+          port,
+          slot: port,
+          url: `${url.origin}/_ports/${encodeURIComponent(currentMeta.id)}/${port}`
+        }));
+      }, "ports")
+    },
+    host.registry
+  );
+}
+__name(handleSandboxAgentRequest, "handleSandboxAgentRequest");
+
 // integrations/cloudflare/worker/snapshot-archive.ts
 import {
   DirectoryBackup as DirectoryBackup2,
-  SandboxProtocolError
+  SandboxProtocolError as SandboxProtocolError2
 } from "@cloudflare/sandbox";
 var SNAPSHOT_PREFIX2 = "snapshots/";
 async function captureSnapshotArchive(container, env, sandboxId, shimPresent, gatewayOverride) {
@@ -3677,7 +3802,7 @@ async function captureSnapshotArchive(container, env, sandboxId, shimPresent, ga
         dir: record.dir
       };
     } catch (error) {
-      if (!SandboxProtocolError.is(error)) throw error;
+      if (!SandboxProtocolError2.is(error)) throw error;
     }
   }
   const snapId = crypto.randomUUID();
@@ -3875,80 +4000,6 @@ var WS_NORMAL_CLOSURE = 1e3;
 var WS_NO_STATUS = 1005;
 var WS_ABNORMAL_CLOSURE = 1006;
 var WS_INTERNAL_ERROR = 1011;
-function baseName2(path) {
-  const parts = path.split("/").filter(Boolean);
-  return parts[parts.length - 1] ?? path;
-}
-__name(baseName2, "baseName");
-function toFileKind(type) {
-  return type === "file" || type === "directory" || type === "symlink" ? type : "other";
-}
-__name(toFileKind, "toFileKind");
-function createContainerFileBridge(container, shimPresent) {
-  const sdkFiles = new Files(container);
-  const fallback = createNoFollowFallbackFiles(container);
-  const viaShim = /* @__PURE__ */ __name(async (shim, plain) => {
-    if (!await shimPresent()) return plain();
-    try {
-      return await shim();
-    } catch (error) {
-      if (!SandboxProtocolError2.is(error)) throw error;
-      return plain();
-    }
-  }, "viaShim");
-  return {
-    readFile: /* @__PURE__ */ __name((path) => viaShim(
-      async () => {
-        const response = await sdkFiles.readFile(path);
-        return new Uint8Array(await response.arrayBuffer());
-      },
-      () => fallback.readFile(path)
-    ), "readFile"),
-    writeFile: /* @__PURE__ */ __name((path, data) => viaShim(
-      () => sdkFiles.writeFile(path, data).then(() => void 0),
-      () => fallback.writeFile(path, data)
-    ), "writeFile"),
-    removeFile: /* @__PURE__ */ __name((path) => viaShim(
-      () => sdkFiles.remove(path).then(() => void 0),
-      () => fallback.removeFile(path)
-    ), "removeFile"),
-    stat: /* @__PURE__ */ __name((path) => viaShim(
-      async () => {
-        const st = await sdkFiles.stat(path);
-        return {
-          name: baseName2(path),
-          kind: toFileKind(st.type),
-          size: Number(st.size),
-          modified: Math.floor(
-            st.modifiedAt.getTime() / SDK_DEFAULTS.secondMs
-          )
-        };
-      },
-      () => fallback.stat(path)
-    ), "stat"),
-    list: /* @__PURE__ */ __name((path) => viaShim(
-      async () => {
-        const entries = await sdkFiles.readDirectory(path);
-        return entries.map((entry) => ({
-          name: entry.name,
-          kind: toFileKind(entry.type),
-          size: 0,
-          modified: 0
-        }));
-      },
-      () => fallback.list(path)
-    ), "list"),
-    mkdir: /* @__PURE__ */ __name((path) => viaShim(
-      () => sdkFiles.mkdir(path, { recursive: true }).then(() => void 0),
-      () => fallback.mkdir(path)
-    ), "mkdir"),
-    move: /* @__PURE__ */ __name((from, to) => viaShim(
-      () => sdkFiles.rename(from, to).then(() => void 0),
-      () => fallback.move(from, to)
-    ), "move")
-  };
-}
-__name(createContainerFileBridge, "createContainerFileBridge");
 function serviceUnavailable(message) {
   return Response.json(
     {
@@ -3957,7 +4008,7 @@ function serviceUnavailable(message) {
         message
       }
     },
-    { status: StatusCodes4.SERVICE_UNAVAILABLE }
+    { status: StatusCodes5.SERVICE_UNAVAILABLE }
   );
 }
 __name(serviceUnavailable, "serviceUnavailable");
@@ -4571,7 +4622,7 @@ var HermitboxContainer = class extends Container {
             message: `Port ${port} is not publicly exposed`
           }
         },
-        { status: StatusCodes4.NOT_FOUND }
+        { status: StatusCodes5.NOT_FOUND }
       );
     }
     if (meta.state === "stopped") {
@@ -4624,51 +4675,15 @@ var HermitboxContainer = class extends Container {
   async fetch(request) {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/_hermitbox/")) {
-      const meta = this.loadMeta();
-      const epoch = request.headers.get("x-hermitbox-epoch");
-      const expectedGeneration = epoch ? Number(epoch) : Number.NaN;
-      if (!meta || !Number.isInteger(expectedGeneration) || expectedGeneration !== meta.generation) {
-        return Response.json(
-          {
-            error: {
-              code: "unauthorized",
-              message: "Sandbox token epoch is invalid or stale"
-            }
-          },
-          { status: StatusCodes4.UNAUTHORIZED }
-        );
-      }
-      this.renewActivityTimeout();
-      return handleAgentRequest(
-        request,
-        {
-          exec: /* @__PURE__ */ __name((req) => this.runExec(req), "exec"),
-          spawn: /* @__PURE__ */ __name((req) => {
-            const currentMeta = this.loadMeta();
-            return spawnContainerCommand(this.requireContainer(), {
-              ...req,
-              cwd: req.cwd ?? currentMeta?.config.workdir ?? meta.config.workdir
-            });
-          }, "spawn"),
-          files: createContainerFileBridge(
-            this.requireContainer(),
-            () => this.shimPresent()
-          ),
-          guardMutation: /* @__PURE__ */ __name((fn) => this.runAtGeneration(expectedGeneration, fn), "guardMutation"),
-          ports: /* @__PURE__ */ __name(async () => {
-            const currentMeta = this.loadMeta();
-            if (!currentMeta) {
-              return [];
-            }
-            return (currentMeta.config.ports ?? []).map((port) => ({
-              port,
-              slot: port,
-              url: `${url.origin}/_ports/${encodeURIComponent(currentMeta.id)}/${port}`
-            }));
-          }, "ports")
-        },
-        this.registry
-      );
+      return handleSandboxAgentRequest(request, url, {
+        current: /* @__PURE__ */ __name(() => this.loadMeta(), "current"),
+        container: /* @__PURE__ */ __name(() => this.requireContainer(), "container"),
+        shimPresent: /* @__PURE__ */ __name(() => this.shimPresent(), "shimPresent"),
+        exec: /* @__PURE__ */ __name((req) => this.runExec(req), "exec"),
+        atGeneration: /* @__PURE__ */ __name((generation, fn) => this.runAtGeneration(generation, fn), "atGeneration"),
+        renewActivity: /* @__PURE__ */ __name(() => this.renewActivityTimeout(), "renewActivity"),
+        registry: this.registry
+      });
     }
     if (this.loadMeta()?.state === "stopped") {
       return serviceUnavailable("Sandbox is stopped");
@@ -4738,7 +4753,7 @@ var index_default = {
               message: "A valid scoped sandbox token is required"
             }
           },
-          { status: StatusCodes5.UNAUTHORIZED }
+          { status: StatusCodes6.UNAUTHORIZED }
         );
       }
       const rewritten = new URL(request.url);
@@ -4769,7 +4784,7 @@ var index_default = {
     }
     return Response.json(
       { error: { code: "not_found", message: "No such endpoint" } },
-      { status: StatusCodes5.NOT_FOUND }
+      { status: StatusCodes6.NOT_FOUND }
     );
   }
 };

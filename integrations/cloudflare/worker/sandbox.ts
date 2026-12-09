@@ -3,17 +3,16 @@
 
 /**
  * Durable Object extending `@cloudflare/containers`'s `Container` with
- * `@cloudflare/sandbox` `Files`/`DirectoryBackup`, durable SQLite generation
- * fencing, `/data` snapshot capture/restore to R2 (`snapshot-archive.ts`), and
- * `/_hermitbox/*` agent HTTP handling. Falls back to `ctx.container.exec` when
- * an image omits `sandbox-shim`.
+ * durable SQLite generation fencing, `/data` snapshot capture/restore to R2
+ * (`snapshot-archive.ts`), and `/_hermitbox/*` agent HTTP handling
+ * (`sandbox-agent.ts`). Falls back to `ctx.container.exec` when an image omits
+ * `sandbox-shim`.
  *
  * This module does not expose external authentication or multi-sandbox placement
  * (`control.ts`).
  */
 
 import { Container } from '@cloudflare/containers'
-import { Files, SandboxProtocolError } from '@cloudflare/sandbox'
 import {
   ContainerBackendError,
   type ContainerExecRequest,
@@ -25,12 +24,7 @@ import {
 } from 'hermitbox/backend'
 import { StatusCodes } from 'http-status-codes'
 import { SDK_DEFAULTS } from '../../../sdk/typescript/src/generated/defaults.ts'
-import {
-  type ContainerFileBridge,
-  handleAgentRequest,
-  ProcessRegistry,
-  type SandboxFileStatInfo,
-} from '../src/agent-http.ts'
+import { ProcessRegistry } from '../src/agent-http.ts'
 import type { CloudflareContainerBootConfig } from '../src/backend.ts'
 import {
   assertCloudflareInstanceFits,
@@ -41,13 +35,11 @@ import {
 } from '../src/capabilities.ts'
 import {
   buildBootEntrypoint,
-  createNoFollowFallbackFiles,
   executeContainerCommand,
   probeSandboxShim,
   RESTORE_READY_MARKER,
   resumeHeldWorkload,
   SLEEP_MARKERS,
-  spawnContainerCommand,
 } from '../src/sandbox-exec.ts'
 import { sealSecrets, unsealSecrets } from '../src/tokens.ts'
 import {
@@ -55,6 +47,7 @@ import {
   type DirectoryBackupGatewayBinding,
   tokenSecretFor,
 } from './env.ts'
+import { handleSandboxAgentRequest } from './sandbox-agent.ts'
 import {
   captureSnapshotArchive,
   deleteSnapshotArchive,
@@ -91,104 +84,6 @@ const WS_NORMAL_CLOSURE = 1000
 const WS_NO_STATUS = 1005
 const WS_ABNORMAL_CLOSURE = 1006
 const WS_INTERNAL_ERROR = 1011
-
-function baseName(path: string): string {
-  const parts = path.split('/').filter(Boolean)
-  return parts[parts.length - 1] ?? path
-}
-
-function toFileKind(
-  type:
-    | 'file'
-    | 'directory'
-    | 'symlink'
-    | 'blockDevice'
-    | 'characterDevice'
-    | 'fifo'
-    | 'socket',
-): SandboxFileStatInfo['kind'] {
-  return type === 'file' || type === 'directory' || type === 'symlink'
-    ? type
-    : 'other'
-}
-
-function createContainerFileBridge(
-  container: NonNullable<Container['ctx']['container']>,
-  shimPresent: () => Promise<boolean>,
-): ContainerFileBridge {
-  const sdkFiles = new Files(container)
-  const fallback = createNoFollowFallbackFiles(container)
-  const viaShim = async <T>(
-    shim: () => Promise<T>,
-    plain: () => Promise<T>,
-  ): Promise<T> => {
-    if (!(await shimPresent())) return plain()
-    try {
-      return await shim()
-    } catch (error) {
-      if (!SandboxProtocolError.is(error)) throw error
-      return plain()
-    }
-  }
-  return {
-    readFile: (path) =>
-      viaShim(
-        async () => {
-          const response = await sdkFiles.readFile(path)
-          return new Uint8Array(await response.arrayBuffer())
-        },
-        () => fallback.readFile(path),
-      ),
-    writeFile: (path, data) =>
-      viaShim(
-        () => sdkFiles.writeFile(path, data).then(() => undefined),
-        () => fallback.writeFile(path, data),
-      ),
-    removeFile: (path) =>
-      viaShim(
-        () => sdkFiles.remove(path).then(() => undefined),
-        () => fallback.removeFile(path),
-      ),
-    stat: (path) =>
-      viaShim(
-        async () => {
-          const st = await sdkFiles.stat(path)
-          return {
-            name: baseName(path),
-            kind: toFileKind(st.type),
-            size: Number(st.size),
-            modified: Math.floor(
-              st.modifiedAt.getTime() / SDK_DEFAULTS.secondMs,
-            ),
-          }
-        },
-        () => fallback.stat(path),
-      ),
-    list: (path) =>
-      viaShim(
-        async () => {
-          const entries = await sdkFiles.readDirectory(path)
-          return entries.map((entry) => ({
-            name: entry.name,
-            kind: toFileKind(entry.type),
-            size: 0,
-            modified: 0,
-          }))
-        },
-        () => fallback.list(path),
-      ),
-    mkdir: (path) =>
-      viaShim(
-        () => sdkFiles.mkdir(path, { recursive: true }).then(() => undefined),
-        () => fallback.mkdir(path),
-      ),
-    move: (from, to) =>
-      viaShim(
-        () => sdkFiles.rename(from, to).then(() => undefined),
-        () => fallback.move(from, to),
-      ),
-  }
-}
 
 function serviceUnavailable(message: string): Response {
   return Response.json(
@@ -984,55 +879,15 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
   override async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url)
     if (url.pathname.startsWith('/_hermitbox/')) {
-      const meta = this.loadMeta()
-      const epoch = request.headers.get('x-hermitbox-epoch')
-      const expectedGeneration = epoch ? Number(epoch) : Number.NaN
-      if (
-        !meta ||
-        !Number.isInteger(expectedGeneration) ||
-        expectedGeneration !== meta.generation
-      ) {
-        return Response.json(
-          {
-            error: {
-              code: 'unauthorized',
-              message: 'Sandbox token epoch is invalid or stale',
-            },
-          },
-          { status: StatusCodes.UNAUTHORIZED },
-        )
-      }
-      this.renewActivityTimeout()
-      return handleAgentRequest(
-        request,
-        {
-          exec: (req) => this.runExec(req),
-          spawn: (req) => {
-            const currentMeta = this.loadMeta()
-            return spawnContainerCommand(this.requireContainer(), {
-              ...req,
-              cwd:
-                req.cwd ?? currentMeta?.config.workdir ?? meta.config.workdir,
-            })
-          },
-          files: createContainerFileBridge(this.requireContainer(), () =>
-            this.shimPresent(),
-          ),
-          guardMutation: (fn) => this.runAtGeneration(expectedGeneration, fn),
-          ports: async () => {
-            const currentMeta = this.loadMeta()
-            if (!currentMeta) {
-              return []
-            }
-            return (currentMeta.config.ports ?? []).map((port) => ({
-              port,
-              slot: port,
-              url: `${url.origin}/_ports/${encodeURIComponent(currentMeta.id)}/${port}`,
-            }))
-          },
-        },
-        this.registry,
-      )
+      return handleSandboxAgentRequest(request, url, {
+        current: () => this.loadMeta(),
+        container: () => this.requireContainer(),
+        shimPresent: () => this.shimPresent(),
+        exec: (req) => this.runExec(req),
+        atGeneration: (generation, fn) => this.runAtGeneration(generation, fn),
+        renewActivity: () => this.renewActivityTimeout(),
+        registry: this.registry,
+      })
     }
     if (this.loadMeta()?.state === 'stopped') {
       return serviceUnavailable('Sandbox is stopped')
