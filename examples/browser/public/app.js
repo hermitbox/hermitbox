@@ -1,33 +1,42 @@
 /**
- * The page: one click makes the visitor's own browser (a Durable Object),
- * after a Turnstile check; then each address typed is loaded by the engine
- * through that object, and its screenshot is shown and kept. The object's id
- * is in the address's hash and in this browser's storage, so coming back
- * finds the same pages. Nothing is made on load.
+ * The page: one click makes the visitor's own browser, after a Turnstile check; then the page
+ * opens a socket to it, shows the frames Chromium sends, and sends back the visitor's clicks,
+ * scrolling, touches and keys, the address bar and the tabs. The browser's id is in the
+ * address's hash and in this browser's storage, so coming back finds the same browser, and the
+ * line under the tabs says how long it took to wake. Nothing is made on load.
  */
 const $ = (id) => document.getElementById(id)
 const KEY = 'hermitbox-browser'
 const ID = /^[0-9a-f]{32}$/
+/** What a socket close means (browser.ts, `CLOSE`). */
+const CLOSE = { idle: 4000, replaced: 4001, gone: 4004, failed: 4011 }
+/** How a frame starts (session.ts): the image's base64 follows, then `"}`. */
+const FRAME = '{"t":"frame","d":"'
+/** CDP's modifier bits: Alt, Control, Meta, Shift. */
+const modifiers = (e) =>
+  (e.altKey ? 1 : 0) |
+  (e.ctrlKey ? 2 : 0) |
+  (e.metaKey ? 4 : 0) |
+  (e.shiftKey ? 8 : 0)
 
 const config = await (await fetch('/api/config')).json()
 const l = config.limits
+const coarse = matchMedia('(pointer: coarse)').matches
 let id = ''
-let state = null
-/** The page shown: a visit's number, or 0 for none. */
-let shown = 0
-/** Kept true until a browser is made, so the claim button never goes away first. */
-let claimed = true
+let name = ''
+let socket = null
+/** The view the browser was last told: CSS pixels, scale, phone. */
+let view = null
+/** When the socket opened, until the first frame: what the visitor waits for. */
+let opening = 0
+let how = ''
+let retries = 0
 
 function span(ms) {
-  const s = Math.max(0, Math.round(ms / 1000))
-  if (s < 60) return `${s}s`
-  if (s < 3600) return `${Math.floor(s / 60)}m`
-  const h = Math.floor(s / 3600)
-  return h < 48 ? `${h}h` : `${Math.floor(h / 24)}d ${h % 24}h`
+  const h = Math.round(ms / 3600000)
+  return h >= 1 ? `${h} h` : `${Math.round(ms / 60000)} min`
 }
-const lifetime = () =>
-  `${span(l.lifetimeMs)} after its last use, ${l.maxAgeDays} days at most`
-const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`
+const seconds = (ms) => `${(ms / 1000).toFixed(2)} s`
 
 function remember(value) {
   try {
@@ -51,127 +60,352 @@ function recalled() {
   }
 }
 
-function note(text, error = false) {
-  $('note').textContent = text
-  $('note').className = error ? 'note err' : 'note'
+/** The line under the tabs: what happened last, and how long it took. */
+function line(html, error = false) {
+  $('line').innerHTML = html
+  $('line').className = error ? 'line err' : 'line'
 }
-
-/** The status line says only what is true of a browser that exists; the
- * day's page budget shows once it is running low. */
-function paintStatus() {
-  if (!state) return
-  $('s-name').textContent = state.name
-  $('s-kept').hidden = false
-  $('s-kept').textContent = `${state.visits.length} pages kept`
-  $('s-fill').textContent =
-    `${state.pagesLeftThisHour} pages left this hour · deleted ${span(l.lifetimeMs)} after your last use`
-  const low = config.pagesLeftToday < l.pagesPerDay / 5
-  $('s-day').hidden = !low
-  $('s-day').textContent = `${config.pagesLeftToday} pages left today`
-}
-
-function show(visit) {
-  shown = visit.i
-  // As an address bar: the page shown's address, all selected on a click.
-  $('addr').value = visit.url
-  for (const b of $('pages').querySelectorAll('button'))
-    b.classList.toggle('on', Number(b.dataset.i) === visit.i)
-  const when = new Date(visit.at).toLocaleString()
-  if (visit.error) {
-    $('shot').hidden = true
-    return note(`${visit.url}: ${visit.error} (${when})`, true)
-  }
-  note(`${visit.url} · loaded in ${seconds(visit.ms)} · ${when}`)
-  $('shot').src = `/api/browsers/${id}/pages/${visit.i}.png`
-  $('shot').alt = `the page at ${visit.url}`
-  $('shot').hidden = false
-}
-
-function paintPages() {
-  const list = $('pages')
-  list.replaceChildren(
-    Object.assign(document.createElement('p'), {
-      textContent: state.visits.length ? 'your pages' : 'no pages yet',
-    }),
+const esc = (text) =>
+  String(text).replace(
+    /[&<>"]/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c],
   )
-  for (const visit of state.visits) {
-    const b = document.createElement('button')
-    b.type = 'button'
-    b.dataset.i = visit.i
-    b.title = visit.url
-    const host = URL.canParse(visit.url) ? new URL(visit.url).host : visit.url
-    b.append(
-      Object.assign(document.createElement('span'), {
-        className: 't',
-        textContent: `${new Date(visit.at).toTimeString().slice(0, 5)} `,
-      }),
-      host + (visit.error ? ' ✗' : ''),
-    )
-    b.onclick = () => show(visit)
-    list.append(b)
+
+function cover(text, button, action) {
+  $('cover').hidden = !text
+  $('cover-text').textContent = text ?? ''
+  $('cover-go').hidden = !button
+  $('cover-go').textContent = button ?? ''
+  $('cover-go').onclick = action ?? null
+}
+
+function controls(on) {
+  for (const b of ['addr', 'reload', 'kbd']) $(b).disabled = !on
+  if (!on) $('back').disabled = $('forward').disabled = true
+}
+
+/** The view the page has room for, in CSS pixels; the browser draws at that size. */
+function measure() {
+  const box = $('view').getBoundingClientRect()
+  return {
+    w: Math.max(l.viewMin, Math.min(l.viewWidth, Math.floor(box.width))),
+    h: Math.max(l.viewMin, Math.min(l.viewHeight, Math.floor(box.height))),
+    s: Math.min(2, Math.max(1, Math.round(devicePixelRatio || 1))),
+    m: coarse,
   }
 }
 
-/** Reads the browser's state: true, 'gone' when the demo says it has ended,
- * or false when it couldn't be reached. */
-async function refresh() {
-  try {
-    const answer = await fetch(`/api/browsers/${id}`)
-    if (answer.status === 404) return 'gone'
-    if (!answer.ok) return false
-    state = await answer.json()
-  } catch {
-    return false
+function place(v) {
+  $('shot').style.width = `${v.w}px`
+  $('shot').style.height = `${v.h}px`
+}
+
+function send(message) {
+  if (socket?.readyState === WebSocket.OPEN)
+    socket.send(JSON.stringify(message))
+}
+
+const WOKE = {
+  made: (s) => `Your browser is ready, made in <b>${s}</b>.`,
+  awake: (s) => `Your browser was awake: back in <b>${s}</b>.`,
+  memory: (s) =>
+    `Woke from sleep in <b>${s}</b>, with every tab as you left it.`,
+  files: (s) =>
+    `Started again in <b>${s}</b>: it was stopped to make room, so your tabs reopened and your cookies are kept.`,
+}
+
+function paintTabs(tabs, active) {
+  const list = $('tabs')
+  list.replaceChildren()
+  for (const tab of tabs) {
+    const item = document.createElement('div')
+    item.className = tab.id === active ? 'tab on' : 'tab'
+    const label = document.createElement('button')
+    label.type = 'button'
+    label.className = 't'
+    label.textContent =
+      tab.url === 'about:blank' ? 'new tab' : tab.title || tab.url
+    label.title = tab.url
+    label.onclick = () => send({ t: 'show', tab: tab.id })
+    const close = document.createElement('button')
+    close.type = 'button'
+    close.className = 'x'
+    close.textContent = 'x'
+    close.title = 'close tab'
+    close.onclick = () => send({ t: 'close', tab: tab.id })
+    item.append(label, close)
+    list.append(item)
   }
-  paintPages()
-  paintStatus()
-  return true
+  const add = document.createElement('button')
+  add.type = 'button'
+  add.className = 'add'
+  add.textContent = '+'
+  add.title = 'new tab'
+  add.onclick = () => send({ t: 'new' })
+  list.append(add)
 }
 
-function ready() {
-  $('addr').disabled = false
-  $('go').disabled = false
-  $('addr').focus()
+function onMessage(text) {
+  if (text.startsWith(FRAME)) {
+    const data = text.slice(FRAME.length, -2)
+    $('shot').src = `data:image/jpeg;base64,${data}`
+    if (opening) {
+      const waited = performance.now() - opening
+      opening = 0
+      $('shot').hidden = false
+      cover()
+      line(WOKE[how]?.(seconds(waited)) ?? '')
+      controls(true)
+      retries = 0
+    }
+    return
+  }
+  const m = JSON.parse(text)
+  if (m.t === 'status')
+    line(m.text === 'making' ? 'Making your browser' : 'Waking your browser')
+  else if (m.t === 'ready') how = m.how
+  else if (m.t === 'tabs') paintTabs(m.tabs, m.active)
+  else if (m.t === 'nav') {
+    if (document.activeElement !== $('addr'))
+      $('addr').value = m.url === 'about:blank' ? '' : m.url
+    if ('back' in m) {
+      $('back').disabled = !m.back
+      $('forward').disabled = !m.forward
+    }
+  } else if (m.t === 'note') line(esc(m.text))
+  else if (m.t === 'busy' || m.t === 'failed') {
+    controls(false)
+    cover(m.text, 'try again', () => connect())
+    line(esc(m.text), true)
+  } else if (m.t === 'asleep') {
+    // Shown by the close that follows.
+  }
 }
 
-$('go-form').onsubmit = async (event) => {
-  event.preventDefault()
-  const typed = $('addr').value.trim()
-  if (!typed || !id) return
-  $('go').disabled = true
-  $('addr').disabled = true
-  $('shot').hidden = true
-  const started = performance.now()
-  const tick = setInterval(
-    () =>
-      note(
-        `loading ${typed} · ${seconds(performance.now() - started)}`,
-      ),
-    100,
+function connect() {
+  socket?.close()
+  cover('Waking your browser')
+  view = measure()
+  place(view)
+  const query = new URLSearchParams({
+    w: view.w,
+    h: view.h,
+    s: view.s,
+    m: view.m ? '1' : '0',
+  })
+  const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:'
+  const ws = new WebSocket(
+    `${scheme}//${location.host}/api/browsers/${id}/screen?${query}`,
   )
-  try {
-    const answer = await fetch(`/api/browsers/${id}/visit`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url: typed }),
+  socket = ws
+  opening = performance.now()
+  how = ''
+  const ticking = setInterval(() => {
+    if (opening && ws === socket)
+      $('cover-text').textContent =
+        `Waking your browser · ${seconds(performance.now() - opening)}`
+    else clearInterval(ticking)
+  }, 100)
+  ws.onmessage = (event) => ws === socket && onMessage(event.data)
+  ws.onclose = (event) => {
+    if (ws !== socket) return
+    socket = null
+    opening = 0
+    controls(false)
+    if (event.code === CLOSE.idle) {
+      if ($('cover').hidden || $('cover-go').hidden)
+        cover(
+          'Your browser fell asleep after a while untouched. Its tabs are kept.',
+          'wake it',
+          () => connect(),
+        )
+    } else if (event.code === CLOSE.replaced)
+      cover('Your browser is open in another tab.', 'show it here', () =>
+        connect(),
+      )
+    else if (event.code === CLOSE.gone) {
+      remember('')
+      cover(
+        'That browser is gone: browsers are deleted a day after their last use.',
+        'get a new one',
+        () => {
+          location.hash = 'new'
+          location.reload()
+        },
+      )
+    } else if (retries < 3) {
+      // A dropped connection: the browser is still there, so the page opens it again.
+      retries++
+      setTimeout(connect, 1000 * retries)
+    } else
+      cover('The connection to your browser keeps dropping.', 'try again', () =>
+        connect(),
+      )
+  }
+}
+
+// The screen: pointer and wheel, at the view's own CSS pixels.
+const shot = $('shot')
+function point(e) {
+  const box = shot.getBoundingClientRect()
+  return {
+    x: Math.round(e.clientX - box.left),
+    y: Math.round(e.clientY - box.top),
+  }
+}
+let moving = null
+shot.addEventListener('pointerdown', (e) => {
+  e.preventDefault()
+  shot.setPointerCapture(e.pointerId)
+  // On a desktop the keys go to the browser at once; a phone's keyboard opens from `keys`.
+  if (!coarse) $('keys').focus({ preventScroll: true })
+  send({
+    t: 'mouse',
+    e: 'down',
+    ...point(e),
+    b: e.button,
+    n: e.pointerType === 'mouse' ? e.detail || 1 : 1,
+    m: modifiers(e),
+  })
+})
+shot.addEventListener('pointerup', (e) => {
+  send({
+    t: 'mouse',
+    e: 'up',
+    ...point(e),
+    b: e.button,
+    n: e.pointerType === 'mouse' ? e.detail || 1 : 1,
+    m: modifiers(e),
+  })
+})
+shot.addEventListener('pointercancel', (e) => {
+  send({ t: 'mouse', e: 'up', ...point(e), b: 0, n: 1, m: 0 })
+})
+shot.addEventListener('pointermove', (e) => {
+  // One move a frame: the browser needs no more.
+  const first = moving === null
+  moving = { ...point(e), hb: e.buttons, m: modifiers(e) }
+  if (first)
+    requestAnimationFrame(() => {
+      send({ t: 'mouse', e: 'move', ...moving })
+      moving = null
     })
-    const body = await answer.json()
-    clearInterval(tick)
-    if (!answer.ok) return note(body.error, true)
-    config.pagesLeftToday = Math.max(0, config.pagesLeftToday - 1)
-    await refresh()
-    show(body)
-  } catch (error) {
-    clearInterval(tick)
-    note(String(error), true)
-  } finally {
-    ready()
-  }
+})
+shot.addEventListener(
+  'wheel',
+  (e) => {
+    e.preventDefault()
+    const unit = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? view.h : 1
+    send({
+      t: 'wheel',
+      ...point(e),
+      dx: e.deltaX * unit,
+      dy: e.deltaY * unit,
+      m: modifiers(e),
+    })
+  },
+  { passive: false },
+)
+shot.addEventListener('contextmenu', (e) => e.preventDefault())
+
+// Keys: a hidden field holds the focus, so a phone's keyboard can open and typing reaches it.
+const keys = $('keys')
+function key(e, type) {
+  const text =
+    type === 'down' && e.key === 'Enter'
+      ? '\r'
+      : type === 'down' && e.key.length === 1 && !e.ctrlKey && !e.metaKey
+        ? e.key
+        : ''
+  send({
+    t: 'key',
+    e: type,
+    key: e.key,
+    code: e.code,
+    kc: e.keyCode,
+    text,
+    m: modifiers(e),
+  })
 }
+// Ctrl+V or Cmd+V is left to this page, so its paste event below carries the clipboard's text: the
+// remote browser can't read this machine's clipboard.
+const pastes = (e) =>
+  (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'v'
+keys.addEventListener('keydown', (e) => {
+  // A phone's keyboard says "Unidentified"; its text arrives as input instead.
+  if (e.key === 'Unidentified' || e.isComposing || e.keyCode === 229) return
+  if (pastes(e)) return
+  e.preventDefault()
+  key(e, 'down')
+})
+keys.addEventListener('keyup', (e) => {
+  if (e.key === 'Unidentified' || e.isComposing || e.keyCode === 229) return
+  if (pastes(e)) return
+  e.preventDefault()
+  key(e, 'up')
+})
+keys.addEventListener('beforeinput', (e) => {
+  e.preventDefault()
+  const press = (k, code, kc, text = '') => {
+    send({ t: 'key', e: 'down', key: k, code, kc, text, m: 0 })
+    send({ t: 'key', e: 'up', key: k, code, kc, m: 0 })
+  }
+  if (e.inputType === 'deleteContentBackward')
+    press('Backspace', 'Backspace', 8)
+  else if (
+    e.inputType === 'insertLineBreak' ||
+    e.inputType === 'insertParagraph'
+  )
+    press('Enter', 'Enter', 13, '\r')
+  else if (e.data) send({ t: 'text', s: e.data.slice(0, l.textChars) })
+})
+keys.addEventListener('paste', (e) => {
+  e.preventDefault()
+  const text = e.clipboardData?.getData('text/plain')
+  if (text) send({ t: 'text', s: text.slice(0, l.textChars) })
+})
+$('kbd').onclick = () => keys.focus()
+
+// The bar.
+$('go-form').onsubmit = (e) => {
+  e.preventDefault()
+  const typed = $('addr').value.trim()
+  if (!typed) return
+  send({ t: 'go', url: typed })
+  $('addr').blur()
+  if (!coarse) keys.focus({ preventScroll: true })
+}
+$('back').onclick = () => send({ t: 'back' })
+$('forward').onclick = () => send({ t: 'forward' })
+$('reload').onclick = () => send({ t: 'reload' })
+$('addr').onfocus = () => $('addr').select()
+
+let resizing = 0
+addEventListener('resize', () => {
+  clearTimeout(resizing)
+  resizing = setTimeout(() => {
+    if (!socket) return
+    const next = measure()
+    if (view && next.w === view.w && next.h === view.h && next.s === view.s)
+      return
+    view = next
+    place(view)
+    send({ t: 'view', ...view })
+  }, 200)
+})
+// A page that comes back into view finds its socket closed if the phone slept: it reopens.
+document.addEventListener('visibilitychange', () => {
+  if (
+    document.visibilityState === 'visible' &&
+    id &&
+    !socket &&
+    $('cover-go').hidden
+  )
+    connect()
+})
 
 /** The widget of the last attempt: removed before the next, so a retry gets a fresh token. */
 let widget = null
-
 function turnstileToken() {
   return new Promise((resolve, reject) => {
     const box = $('ts')
@@ -181,10 +415,11 @@ function turnstileToken() {
         sitekey: config.siteKey,
         appearance: 'interaction-only',
         callback: resolve,
-        'error-callback': () => reject(new Error('the check that you are a person failed')),
+        'error-callback': () =>
+          reject(new Error('the check that you are a person failed')),
         'before-interactive-callback': () => {
           box.classList.add('shown')
-          note('One check that you are a person: bottom right')
+          line('One check that you are a person: bottom right')
         },
         'after-interactive-callback': () => box.classList.remove('shown'),
       })
@@ -196,16 +431,14 @@ function turnstileToken() {
 
 /** Makes the visitor's browser; false, with the reason shown, when it can't. */
 async function create() {
-  note('checking that you are a person')
+  line('Checking that you are a person')
   let token
   try {
     token = await turnstileToken()
   } catch (error) {
-    note(`${error.message}. Try again.`, true)
+    line(`${esc(error.message)}. Try again.`, true)
     return false
   }
-  note('making your browser')
-  const t = performance.now()
   let answer
   let body
   try {
@@ -216,47 +449,33 @@ async function create() {
     })
     body = await answer.json()
   } catch (error) {
-    note(`The request failed (${error.message}). Try again.`, true)
+    line(`The request failed (${esc(error.message)}). Try again.`, true)
     return false
   }
   if (!answer.ok) {
-    note(body.error ?? `The demo answered ${answer.status}. Try again.`, true)
+    line(
+      esc(body.error ?? `The demo answered ${answer.status}. Try again.`),
+      true,
+    )
     return false
   }
   id = body.id
+  name = body.name
   remember(id)
-  await refresh()
-  note(
-    `Your browser ${body.name} is ready, made in ${Math.round(performance.now() - t)} ms. It is kept ${lifetime()}.`,
-  )
-  ready()
+  $('s-name').textContent = name
   return true
 }
 
-// The click that focuses the bar selects its address; its mouseup would
-// otherwise drop the selection.
-let focusing = false
-$('addr').onfocus = () => {
-  $('addr').select()
-  focusing = true
-}
-$('addr').onmouseup = (event) => {
-  if (focusing) event.preventDefault()
-  focusing = false
-}
-
 $('s-code').onclick = () => {
-  $('get').hidden = claimed
-  // Shown and scrolled to, unless it is already what the visitor sees.
   const showing = !$('first').hidden && !$('how').hidden
   $('how').hidden = false
   $('first').hidden = showing
   if (!showing) $('how').scrollIntoView({ behavior: 'smooth' })
 }
-paintStatus()
+$('s-fill').textContent =
+  `sleeps when you leave, or after ${span(l.idleMs)} untouched · deleted ${span(l.lifetimeMs)} after your last use`
 $('limits').textContent =
-  `yours for ${Math.round(l.lifetimeMs / 3600000)} h after your last visit, ${l.maxAgeDays} days at most`
-$('c-day').textContent = l.pagesPerDay
+  `yours for ${span(l.lifetimeMs)} after your last visit, ${l.maxAgeDays} days at most`
 $('copy-cli').onclick = async () => {
   const lines = [...document.querySelectorAll('.cli code')]
     .map((code) => code.textContent)
@@ -270,32 +489,28 @@ $('how-link').onclick = (event) => {
   $('how').scrollIntoView({ behavior: 'smooth' })
 }
 
-let unreachable = false
 const recall = recalled()
 if (recall) {
-  id = recall
-  const found = await refresh()
-  if (found === true) {
+  const answer = await fetch(`/api/browsers/${recall}`).catch(() => null)
+  if (answer?.ok) {
+    const state = await answer.json()
+    id = recall
+    name = state.name
     remember(id)
-    note(
-      `Your browser ${state.name}, made ${span(Date.now() - state.createdAt)} ago, with ${state.visits.length} pages kept.`,
-    )
-    if (state.visits[0]) show(state.visits[0])
-    ready()
-  } else if (found === 'gone') {
-    id = ''
+    $('s-name').textContent = name
+  } else if (answer?.status === 404) {
     remember('')
-    note(`That browser is gone (browsers are kept ${lifetime()}); get a new one.`)
+    line(
+      'That browser is gone: browsers are deleted a day after their last use. Get a new one.',
+    )
   } else {
     // Unreachable is not gone: the id stays, and a reload finds the browser.
-    unreachable = true
-    note('The demo could not be reached. Reload to find your browser.', true)
+    id = recall
   }
 }
-// Until a browser is made, the first screen comes back after a refusal, with
-// the reason under it, so the visitor can try again without reloading.
-claimed = Boolean(id) || unreachable
-while (!claimed) {
+// Until a browser is made, the first screen comes back after a refusal, with the reason under
+// it, so the visitor can try again without reloading.
+while (!id) {
   $('first').hidden = false
   $('get').hidden = false
   $('get').focus()
@@ -303,12 +518,12 @@ while (!claimed) {
     $('get').onclick = resolve
   })
   $('first').hidden = true
-  claimed = await create()
-  if (!claimed) {
+  if (!(await create())) {
     const why = $('c-err') ?? document.createElement('p')
     why.id = 'c-err'
-    why.className = 'err'
-    why.textContent = $('note').textContent
+    why.textContent = $('line').textContent
     $('get').after(why)
   }
 }
+$('first').hidden = true
+connect()

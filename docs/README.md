@@ -71,8 +71,8 @@ Every page of the Hermitbox documentation, grouped as in the sidebar. New here? 
   sandbox per visitor on a server you run, with a terminal in the browser.
 - [Get your own MCP URL](showcases/get-your-own-mcp-url.md): an MCP URL for any AI agent, with a
   Hermitbox sandbox behind it that sleeps between calls.
-- [Get your own browser on Cloudflare](showcases/get-your-own-browser.md): a web browser per
-  visitor, loading pages in an engine that runs in Workers and keeping their screenshots.
+- [Get your own browser](showcases/get-your-own-browser.md): Chromium of your own in a sandbox,
+  live in the page, that sleeps when you leave and wakes with every tab as you left it.
 - [Rewind and fork a Linux machine](showcases/rewind-and-fork-a-linux-machine.md): a Linux machine
   in the browser to snapshot, rewind, fork beside itself and put to sleep until the next key.
 

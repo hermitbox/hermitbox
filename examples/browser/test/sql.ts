@@ -1,6 +1,8 @@
 /** `ctx.storage.sql`'s shape over bun:sqlite, for tests. */
 import { Database } from 'bun:sqlite'
-import type { Sql } from '../src/pages.ts'
+
+/** The part of `SqlStorage` the gate uses. */
+type Sql = Pick<SqlStorage, 'exec'>
 
 export function memorySql(): Sql {
   const db = new Database(':memory:')
