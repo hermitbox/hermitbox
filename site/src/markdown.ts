@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** The Markdown pages in the design system's docs parts, at build time: every code block in a
  * code frame (`.hb-frame`, a title strip and a copy button, a coral `$` before each shell command),
- * every table a data sheet (`.hb-dtable`), `:::note` and its kind as `.hb-aside` with a mono
+ * a Mermaid block's frame inside the figure `diagrams.ts` draws it in (`.hb-diagram`), every table
+ * a data sheet (`.hb-dtable`), `:::note` and its kind as `.hb-aside` with a mono
  * label, long inline code marked `long`, and each heading's anchor as the margin `#`. Not for the
  * canonical Markdown, which stays as written, and not for anything the pages say. */
 import type { AstroUserConfig } from 'astro'
@@ -51,6 +52,8 @@ const labels: Record<string, string> = {
 const shell = (lang: string) => labels[lang] === 'shell'
 /** Prose (an agent prompt, a list of words) wraps; code keeps its lines. */
 const prose = (lang: string) => labels[lang] === 'text'
+/** A Mermaid block is a diagram, drawn in the page from its source. */
+export const diagram = (lang: string) => lang === 'mermaid'
 
 /** The 1-based lines of a shell block that start a command: not blank, not a comment, and not
  * inside a quote or after a backslash that carries the line before on. */
@@ -132,7 +135,13 @@ export const codeFrame: Transformer = {
       bar,
       ...(root.children as Node[]),
     ])
-    return { ...root, children: [frame as (typeof root.children)[number]] }
+    // A diagram's source stays in its frame, which `diagrams.ts` replaces with the drawing.
+    const block = diagram(lang)
+      ? element('figure', { class: 'hb-diagram', 'data-hb-diagram': lang }, [
+          frame,
+        ])
+      : frame
+    return { ...root, children: [block as (typeof root.children)[number]] }
   },
 }
 

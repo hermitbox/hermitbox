@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Real-browser check of the built docs site (`site/dist/`): serves the static build over local
  * HTTP and exercises the "on this page" depth gauge, scroll-spy, heading jumps, sticky/scroll
- * bounds, Markdown twin links, keyboard/ARIA accessibility, client-router swaps and phone->desktop
+ * bounds, Markdown twin links, keyboard/ARIA accessibility, client-router swaps, Mermaid diagrams and phone->desktop
  * resizing in headless Chromium through `playwright-core`. Not for static HTML parsing (`html.ts`). */
 
 import { existsSync, readdirSync, statSync } from 'node:fs'
@@ -709,6 +709,64 @@ async function checkEveryPageFits(browser: Browser, origin: string) {
   assert(failures.length === 0, failures.join('; '))
 }
 
+/** A Mermaid block is drawn as an SVG in the page, its source frame hidden, in the design
+ * system's tokens: the boxes take `--surface` in the dark theme, and again in the light one after
+ * the theme switch, without being drawn again. */
+async function checkDiagram(browser: Browser, origin: string) {
+  const context = await browser.newContext({ viewport: DESKTOP })
+  const page = await context.newPage()
+  const errors = trackErrors(page)
+  try {
+    await page.goto(`${origin}${base}reference/architecture/`, {
+      waitUntil: 'load',
+    })
+    const drawing = page.locator('.hb-diagram .hb-diagram__svg svg')
+    await drawing.waitFor({ timeout: 20_000 })
+    const read = () =>
+      page.evaluate(() => {
+        const box = document.querySelector('.hb-diagram__svg .node rect')
+        const root = getComputedStyle(document.documentElement)
+        return {
+          fill: box ? getComputedStyle(box).fill : '',
+          surface: root.getPropertyValue('--surface').trim(),
+          frame: document.querySelector<HTMLElement>('.hb-diagram .hb-frame')
+            ?.hidden,
+          labels: document.querySelector('.hb-diagram__svg')?.textContent,
+        }
+      })
+    const hex = (value: string) =>
+      `#${(value.match(/\d+/g) ?? [])
+        .slice(0, 3)
+        .map((part) => Number(part).toString(16).padStart(2, '0'))
+        .join('')}`.toUpperCase()
+    const theme = (name: string) =>
+      page.evaluate((value) => {
+        document.documentElement.dataset.theme = value
+      }, name)
+    await theme('dark')
+    const dark = await read()
+    assert(dark.frame === true, 'diagram: the source frame stays shown')
+    assert(
+      dark.labels?.includes('hermitboxd') && dark.labels.includes('S3'),
+      'diagram: the drawing lacks its labels',
+    )
+    assert(
+      hex(dark.fill) === dark.surface.toUpperCase(),
+      `diagram: box fill ${dark.fill} is not --surface ${dark.surface}`,
+    )
+    await theme('light')
+    const light = await read()
+    assert(
+      light.surface !== dark.surface &&
+        hex(light.fill) === light.surface.toUpperCase(),
+      `diagram: box fill ${light.fill} doesn't follow the light --surface ${light.surface}`,
+    )
+    assert(errors.length === 0, `diagram errors: ${errors.join('; ')}`)
+  } finally {
+    await context.close()
+  }
+}
+
 async function main() {
   const executablePath = findChrome()
   const server = startStaticServer(join(site, 'dist'))
@@ -737,10 +795,11 @@ async function main() {
     await checkDesktopPage(browser, server.origin, 'hosting/')
     await checkShortPageTallViewport(browser, server.origin)
     await checkClientRouterSwap(browser, server.origin)
+    await checkDiagram(browser, server.origin)
     await checkPhoneAndResize(browser, server.origin)
     await checkEveryPageFits(browser, server.origin)
     console.log(
-      'Site browser check: depth gauge, scroll-spy, links, markdown, keyboard, client swaps, phone layout and every page at three widths pass',
+      'Site browser check: depth gauge, scroll-spy, links, markdown, keyboard, client swaps, diagrams, phone layout and every page at three widths pass',
     )
   } finally {
     await browser?.close()
