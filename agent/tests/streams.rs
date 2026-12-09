@@ -303,3 +303,142 @@ async fn port_assignments_restore_from_an_atomic_checkpoint() {
     );
     assert!(!outside.path().join("file").exists());
 }
+
+/// A terminal socket with a token that sets no exec limit, so only its socket ends its shell.
+async fn open_terminal(
+    url: &str,
+    agent: &Agent,
+) -> tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>> {
+    let token = agent
+        .key
+        .sign(&Claims {
+            sandbox: "one".into(),
+            epoch: 1,
+            issued_at: now(),
+            expires_at: now() + 60,
+            scope: Scope::Sandbox,
+            max_ports: 0,
+            max_exec_seconds: None,
+            file: None,
+        })
+        .unwrap();
+    let mut request = format!("{url}/_hermitbox/terminal")
+        .into_client_request()
+        .unwrap();
+    request.headers_mut().insert(
+        "sec-websocket-protocol",
+        format!("hermitbox, hermitbox-token.{token}")
+            .parse()
+            .unwrap(),
+    );
+    tokio_tungstenite::connect_async(request).await.unwrap().0
+}
+
+async fn type_line(
+    socket: &mut tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>,
+    line: &str,
+) {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    socket
+        .send(Message::Text(
+            serde_json::json!({"type":"stdin","bytes":STANDARD.encode(format!("{line}\n"))})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+}
+
+/// Waits for the terminal's command to write its own process id into `file`.
+async fn written_pid(file: &std::path::Path) -> i32 {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Some(pid) = std::fs::read_to_string(file)
+                .ok()
+                .and_then(|text| text.trim().parse().ok())
+            {
+                return pid;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the terminal ran its command")
+}
+
+/// Whether `pid` has exited: gone from `/proc`, or a zombie nobody has reaped yet.
+fn gone(pid: i32) -> bool {
+    std::fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |stat| {
+        stat.rsplit_once(')')
+            .is_some_and(|(_, rest)| rest.trim_start().starts_with('Z'))
+    })
+}
+
+/// The one shell the agent runs, as `/terminal` started it.
+fn shell(agent: &Agent) -> hermitbox_agent::process::View {
+    let mut shells = agent.processes.list();
+    assert_eq!(shells.len(), 1, "one terminal, one shell");
+    shells.remove(0)
+}
+
+async fn until_ended(agent: &Agent, within: Duration) -> Duration {
+    let started = std::time::Instant::now();
+    while shell(agent).running {
+        assert!(
+            started.elapsed() < within,
+            "the shell still runs {within:?} after its socket closed"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    started.elapsed()
+}
+
+#[tokio::test]
+async fn a_closed_terminal_socket_hangs_up_its_shell_and_its_command() {
+    let (dir, agent, _) = fixture().await;
+    let (url, server) = serve(router(agent.clone())).await;
+    let mut socket = open_terminal(&url, &agent).await;
+    let file = dir.path().join("foreground.pid");
+    type_line(
+        &mut socket,
+        &format!("sh -c 'echo $$ > {}; exec sleep 300'", file.display()),
+    )
+    .await;
+    let foreground = written_pid(&file).await;
+    assert!(shell(&agent).running);
+    socket.close(None).await.unwrap();
+    drop(socket);
+    // Well inside the stop's grace: the hang-up ended it, not the kill after the grace.
+    until_ended(&agent, Duration::from_secs(2)).await;
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while !gone(foreground) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the shell's foreground command was hung up with it");
+    server.abort();
+}
+
+#[tokio::test]
+async fn a_shell_that_ignores_the_hang_up_is_killed_after_the_grace() {
+    let (dir, agent, _) = fixture().await;
+    let (url, server) = serve(router(agent.clone())).await;
+    let mut socket = open_terminal(&url, &agent).await;
+    let file = dir.path().join("shell.pid");
+    type_line(
+        &mut socket,
+        &format!("trap '' HUP; echo $$ > {}", file.display()),
+    )
+    .await;
+    written_pid(&file).await;
+    socket.close(None).await.unwrap();
+    drop(socket);
+    let grace = hermitbox_agent::vm_shutdown::DEFAULT_GRACE;
+    let ended = until_ended(&agent, grace + Duration::from_secs(3)).await;
+    assert!(
+        ended >= grace / 2,
+        "ended after {ended:?}, before the grace"
+    );
+    server.abort();
+}
