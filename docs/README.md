@@ -61,6 +61,8 @@ Every page of the Hermitbox documentation, grouped as in the sidebar. New here? 
 
 - [Showcases](showcases/index.md): things to build with Hermitbox, each a live demo and a page that
   rebuilds it in your own account.
+- [Get your own agent](showcases/get-your-own-agent.md): a chat with an AI agent that has its own
+  sandbox, runs commands and servers there, and gives you a link to what it serves.
 - [Get your own sandbox on a real server](showcases/get-your-own-sandbox.md): a real Hermitbox
   sandbox per visitor on a server you run, with a terminal in the browser.
 - [Get your own browser on Cloudflare](showcases/get-your-own-browser.md): a web browser per
