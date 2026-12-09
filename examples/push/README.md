@@ -70,16 +70,17 @@ git push ──▶ Worker ──▶ Artifacts (the repository)
 
 Every limit is a Worker variable with a small default in `src/limits.ts`; the showcase lists them.
 
-## Use it, or host your own
-
-You need [Bun](https://bun.sh) and a Cloudflare Workers Paid account (Artifacts, Workers and Durable
-Objects run there) to host it.
-
-### Use the hosted one
+## Use the hosted one
 
 ```sh
 git push https://push.hermitbox.dev/<name> main
 ```
+
+## Run it
+
+Host your own on Cloudflare alone, or on Cloudflare with your own Linux server. You need
+[Bun](https://bun.sh) and a Cloudflare Workers Paid account (Artifacts, Workers and Durable Objects
+run there).
 
 ### Host it on Cloudflare (`wrangler.cloudflare.jsonc`)
 
