@@ -129,6 +129,15 @@ export async function find(hb: Hermitbox, id: string): Promise<Found> {
   }
 }
 
+/** Hermitbox's code for a request no node has room for now. Control writes it
+ * (`refusalMessage` in control/src/public-api.ts) and exports no constant. */
+const NO_ROOM = 'no_room'
+
+/** Whether `error` is the host saying it has no room for another computer. */
+export function full(error: unknown) {
+  return error instanceof HermitboxError && error.code === NO_ROOM
+}
+
 /** Wakes `box` and says how long Hermitbox took, in milliseconds. */
 export async function wake(box: Sandbox) {
   const started = Date.now()
