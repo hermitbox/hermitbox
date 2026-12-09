@@ -1,0 +1,7 @@
+# Copy to .dev.vars for `wrangler dev`. The API URL and key are your Hermitbox's: `hermitbox up`
+# prints them, and `hermitbox config key` prints the key again. The Turnstile pair is Cloudflare's
+# test keys, which always pass.
+HERMITBOX_API_URL="https://sandboxes.example.com"
+HERMITBOX_API_KEY="your-api-key"
+TURNSTILE_SITE_KEY="1x00000000000000000000AA"
+TURNSTILE_SECRET="1x0000000000000000000000000000000AA"
