@@ -108,7 +108,7 @@ The Cloudflare preset runs `HermitboxControl` and `HermitboxContainer` inside th
    git push https://<host>/my-app main
    ```
 
-   To remove the deploy later without leaving the Container application billing, delete the Worker (`bunx wrangler delete --config wrangler.cloudflare.jsonc`), remove its container app (`bunx wrangler containers list`, then `bunx wrangler containers delete <id>`), and remove the R2 bucket (`hermitbox-push-snapshots`).
+   To remove the deploy later without leaving the Container application billing, delete the Worker (`bunx wrangler delete --config wrangler.cloudflare.jsonc`), remove its container app (`bunx wrangler containers list`, then `bunx wrangler containers delete <id>`), empty and remove the R2 bucket (`hermitbox-push-snapshots`; Cloudflare refuses to delete a bucket that still holds objects), and delete the `*.<host>` DNS record. Deleting the Worker removes its routes, the Custom Domain and its certificate.
 
 ### Option B: Linux host (`wrangler.toml`)
 

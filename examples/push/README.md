@@ -91,6 +91,8 @@ bunx wrangler containers delete <container-app-id>
 bunx wrangler r2 bucket delete hermitbox-push-snapshots
 ```
 
+Deleting the Worker also removes its routes, the Custom Domain and its certificate. Cloudflare refuses to delete an R2 bucket that still holds objects, so delete the objects in `hermitbox-push-snapshots` first, and delete the `*.<host>` DNS record you added by hand.
+
 ### Preset 2: Linux host (`wrangler.toml`, used by `push.hermitbox.dev`)
 
 Point the Worker at a Hermitbox host it can reach by setting its API URL and a project key in `.dev.vars` (or Worker secrets for production), then push any repository to the local remote from another terminal:
