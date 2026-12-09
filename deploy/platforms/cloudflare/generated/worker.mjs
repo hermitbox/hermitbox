@@ -519,6 +519,32 @@ function validateCloudflareSpec(spec, declaredImages, aliases, fixedInstanceType
 __name(validateCloudflareSpec, "validateCloudflareSpec");
 
 // integrations/cloudflare/src/backend.ts
+var BACKEND_ERROR_NAME = new ContainerBackendError("backend_failed", "").name;
+function backendErrorFromRpc(error) {
+  if (error instanceof ContainerBackendError) return error;
+  if (!(error instanceof Error) || error.name !== BACKEND_ERROR_NAME) {
+    return error;
+  }
+  const { code, missing, remediation } = error;
+  if (typeof code !== "string") return error;
+  return new ContainerBackendError(code, error.message, missing, remediation);
+}
+__name(backendErrorFromRpc, "backendErrorFromRpc");
+function withBackendErrors(runtime) {
+  return Object.fromEntries(
+    Object.entries(runtime).map(([name, call]) => [
+      name,
+      async (...args) => {
+        try {
+          return await call(...args);
+        } catch (error) {
+          throw backendErrorFromRpc(error);
+        }
+      }
+    ])
+  );
+}
+__name(withBackendErrors, "withBackendErrors");
 var DEFAULT_WAIT_MS = 30 * SDK_DEFAULTS.secondMs;
 var CloudflareContainerBackend = class {
   constructor(host) {
@@ -2145,7 +2171,7 @@ var HermitboxControl = class extends DurableObject {
       configuredInstanceType: /* @__PURE__ */ __name(() => this.containerStub("__images__").configuredInstanceType(), "configuredInstanceType"),
       instance: /* @__PURE__ */ __name((id) => {
         const stub = this.containerStub(id);
-        return {
+        return withBackendErrors({
           readRecord: /* @__PURE__ */ __name(() => stub.readRecord(), "readRecord"),
           startWithGeneration: /* @__PURE__ */ __name((generation, config) => stub.startWithGeneration(id, generation, config), "startWithGeneration"),
           endpoint: /* @__PURE__ */ __name(async (port) => {
@@ -2172,7 +2198,7 @@ var HermitboxControl = class extends DurableObject {
           updateEgress: /* @__PURE__ */ __name((egress, generation) => stub.setEgressPolicy(egress, generation), "updateEgress"),
           snapshot: /* @__PURE__ */ __name((sandboxId) => stub.snapshotData(sandboxId), "snapshot"),
           restore: /* @__PURE__ */ __name((_sandboxId, snapshotId, generation) => stub.restoreData(snapshotId, generation), "restore")
-        };
+        });
       }, "instance"),
       deleteSnapshot: /* @__PURE__ */ __name(async (snapshotId) => {
         const bucket = this.env.SNAPSHOTS;
@@ -3492,21 +3518,24 @@ __name(probeSandboxShim, "probeSandboxShim");
 var SLEEP_MARKERS = {
   requested: "/tmp/.hermitbox-sleep-requested",
   quiesced: "/tmp/.hermitbox-sleep-quiesced",
-  child: "/tmp/.hermitbox-workload-pid"
+  child: "/tmp/.hermitbox-workload-pid",
+  resume: "/tmp/.hermitbox-sleep-resume"
 };
 var QUIESCE_POLL_MS = 100;
 var QUIESCE_AFTER_KILL_MS = 2 * SDK_DEFAULTS.secondMs;
-var QUIESCED_HOLD_SECONDS = 600;
+var RESUME_TIMEOUT_MS = 10 * SDK_DEFAULTS.secondMs;
 var SUPERVISE_SH = [
-  'requested="$1"; quiesced="$2"; childfile="$3"; shift 3',
+  'requested="$1"; quiesced="$2"; childfile="$3"; resume="$4"; shift 4',
   "set +e",
-  '"$@" & child=$!',
-  'echo "$child" > "$childfile"',
   `trap 'kill -TERM "$child" 2>/dev/null' TERM`,
   `trap 'kill -INT "$child" 2>/dev/null' INT`,
+  'while :; do "$@" & child=$!',
+  'echo "$child" > "$childfile"',
   'while :; do wait "$child"; code=$?; kill -0 "$child" 2>/dev/null || break; done',
-  `if [ -e "$requested" ]; then : > "$quiesced"; sleep ${QUIESCED_HOLD_SECONDS}; fi`,
-  'exit "$code"'
+  '[ -e "$requested" ] || exit "$code"',
+  ': > "$quiesced"',
+  'while [ ! -e "$resume" ]; do sleep 0.2; done',
+  'rm -f "$resume" "$requested" "$quiesced"; done'
 ].join("; ");
 function buildBootEntrypoint(entrypoint, options) {
   if (!entrypoint?.length) {
@@ -3538,7 +3567,12 @@ function buildBootEntrypoint(entrypoint, options) {
   }
   if (supervise) {
     parts.push(SUPERVISE_SH);
-    args.push(supervise.requested, supervise.quiesced, supervise.child);
+    args.push(
+      supervise.requested,
+      supervise.quiesced,
+      supervise.child,
+      supervise.resume
+    );
   } else {
     parts.push('exec "$@"');
   }
@@ -3584,6 +3618,30 @@ async function quiesceSupervisedWorkload(container, signal, graceMs, markers = S
   return pollUntil(Date.now() + QUIESCE_AFTER_KILL_MS);
 }
 __name(quiesceSupervisedWorkload, "quiesceSupervisedWorkload");
+async function resumeHeldWorkload(container, markers = SLEEP_MARKERS, timeoutMs = RESUME_TIMEOUT_MS) {
+  const asked = await execSucceeds(
+    container,
+    'rm -f "$1"; if [ -e "$2" ]; then : > "$3"; fi',
+    [markers.requested, markers.quiesced, markers.resume]
+  );
+  if (!asked) {
+    throw new ContainerBackendError(
+      "backend_failed",
+      "Could not ask the held container to run its workload again"
+    );
+  }
+  const deadline = Date.now() + timeoutMs;
+  while (await execSucceeds(container, 'test -e "$1"', [markers.quiesced])) {
+    if (Date.now() >= deadline) {
+      throw new ContainerBackendError(
+        "backend_failed",
+        "The held container did not run its workload again in time; /data is kept and a wake retries"
+      );
+    }
+    await new Promise((resolve) => setTimeout(resolve, QUIESCE_POLL_MS));
+  }
+}
+__name(resumeHeldWorkload, "resumeHeldWorkload");
 
 // integrations/cloudflare/worker/snapshot-archive.ts
 import {
@@ -3764,15 +3822,26 @@ async function saveSleepArchive(container, env, sandboxId, sleep) {
       "The container exited before /data was saved; the sandbox is stopped"
     );
   }
-  if (!held) console.error("Saving /data of a container booted unsupervised");
-  const record = await captureSnapshotArchive(
-    container,
-    env,
-    sandboxId,
-    await sleep.shimPresent(),
-    sleep.gateway
-  );
-  return record.id;
+  if (held) sleep.held();
+  else console.error("Saving /data of a container booted unsupervised");
+  try {
+    const record = await captureSnapshotArchive(
+      container,
+      env,
+      sandboxId,
+      await sleep.shimPresent(),
+      sleep.gateway
+    );
+    return record.id;
+  } catch (error) {
+    const cause = error instanceof Error ? error.message : String(error);
+    throw new ContainerBackendError(
+      "backend_failed",
+      held ? `The sandbox did not sleep: saving /data to R2 failed (${cause}). Its workload is stopped and its container is kept with /data until a sleep saves it.` : `The sandbox did not sleep: saving /data to R2 failed (${cause}). It is still running.`,
+      "SNAPSHOTS",
+      held ? "Sleep it again once R2 answers, or wake it to run its workload again on the same /data." : "Sleep it again once R2 answers."
+    );
+  }
 }
 __name(saveSleepArchive, "saveSleepArchive");
 async function deleteSnapshotArchive(container, env, snapshotId, gateway) {
@@ -4068,7 +4137,8 @@ var HermitboxContainer = class extends Container {
   }
   /**
    * Stops the workload with the container held, then saves `/data` to R2,
-   * so what the workload wrote on SIGTERM is kept. The caller destroys it.
+   * so what the workload wrote on SIGTERM is kept. The hold is recorded before
+   * the archive is written; the caller records the archive, then destroys it.
    */
   saveDataForSleep(meta) {
     return saveSleepArchive(this.requireContainer(), this.env, meta.id, {
@@ -4076,6 +4146,12 @@ var HermitboxContainer = class extends Container {
       stop: /* @__PURE__ */ __name(() => this.stop("SIGTERM"), "stop"),
       graceMs: this.stopGraceMs,
       shimPresent: /* @__PURE__ */ __name(() => this.shimPresent(), "shimPresent"),
+      held: /* @__PURE__ */ __name(() => {
+        const current = this.loadMeta();
+        if (current?.generation === meta.generation && !current.held) {
+          this.saveMeta({ ...current, held: true });
+        }
+      }, "held"),
       gateway: this.backupGateway()
     });
   }
@@ -4271,7 +4347,8 @@ var HermitboxContainer = class extends Container {
         this.saveMeta({
           ...after,
           state: "stopped",
-          lastChangeMs: Date.now()
+          lastChangeMs: Date.now(),
+          held: void 0
         });
       }
     });
@@ -4279,13 +4356,21 @@ var HermitboxContainer = class extends Container {
   async sleepInstance(generation) {
     await this.withLifecycleLock(async () => {
       const meta = this.assertGeneration(this.loadMeta(), generation);
-      const saved = this.ctx.container?.running ? await this.saveDataForSleep(meta) : void 0;
-      if (saved) await this.destroy();
-      else await this.stopContainer("SIGTERM");
+      if (!this.ctx.container?.running) {
+        await this.stopContainer("SIGTERM");
+        this.markSleeping(meta.generation, void 0);
+        return;
+      }
+      const saved = await this.saveDataForSleep(meta);
       this.markSleeping(meta.generation, saved);
+      await this.destroy();
     });
   }
-  /** Records a sleep, with the archive that holds its `/data` when one was saved. */
+  /**
+   * Records a sleep, with the archive that holds its `/data` when one was
+   * saved. A container ends only after this, so its disk outlives the archive
+   * being recorded.
+   */
   markSleeping(generation, saved) {
     const after = this.loadMeta();
     if (!after || after.generation !== generation) {
@@ -4296,6 +4381,7 @@ var HermitboxContainer = class extends Container {
       ...after,
       state: "sleeping",
       lastChangeMs: Date.now(),
+      held: void 0,
       ...saved ? { sleepSnapshotId: saved } : {}
     });
   }
@@ -4317,27 +4403,39 @@ var HermitboxContainer = class extends Container {
             }
           }
         }
-        if (saved) await this.destroy();
-        else await this.stopContainer("SIGTERM");
+        if (saved) {
+          if (this.loadMeta()?.state === "running") {
+            this.markSleeping(meta.generation, saved);
+          } else {
+            void this.dropArchive(saved);
+          }
+          await this.destroy();
+          return;
+        }
+        await this.stopContainer("SIGTERM");
       }
-      if (this.loadMeta()?.state !== "running") {
-        void this.dropArchive(saved);
-        return;
-      }
-      this.markSleeping(meta.generation, saved);
+      if (this.loadMeta()?.state !== "running") return;
+      this.markSleeping(meta.generation, void 0);
     });
   }
   async wakeLocked(meta) {
     if (this.ctx.container?.running) {
-      if (meta.state === "running") return this.inspectionOf(meta);
+      if (meta.state === "running" && !meta.held) {
+        return this.inspectionOf(meta);
+      }
+      await resumeHeldWorkload(this.requireContainer());
       const awake = {
         ...meta,
         state: "running",
         lastChangeMs: Date.now(),
-        sleepSnapshotId: void 0
+        sleepSnapshotId: void 0,
+        held: void 0
       };
       this.saveMeta(awake);
       await this.dropArchive(meta.sleepSnapshotId);
+      if (meta.config.ports?.length) {
+        await this.waitPorts(meta.config.ports);
+      }
       return this.inspectionOf(awake);
     }
     const secrets = meta.sealedSecrets ? await unsealSecrets(
@@ -4366,7 +4464,9 @@ var HermitboxContainer = class extends Container {
       const meta = this.loadMeta();
       if (!meta || meta.generation !== expectedGeneration) return false;
       if (meta.state === "running") {
-        return Boolean(this.ctx.container?.running);
+        if (!this.ctx.container?.running) return false;
+        if (meta.held) await this.wakeLocked(meta);
+        return true;
       }
       if (meta.state !== "sleeping") return false;
       await this.wakeLocked(meta);

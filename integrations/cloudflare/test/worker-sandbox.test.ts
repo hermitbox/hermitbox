@@ -160,8 +160,13 @@ function createContainerHarness(
 ) {
   const db = new Database(':memory:')
   const r2 = new Map<string, Uint8Array<ArrayBuffer>>()
+  let failingPuts = 0
   const snapshotsBucket = {
     put: async (key: string, value: Uint8Array | ArrayBuffer | string) => {
+      if (failingPuts > 0) {
+        failingPuts -= 1
+        throw new Error('The bucket did not take the object.')
+      }
       r2.set(
         key,
         typeof value === 'string'
@@ -194,6 +199,8 @@ function createContainerHarness(
   let supervised = false
   let sleepRequested = false
   let quiesced = false
+  let resumes = 0
+  /** What `/data` holds on the running container's disk. */
   let workloadData = 'before'
   let resolveMonitor: (() => void) | undefined
   let monitorPromise: Promise<void> = new Promise((resolve) => {
@@ -282,8 +289,15 @@ function createContainerHarness(
         )
       },
     }),
-    exec: async (command: string[]) => {
+    exec: async (
+      command: string[],
+      execOptions?: { stdin?: ReadableStream<Uint8Array> | null },
+    ) => {
       execCommands.push(command)
+      if (command.includes('hermitbox-restore-tar') && execOptions?.stdin) {
+        const archived = await new Response(execOptions.stdin).text()
+        workloadData = archived.replace(/^tar of /, '')
+      }
       const shim = options?.shim ?? true
       if (command[0] === SANDBOX_SHIM_PATH && !shim) {
         throw new Error(`No program at ${command[0]} in this image.`)
@@ -296,6 +310,10 @@ function createContainerHarness(
         if (script.includes('test -s')) {
           sleepRequested = supervised
           exitCode = supervised ? 0 : 1
+        } else if (command.includes(SLEEP_MARKERS.resume)) {
+          if (quiesced) resumes += 1
+          sleepRequested = false
+          quiesced = false
         } else if (script.includes('kill -KILL')) {
           if (supervised && sleepRequested) quiesced = true
         } else if (script.includes('test -e')) {
@@ -379,6 +397,14 @@ function createContainerHarness(
     execCommands,
     r2,
     isRunning: () => running,
+    /** The next `count` R2 puts fail, as when R2 is unavailable. */
+    failR2Puts: (count: number) => {
+      failingPuts = count
+    },
+    /** What `/data` holds on the running container's disk. */
+    data: () => workloadData,
+    /** How often the boot shell ran a held workload again. */
+    resumes: () => resumes,
     simulateCrash: async () => {
       running = false
       resolveMonitor?.()
@@ -1005,6 +1031,110 @@ describe('HermitboxContainer Durable Object hardening', () => {
     })
     expect(h.isRunning()).toBe(true)
     expect((await h.instance.readRecord())?.state).toBe('running')
+  })
+
+  test('a sleep whose archive fails keeps the container and /data for a retry', async () => {
+    const h = createContainerHarness('sbx-sleep-r2-down', {
+      envOverrides: { HERMITBOX_SCHEDULING_POLICY: 'durable_object' },
+    })
+    await h.instance.startWithGeneration(h.id, 1, sleepyConfig)
+
+    h.failR2Puts(1)
+    await expect(h.instance.sleepInstance(1)).rejects.toMatchObject({
+      code: 'backend_failed',
+      missing: 'SNAPSHOTS',
+    })
+    expect(h.isRunning()).toBe(true)
+    expect(h.r2.size).toBe(0)
+    expect(h.data()).toBe('flushed on SIGTERM')
+
+    await h.instance.sleepInstance(1)
+    expect(h.isRunning()).toBe(false)
+    expect((await h.instance.readRecord())?.state).toBe('sleeping')
+    expect(h.r2.size).toBe(1)
+
+    await h.instance.wakeInstance(1)
+    expect(h.startConfigs).toHaveLength(2)
+    expect(h.data()).toBe('flushed on SIGTERM')
+    expect(h.r2.size).toBe(0)
+  })
+
+  test('a wake after a failed sleep runs the workload again on the same disk', async () => {
+    const h = createContainerHarness('sbx-sleep-r2-wake', {
+      envOverrides: { HERMITBOX_SCHEDULING_POLICY: 'durable_object' },
+    })
+    await h.instance.startWithGeneration(h.id, 1, sleepyConfig)
+
+    h.failR2Puts(1)
+    await expect(h.instance.sleepInstance(1)).rejects.toMatchObject({
+      code: 'backend_failed',
+    })
+    const woke = await h.instance.wakeInstance(1)
+    expect(woke.state).toBe('running')
+    expect(h.resumes()).toBe(1)
+    expect(h.startConfigs).toHaveLength(1)
+    expect(h.isRunning()).toBe(true)
+    expect(h.data()).toBe('flushed on SIGTERM')
+
+    await h.instance.wakeInstance(1)
+    expect(h.resumes()).toBe(1)
+    await h.instance.sleepInstance(1)
+    expect(h.isRunning()).toBe(false)
+    expect(h.r2.size).toBe(1)
+  })
+
+  test('an inactivity sleep whose archive fails keeps the container and retries', async () => {
+    const h = createContainerHarness('sbx-idle-r2-down', {
+      envOverrides: { HERMITBOX_SCHEDULING_POLICY: 'durable_object' },
+    })
+    await h.instance.startWithGeneration(h.id, 1, sleepyConfig)
+
+    h.failR2Puts(1)
+    await h.instance.onActivityExpired()
+    expect(h.isRunning()).toBe(true)
+    expect((await h.instance.readRecord())?.state).toBe('running')
+    expect(h.r2.size).toBe(0)
+
+    await h.instance.onActivityExpired()
+    expect(h.isRunning()).toBe(false)
+    expect((await h.instance.readRecord())?.state).toBe('sleeping')
+    await h.instance.wakeInstance(1)
+    expect(h.data()).toBe('flushed on SIGTERM')
+  })
+
+  test('a sleep whose archive fails answers the caller with a bad gateway', async () => {
+    const h = createContainerHarness('sbx-sleep-r2-http', {
+      envOverrides: { HERMITBOX_SCHEDULING_POLICY: 'durable_object' },
+    })
+    const { callControl } = createControlWithContainer(h)
+    const created = await callControl('POST', '/v1/sandboxes', {
+      image: 'node',
+      entrypoint: ['sleep', '300'],
+    })
+    expect(created.status).toBe(StatusCodes.CREATED)
+    const { id: sandboxId } = (await created.json()) as { id: string }
+
+    h.failR2Puts(1)
+    const failed = await callControl(
+      'POST',
+      `/v1/sandboxes/${sandboxId}/sleep`,
+      {},
+    )
+    expect(failed.status).toBe(StatusCodes.BAD_GATEWAY)
+    const body = (await failed.json()) as {
+      error: { code: string; details?: { missing?: string } }
+    }
+    expect(body.error.code).toBe('backend_failed')
+    expect(body.error.details?.missing).toBe('SNAPSHOTS')
+    expect(h.isRunning()).toBe(true)
+
+    const retried = await callControl(
+      'POST',
+      `/v1/sandboxes/${sandboxId}/sleep`,
+      {},
+    )
+    expect(retried.status).toBe(StatusCodes.OK)
+    expect(h.isRunning()).toBe(false)
   })
 
   test('snapshots an image without sandbox-shim through tar', async () => {

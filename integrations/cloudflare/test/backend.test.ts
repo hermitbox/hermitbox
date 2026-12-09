@@ -11,6 +11,7 @@ import { describe, expect, test } from 'bun:test'
 import { StatusCodes } from 'http-status-codes'
 import { SDK_DEFAULTS } from '../../../sdk/typescript/src/generated/defaults.ts'
 import {
+  backendErrorFromRpc,
   CloudflareContainerBackend,
   type CloudflareContainerHost,
   type CloudflareInstanceRuntime,
@@ -26,6 +27,7 @@ import {
   type StoredSandbox,
   selectCloudflareInstance,
   validateCloudflareSpec,
+  withBackendErrors,
 } from '../src/index.ts'
 
 function createFakeHost(): {
@@ -1197,5 +1199,99 @@ describe('Cloudflare control mutation serialization and stopped network policy',
     })
     expect(runningIdleRes.status).toBe(StatusCodes.OK)
     expect(fake.events).toContain(`idle:${box.id}:420`)
+  })
+})
+
+describe('backend errors across Durable Object RPC', () => {
+  /** A `ContainerBackendError` as RPC delivers it: its name and own fields, not its class. */
+  function overRpc(error: ContainerBackendError): Error {
+    const delivered = new Error(error.message)
+    return Object.assign(delivered, {
+      name: error.name,
+      code: error.code,
+      missing: error.missing,
+      remediation: error.remediation,
+    })
+  }
+
+  test('turns a delivered backend error back into one, keeping its fields', () => {
+    const sent = new ContainerBackendError(
+      'backend_failed',
+      'The sandbox did not sleep',
+      'SNAPSHOTS',
+      'Sleep it again',
+    )
+    const back = backendErrorFromRpc(overRpc(sent))
+    expect(back).toBeInstanceOf(ContainerBackendError)
+    expect(back).toMatchObject({
+      code: 'backend_failed',
+      message: 'The sandbox did not sleep',
+      missing: 'SNAPSHOTS',
+      remediation: 'Sleep it again',
+    })
+    const other = new TypeError('not ours')
+    expect(backendErrorFromRpc(other)).toBe(other)
+  })
+
+  test('answers a sleep the Durable Object refused with its code over HTTP', async () => {
+    const fake = createFakeHost()
+    const host: CloudflareContainerHost = {
+      ...fake.host,
+      instance: (id) =>
+        withBackendErrors({
+          ...fake.host.instance(id),
+          sleep: async () => {
+            throw overRpc(
+              new ContainerBackendError(
+                'backend_failed',
+                'The sandbox did not sleep: saving /data to R2 failed',
+                'SNAPSHOTS',
+              ),
+            )
+          },
+        }),
+    }
+    const backend = new CloudflareContainerBackend(host)
+    const sandboxes = new Map<string, StoredSandbox>()
+    const store: ControlStore = {
+      getSandbox: async (sandboxId) => sandboxes.get(sandboxId) ?? null,
+      findSandboxByName: async () => null,
+      listSandboxes: async () => [...sandboxes.values()],
+      putSandbox: async (rec) => {
+        sandboxes.set(rec.id, rec)
+      },
+      deleteSandbox: async (sandboxId) => sandboxes.delete(sandboxId),
+      getSnapshot: async () => null,
+      listSnapshots: async () => [],
+      putSnapshot: async () => undefined,
+      deleteSnapshot: async () => false,
+      getIdempotent: async () => null,
+      putIdempotent: async () => undefined,
+    }
+    const call = (method: string, path: string, body?: unknown) =>
+      handleControlRequest(
+        new Request(`https://cf.test${path}`, {
+          method,
+          headers: {
+            authorization: 'Bearer rpc-key',
+            ...(body !== undefined
+              ? { 'content-type': 'application/json' }
+              : {}),
+          },
+          body: body !== undefined ? JSON.stringify(body) : undefined,
+        }),
+        { apiKey: 'rpc-key', tokenSecret: 'rpc-secret', backend, store },
+      )
+    const created = await call('POST', '/v1/sandboxes', {
+      image: 'node:24-bookworm-slim',
+      entrypoint: ['sleep', '300'],
+    })
+    expect(created.status).toBe(StatusCodes.CREATED)
+    const { id } = (await created.json()) as { id: string }
+    const slept = await call('POST', `/v1/sandboxes/${id}/sleep`, {})
+    expect(slept.status).toBe(StatusCodes.BAD_GATEWAY)
+    expect(
+      ((await slept.json()) as { error: { code: string } }).error.code,
+    ).toBe('backend_failed')
   })
 })

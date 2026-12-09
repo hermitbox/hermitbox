@@ -45,6 +45,7 @@ import {
   executeContainerCommand,
   probeSandboxShim,
   RESTORE_READY_MARKER,
+  resumeHeldWorkload,
   SLEEP_MARKERS,
   spawnContainerCommand,
 } from '../src/sandbox-exec.ts'
@@ -70,6 +71,11 @@ type PersistedContainerMeta = {
   lastChangeMs: number
   /** `/data` saved to R2 when it went to sleep, restored when it boots again. */
   sleepSnapshotId?: string
+  /**
+   * A sleep stopped the workload and holds the container, with `/data` only on
+   * its disk until an archive is recorded; a wake runs the workload again.
+   */
+  held?: boolean
 }
 
 const DEFAULT_AGENT_PORT = 8080
@@ -413,7 +419,8 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
 
   /**
    * Stops the workload with the container held, then saves `/data` to R2,
-   * so what the workload wrote on SIGTERM is kept. The caller destroys it.
+   * so what the workload wrote on SIGTERM is kept. The hold is recorded before
+   * the archive is written; the caller records the archive, then destroys it.
    */
   private saveDataForSleep(meta: PersistedContainerMeta): Promise<string> {
     return saveSleepArchive(this.requireContainer(), this.env, meta.id, {
@@ -421,6 +428,12 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
       stop: () => this.stop('SIGTERM'),
       graceMs: this.stopGraceMs,
       shimPresent: () => this.shimPresent(),
+      held: () => {
+        const current = this.loadMeta()
+        if (current?.generation === meta.generation && !current.held) {
+          this.saveMeta({ ...current, held: true })
+        }
+      },
       gateway: this.backupGateway(),
     })
   }
@@ -663,6 +676,7 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
           ...after,
           state: 'stopped',
           lastChangeMs: Date.now(),
+          held: undefined,
         })
       }
     })
@@ -671,16 +685,22 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
   async sleepInstance(generation?: number): Promise<void> {
     await this.withLifecycleLock(async () => {
       const meta = this.assertGeneration(this.loadMeta(), generation)
-      const saved = this.ctx.container?.running
-        ? await this.saveDataForSleep(meta)
-        : undefined
-      if (saved) await this.destroy()
-      else await this.stopContainer('SIGTERM')
+      if (!this.ctx.container?.running) {
+        await this.stopContainer('SIGTERM')
+        this.markSleeping(meta.generation, undefined)
+        return
+      }
+      const saved = await this.saveDataForSleep(meta)
       this.markSleeping(meta.generation, saved)
+      await this.destroy()
     })
   }
 
-  /** Records a sleep, with the archive that holds its `/data` when one was saved. */
+  /**
+   * Records a sleep, with the archive that holds its `/data` when one was
+   * saved. A container ends only after this, so its disk outlives the archive
+   * being recorded.
+   */
   private markSleeping(generation: number, saved: string | undefined) {
     const after = this.loadMeta()
     if (!after || after.generation !== generation) {
@@ -691,6 +711,7 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
       ...after,
       state: 'sleeping',
       lastChangeMs: Date.now(),
+      held: undefined,
       ...(saved ? { sleepSnapshotId: saved } : {}),
     })
   }
@@ -713,14 +734,19 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
             }
           }
         }
-        if (saved) await this.destroy()
-        else await this.stopContainer('SIGTERM')
+        if (saved) {
+          if (this.loadMeta()?.state === 'running') {
+            this.markSleeping(meta.generation, saved)
+          } else {
+            void this.dropArchive(saved)
+          }
+          await this.destroy()
+          return
+        }
+        await this.stopContainer('SIGTERM')
       }
-      if (this.loadMeta()?.state !== 'running') {
-        void this.dropArchive(saved)
-        return
-      }
-      this.markSleeping(meta.generation, saved)
+      if (this.loadMeta()?.state !== 'running') return
+      this.markSleeping(meta.generation, undefined)
     })
   }
 
@@ -728,15 +754,22 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
     meta: PersistedContainerMeta,
   ): Promise<ContainerInspection> {
     if (this.ctx.container?.running) {
-      if (meta.state === 'running') return this.inspectionOf(meta)
+      if (meta.state === 'running' && !meta.held) {
+        return this.inspectionOf(meta)
+      }
+      await resumeHeldWorkload(this.requireContainer())
       const awake: PersistedContainerMeta = {
         ...meta,
         state: 'running',
         lastChangeMs: Date.now(),
         sleepSnapshotId: undefined,
+        held: undefined,
       }
       this.saveMeta(awake)
       await this.dropArchive(meta.sleepSnapshotId)
+      if (meta.config.ports?.length) {
+        await this.waitPorts(meta.config.ports)
+      }
       return this.inspectionOf(awake)
     }
     const secrets = meta.sealedSecrets
@@ -769,7 +802,9 @@ export class HermitboxContainer extends Container<CloudflareWorkerEnv> {
       const meta = this.loadMeta()
       if (!meta || meta.generation !== expectedGeneration) return false
       if (meta.state === 'running') {
-        return Boolean(this.ctx.container?.running)
+        if (!this.ctx.container?.running) return false
+        if (meta.held) await this.wakeLocked(meta)
+        return true
       }
       if (meta.state !== 'sleeping') return false
       await this.wakeLocked(meta)
