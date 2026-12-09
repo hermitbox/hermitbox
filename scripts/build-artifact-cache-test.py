@@ -200,7 +200,7 @@ class BuildArtifactCacheTest(unittest.TestCase):
             'deploy/process-tools/process-tools.NOTICE',
             'deploy/vm/vm-bundle.NOTICE',
             # What the CLI's example pack reads: cli/test/example.test.ts holds the key to all of it.
-            'examples/postgres/README.md',
+            'examples/play/README.md',
             'integrations/postgres/worker/database.ts',
             'infra/cache/limits.json',
             'site/public/OFL-1.1.txt',

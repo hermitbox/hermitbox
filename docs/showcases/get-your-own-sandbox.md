@@ -27,8 +27,8 @@ sandbox of your own on a real server. Type `hermitbox sleep`, then any key to wa
 - **Showing what an AI agent's computer is like.** The page is the same sandbox an agent gets from
   Hermitbox on your own machine: it sleeps, wakes on the next key, and copies with a fork.
 
-Unlike the [Linux on Cloudflare](get-your-own-linux.md) showcase, nothing here is emulated: each
-visitor gets a real sandbox on a Hermitbox host, with the host's isolation tiers.
+Nothing here is emulated: each visitor gets a real sandbox on a Hermitbox host, with the host's
+isolation tiers.
 
 ## How it works
 

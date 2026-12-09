@@ -377,8 +377,8 @@ const pages: Record<string, Page> = {
     ],
     examples: [
       'hermitbox examples',
-      'hermitbox example postgres',
-      'hermitbox example box ~/code/my-box',
+      'hermitbox example play',
+      'hermitbox example push ~/code/my-push',
     ],
   },
   mcp: {

@@ -84,31 +84,32 @@ test('each README says in one line what you get, and how to run it', () => {
 
 test('example <name> writes a project that stands alone into ./<name>, then says how to run it', async () => {
   const cwd = scratch()
-  const { code, out, err } = await cli(cwd, 'example', 'postgres')
+  const { code, out, err } = await cli(cwd, 'example', 'play')
   expect({ code, err }).toEqual({ code: 0, err: '' })
-  const postgres = EXAMPLES.find(({ name }) => name === 'postgres')
-  if (!postgres) throw new Error('no postgres example')
+  const play = EXAMPLES.find(({ name }) => name === 'play')
+  if (!play) throw new Error('no play example')
   expect(out).toContain(
-    `Wrote the postgres example from Hermitbox ${HERMITBOX_VERSION} to postgres`,
+    `Wrote the play example from Hermitbox ${HERMITBOX_VERSION} to play`,
   )
   expect(out).toContain(
-    ['  cd postgres', ...postgres.next.map((line) => `  ${line}`)].join('\n'),
+    ['  cd play', ...play.next.map((line) => `  ${line}`)].join('\n'),
   )
-  const dir = join(cwd, 'postgres')
-  for (const file of postgres.files)
+  const dir = join(cwd, 'play')
+  for (const file of play.files)
     expect(existsSync(join(dir, file.path)), file.path).toBe(true)
-  expect(readFileSync(join(dir, 'src/limits.ts'), 'utf8')).toContain(
-    `'../${VENDOR_DIR}/control/src/durations.ts'`,
+  expect(readFileSync(join(dir, 'src/session.ts'), 'utf8')).toContain(
+    `'../${VENDOR_DIR}/sdk/typescript/src/generated/defaults.ts'`,
   )
-  expect(readFileSync(join(dir, 'package.json'), 'utf8')).toContain(
-    `bun install --cwd ./${VENDOR_DIR}/integrations/postgres`,
-  )
+  expect(
+    JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).devDependencies
+      .hermitbox,
+  ).toBe(HERMITBOX_VERSION)
   expect(readFileSync(join(dir, 'README.md'), 'utf8')).toContain(
-    `https://github.com/hermitbox/hermitbox/blob/v${HERMITBOX_VERSION}/docs/showcases/get-your-own-postgres.md`,
+    `https://github.com/hermitbox/hermitbox/blob/v${HERMITBOX_VERSION}/docs/showcases/get-your-own-sandbox.md`,
   )
   // Every relative import in the example's code resolves inside the project; what it took from
   // the repository keeps the repository's layout under hermitbox/.
-  for (const file of postgres.files.filter(
+  for (const file of play.files.filter(
     ({ path }) => path.endsWith('.ts') && !path.startsWith(`${VENDOR_DIR}/`),
   ))
     for (const [, reference] of (file.text ?? '').matchAll(
@@ -144,14 +145,14 @@ test('example writes into the directory given, bytes and modes kept, and the SDK
 
 test('example refuses a directory that is not empty, and writes nothing', async () => {
   const cwd = scratch()
-  mkdirSync(join(cwd, 'box'))
-  writeFileSync(join(cwd, 'box', 'mine.txt'), 'kept')
-  const { code, out, err } = await cli(cwd, 'example', 'box')
+  mkdirSync(join(cwd, 'play'))
+  writeFileSync(join(cwd, 'play', 'mine.txt'), 'kept')
+  const { code, out, err } = await cli(cwd, 'example', 'play')
   expect({ code, out }).toEqual({ code: 1, out: '' })
-  expect(err).toContain('box is not empty')
-  expect(readdirSync(join(cwd, 'box'))).toEqual(['mine.txt'])
+  expect(err).toContain('play is not empty')
+  expect(readdirSync(join(cwd, 'play'))).toEqual(['mine.txt'])
   writeFileSync(join(cwd, 'file'), '')
-  expect((await cli(cwd, 'example', 'box', 'file')).err).toContain(
+  expect((await cli(cwd, 'example', 'play', 'file')).err).toContain(
     'file is a file',
   )
 })

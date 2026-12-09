@@ -533,20 +533,19 @@ version. After writing, the command prints the commands from the example's READM
 ```sh
 curl -fsSL https://hbx.sh | sh
 export PATH="$HOME/.local/bin:$PATH"
-hermitbox example postgres
+hermitbox example play
 ```
 
 ```txt
-Wrote the postgres example from Hermitbox <version> to postgres (<count> files).
+Wrote the play example from Hermitbox <version> to play (<count> files).
 
 Run it:
-  cd postgres
+  cd play
   bun install
-  cp .dev.vars.example .dev.vars   # Turnstile's test keys
-  bun run dev                      # prepares PGlite's files, then wrangler dev
-  bun run check                    # types
+  cp .dev.vars.example .dev.vars   # your Hermitbox's API URL and key, and Turnstile's test keys
+  bun run dev                      # http://localhost:8787
 
-postgres/README.md says more.
+play/README.md says more.
 ```
 
 The [showcases](../showcases/index.md) explain the larger examples and how to host them in your own
