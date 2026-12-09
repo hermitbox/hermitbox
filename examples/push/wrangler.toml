@@ -35,6 +35,10 @@ run_worker_first = true
 TURNSTILE_SITE_KEY = "0x4AAAAAAGkSUeoTqaSNgC2Q"
 HERMITBOX_API_URL = "https://5-222-93-248.sslip.io"
 PUSH_HOST = "push.hermitbox.dev"
+# The demo's remotes, their previews and their visitors' copies are deleted an hour after the
+# remote's first push, however much they are used.
+PUSH_KEEP_S = "3600"
+PUSH_MAX_AGE_S = "3600"
 
 [[artifacts]]
 binding = "ARTIFACTS"

@@ -14,6 +14,7 @@
 import {
   DAY_S,
   HOUR_MS,
+  HOUR_S,
   MINUTE_MS,
   MINUTE_S,
 } from '../../../control/src/durations.ts'
@@ -75,6 +76,15 @@ export const DEFAULT_LIMITS: Limits = {
   copiesPerAddress: 5,
   copyUnits: 1,
   copyIdleS: 5 * MINUTE_S,
+}
+
+/** When a remote and its copies are deleted, in words: a set time after
+ * the first push when `maxAgeS` ends it first, otherwise after the last visit,
+ * which the caller words (`lastVisit`). */
+export function deletedAfter(limits: Limits, lastVisit: string) {
+  const firstPush = limits.maxAgeS <= limits.keepS
+  const hours = Math.round((firstPush ? limits.maxAgeS : limits.keepS) / HOUR_S)
+  return `${hours} h after ${firstPush ? 'the first push' : lastVisit}`
 }
 
 /** The window `perAddress` counts in. */

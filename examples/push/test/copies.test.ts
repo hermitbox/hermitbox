@@ -95,7 +95,12 @@ test('the check page and the pages the bar is on are framed by their own host al
     "frame-ancestors 'self'",
   )
   expect(check.headers.get('x-frame-options')).toBe('SAMEORIGIN')
-  const bar = { kind: 'own', others: 0, hours: 24, moment: false } as const
+  const bar = {
+    kind: 'own',
+    others: 0,
+    ends: '24 h after your last visit',
+    moment: false,
+  } as const
   const page = withBar(
     new Response('<p>notes</p>', {
       headers: {

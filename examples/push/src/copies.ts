@@ -17,9 +17,9 @@
  */
 import type { Hermitbox } from 'hermitbox'
 import { StatusCodes } from 'http-status-codes'
-import { HOUR_S, MINUTE_S, SECOND_MS } from '../../../control/src/durations.ts'
+import { MINUTE_S, SECOND_MS } from '../../../control/src/durations.ts'
 import type { Env } from './env.ts'
-import type { Limits } from './limits.ts'
+import { deletedAfter, type Limits } from './limits.ts'
 import {
   COPY_LABEL,
   copyFrom,
@@ -318,7 +318,7 @@ export async function visitCopy(
           env.TURNSTILE_SECRET,
         )
       : undefined
-  const hours = Math.round(limits.keepS / HOUR_S)
+  const ends = deletedAfter(limits, 'your last visit')
   const others = () =>
     Object.keys(state.copies ?? {}).filter((each) => each !== visitor).length
   if (!copy) {
@@ -370,7 +370,7 @@ export async function visitCopy(
   if (answer.webSocket) return answer
   return withBar(
     answer,
-    { kind: 'own', others: others(), hours, moment: Boolean(copy.moment) },
+    { kind: 'own', others: others(), ends, moment: Boolean(copy.moment) },
     cookie,
   )
 }

@@ -312,7 +312,7 @@ function form(path: string, label: string) {
 
 /** What the bar says. */
 export type Bar =
-  | { kind: 'own'; others: number; hours: number; moment: boolean }
+  | { kind: 'own'; others: number; ends: string; moment: boolean }
   | { kind: 'shared'; reason: Shared; cap: number }
   /** The shared preview while the page passes a person check and asks for
    * the visitor's own copy, of a moment when it names one. */
@@ -340,7 +340,7 @@ export function barText(bar: Bar) {
   const from = bar.moment
     ? 'This copy started from a moment someone passed on, and is yours.'
     : 'This copy is yours.'
-  return `${from} ${others} It stops when you leave and is deleted ${bar.hours} h after your last visit.`
+  return `${from} ${others} It stops when you leave and is deleted ${bar.ends}.`
 }
 
 /** The bar, as HTML for the end of a page's body. */
