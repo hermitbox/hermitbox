@@ -93,8 +93,29 @@ export interface Status {
 }
 
 function show(value: unknown): string {
-  const text = typeof value === 'string' ? value : JSON.stringify(value)
+  return typeof value === 'string' ? cut(value) : JSON.stringify(shown(value))
+}
+
+function cut(text: string) {
   return text.length > SHOWN ? `${text.slice(0, SHOWN)}…` : text
+}
+
+/** `value` with each string in it cut, so its JSON stays whole for the page;
+ * a cut field brings the length it had, as `<field>Chars`. */
+function shown(value: unknown): unknown {
+  if (typeof value === 'string') return cut(value)
+  if (Array.isArray(value)) return value.map(shown)
+  if (!value || typeof value !== 'object') return value
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([key, item]) =>
+      typeof item === 'string' && item.length > SHOWN
+        ? [
+            [key, cut(item)],
+            [`${key}Chars`, item.length],
+          ]
+        : [[key, shown(item)]],
+    ),
+  )
 }
 
 /** The AI binding with every call cut after `limits.modelCallMs`. */

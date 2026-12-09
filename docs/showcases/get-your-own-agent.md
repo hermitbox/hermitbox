@@ -59,12 +59,13 @@ const server = await box.spawn(['sh', '.agent/services/8000.sh'])
 const url = await server.expose(8000, { timeout: 20 }) // fails at once if the server exits
 ```
 
-The sandbox is made with `idle: 30`, so Hermitbox puts it to sleep 30 s after the last command or
-visit. A sleep stops its processes and keeps `/data`. That is why `sandbox_serve` writes each
+The sandbox is made with `idle: 30`: once 30 s pass with no command and no visit, Hermitbox puts it
+to sleep at its next check, about a minute after the last use on the demo's host. A sleep stops its
+processes and keeps `/data`. That is why `sandbox_serve` writes each
 server's command into a script under `/data/.agent/services`: the sandbox's entrypoint runs every
 script there when it starts, so after a wake the server is back on its port. A visit to the link
 wakes the sandbox at the host's edge; a message wakes it through the API before the model is
-called. On the demo's host a wake takes about 1.5 s for a message and about 3 s for a link, the
+called. On the demo's host a wake took 0.8 to 1.9 s for a message and about 3 s for a link, the
 server's own start included.
 
 ## Build it
