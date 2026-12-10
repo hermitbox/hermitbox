@@ -13,9 +13,6 @@ on:
     types: [opened, synchronize, reopened, closed]
   # A merge queue tests the pull request merged onto main's head, with the same jobs and names.
   merge_group:
-  # Check for new RustSec advisories even in a quiet week.
-  schedule:
-    - cron: '23 5 * * 1'
   workflow_dispatch:
     inputs:
       measure_hermitbox:
