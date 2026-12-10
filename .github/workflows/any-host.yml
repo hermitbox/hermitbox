@@ -1,8 +1,6 @@
 name: Any host
 
 on:
-  schedule:
-    - cron: '41 4 * * 2'
   # A dispatch on a worker branch (k and a digit, or codex/) proves it, with the branch's own copy
   # of this file. That branch's push starts a run whose jobs all skip: it takes no runner and only
   # cancels a proof of an older commit. main's pushes narrow against Any host's last green main run.

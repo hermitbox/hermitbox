@@ -1,8 +1,6 @@
 name: VM experiments
 
 on:
-  schedule:
-    - cron: '23 5 * * 2'
   # A dispatch on a worker branch (k and a digit, or codex/) proves it, with the branch's own copy
   # of this file. That branch's push starts a run whose jobs all skip: it takes no runner and only
   # cancels a proof of an older commit. main's pushes narrow against VM experiments' last green run.
